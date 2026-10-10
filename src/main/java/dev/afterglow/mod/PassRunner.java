@@ -46,12 +46,14 @@ import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.joml.Vector4fc;
 import org.lwjgl.system.MemoryStack;
 
-final class PassRunner implements AutoCloseable {
+public final class PassRunner implements AutoCloseable {
     private static final int TEXTURE_USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING
         | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST;
     private static final Vector4f ZERO = new Vector4f(0f, 0f, 0f, 0f);
+    private static final Optional<Vector4fc> CLEAR_ZERO = Optional.of(ZERO);
 
     private static final String SCREEN_VERTEX = """
         #version 330
@@ -148,6 +150,8 @@ final class PassRunner implements AutoCloseable {
     private int frameCounter;
     private FrameInputs pendingInputs;
     private FrameState previousState;
+    private PipelineVariants variants;
+    private boolean buffersReady;
 
     private PassRunner(CompiledPack pack, int generation) {
         this.pack = pack;
@@ -218,6 +222,39 @@ final class PassRunner implements AutoCloseable {
             programPipelines.add(buildPipeline("program/" + program.name(), program.vertexSource(),
                 program.fragmentSource(), program.samplers(), blocks, targets));
         }
+        variants = new PipelineVariants(pack, generation, formats);
+        if (hasGbuffers()) {
+            for (int buffer : pack.gbufferTargets()) {
+                used[buffer] = true;
+            }
+            variants.warm();
+        }
+    }
+
+    public boolean hasGbuffers() {
+        return pack.gbufferTargets().length > 0;
+    }
+
+    public PipelineVariants variants() {
+        return variants;
+    }
+
+    /** Adds the pack's extra buffers, cleared to zero, as attachments 1.. of the main pass. */
+    void attachExtras(RenderPassDescriptor.Builder descriptor) {
+        int[] targets = pack.gbufferTargets();
+        for (int slot = 1; slot < targets.length; slot++) {
+            descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
+        }
+    }
+
+    /** Called before the level is drawn: the buffers must exist before the main pass opens. */
+    void beginFrame(CameraRenderState camera) {
+        buffersReady = ensureSize();
+    }
+
+    /** False when the window has no size this frame; the main pass is then left alone. */
+    boolean buffersReady() {
+        return buffersReady;
     }
 
     // ---- pipelines ----
@@ -454,6 +491,9 @@ final class PassRunner implements AutoCloseable {
     @Override
     public void close() {
         closeSizedTextures();
+        if (variants != null) {
+            variants.close();
+        }
         compiledPipelines.forEach(PassRunner::closeQuietly);
         compiledPipelines.clear();
         programPipelines.clear();

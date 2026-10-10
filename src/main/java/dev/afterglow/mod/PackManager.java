@@ -25,6 +25,10 @@ public final class PackManager {
     private boolean reloadKeyWasDown;
     private boolean toggleKeyWasDown;
     private String pendingMessage;
+    private boolean redirectSeen;
+    private boolean redirectWarned;
+    private String frameFailure;
+    private Throwable frameFailureCause;
 
     PackManager(Path gameDir) {
         this.gameDir = gameDir;
@@ -37,11 +41,46 @@ public final class PackManager {
         reloadRequested = true;
     }
 
-    /** Called right after the level is drawn, while the depth buffer still holds the world. */
-    public void afterLevel(CameraRenderState camera) {
+    /** Called at the start of LevelRenderer.render, before anything of the level is drawn. */
+    public void beforeLevel(CameraRenderState camera) {
         pollKeys();
         if (reloadRequested) {
             reload();
+        }
+        if (runner != null && config.enabled) {
+            try {
+                runner.beginFrame(camera);
+            } catch (RuntimeException e) {
+                fail("stopped while rendering", e);
+            }
+        }
+    }
+
+    /** The runner whose buffers the main pass should attach this frame, or null. */
+    public PassRunner activeGbufferRunner() {
+        return runner != null && config.enabled && runner.hasGbuffers() && runner.buffersReady() ? runner : null;
+    }
+
+    public void mainPassRedirected() {
+        redirectSeen = true;
+    }
+
+    /** A failure noticed in the middle of vanilla's pass: recorded now, acted on at the end of the frame. */
+    public void failDuringFrame(String reason, Throwable cause) {
+        frameFailure = reason;
+        frameFailureCause = cause;
+    }
+
+    /** Called right after the level is drawn, while the depth buffer still holds the world. */
+    public void afterLevel(CameraRenderState camera) {
+        if (frameFailure != null) {
+            String reason = frameFailure;
+            frameFailure = null;
+            fail(reason, frameFailureCause);
+        }
+        if (runner != null && runner.hasGbuffers() && !redirectSeen && !redirectWarned) {
+            redirectWarned = true;
+            AfterglowMod.LOGGER.warn("The main pass hook did not run; gbuffer programs are skipped and the pack runs as post-processing only");
         }
         depthCaptured = false;
         if (runner != null && config.enabled) {
@@ -92,7 +131,8 @@ public final class PackManager {
         }
         try (PackFiles files = PackFiles.openNamed(gameDir.resolve("shaderpacks"), config.pack);
              ShadercValidator validator = new ShadercValidator()) {
-            CompiledPack compiled = PackCompiler.compile(ShaderPackLoader.load(config.pack, files), validator);
+            CompiledPack compiled = PackCompiler.compile(ShaderPackLoader.load(config.pack, files), validator,
+                VanillaIncludes.load());
             runner = PassRunner.create(compiled, ++generation);
             if (!compiled.unknownUniforms().isEmpty()) {
                 AfterglowMod.LOGGER.warn("Pack {} reads uniforms Afterglow does not provide (they are zero): {}",
