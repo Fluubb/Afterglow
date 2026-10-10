@@ -1,0 +1,38 @@
+plugins {
+    id 'java-library'
+}
+
+group = 'dev.afterglow'
+version = rootProject.version
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+    it.options.encoding = 'UTF-8'
+}
+
+repositories {
+    mavenCentral()
+}
+
+def lwjglVersion = '3.4.3'
+def os = org.gradle.internal.os.OperatingSystem.current()
+def lwjglNatives = os.isWindows() ? 'natives-windows' : (os.isMacOsX() ? 'natives-macos-arm64' : 'natives-linux')
+
+dependencies {
+    api 'org.joml:joml:1.10.9'
+    compileOnly "org.lwjgl:lwjgl:$lwjglVersion"
+    compileOnly "org.lwjgl:lwjgl-shaderc:$lwjglVersion"
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation "org.lwjgl:lwjgl:$lwjglVersion"
+    testImplementation "org.lwjgl:lwjgl-shaderc:$lwjglVersion"
+    testRuntimeOnly "org.lwjgl:lwjgl:$lwjglVersion:$lwjglNatives"
+    testRuntimeOnly "org.lwjgl:lwjgl-shaderc:$lwjglVersion:$lwjglNatives"
+}
+
+test {
+    useJUnitPlatform()
+    systemProperty 'afterglow.testpacks', rootProject.file('testpacks').absolutePath
+}

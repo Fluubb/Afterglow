@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "afterglow",
+  "version": "${version}",
+  "name": "Afterglow",
+  "description": "Runs legacy shader packs on Minecraft's Vulkan renderer.",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.afterglow.mod.AfterglowMod"]
+  },
+  "mixins": ["afterglow.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25"
+  }
+}
