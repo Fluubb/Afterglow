@@ -1,6 +1,7 @@
 package dev.afterglow.mod;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.afterglow.core.BlockProperties;
 import dev.afterglow.core.PackCompiler;
 import dev.afterglow.core.PackCompiler.CompiledPack;
 import dev.afterglow.core.PackException;
@@ -25,6 +26,7 @@ public final class PackManager {
     private boolean reloadKeyWasDown;
     private boolean toggleKeyWasDown;
     private String pendingMessage;
+    private BlockProperties activeTable = BlockProperties.EMPTY;
     private boolean loggedTerrainHooks;
     private final FrameTimer timer = new FrameTimer();
     private boolean redirectSeen;
@@ -130,6 +132,12 @@ public final class PackManager {
             config.enabled = !config.enabled;
             config.save(configFile);
             pendingMessage = config.enabled ? "enabled" : "disabled";
+            // Block IDs live in the chunk meshes: they follow the pack on and off.
+            if (config.enabled && runner != null) {
+                BlockIds.install(activeTable);
+            } else {
+                BlockIds.clear();
+            }
         }
         reloadKeyWasDown = reloadDown;
         toggleKeyWasDown = toggleDown;
@@ -139,6 +147,8 @@ public final class PackManager {
         reloadRequested = false;
         closeRunner();
         if (config.pack.isEmpty()) {
+            activeTable = BlockProperties.EMPTY;
+            BlockIds.clear();
             return;
         }
         try (PackFiles files = PackFiles.openNamed(gameDir.resolve("shaderpacks"), config.pack);
@@ -146,6 +156,19 @@ public final class PackManager {
             CompiledPack compiled = PackCompiler.compile(ShaderPackLoader.load(config.pack, files), validator,
                 VanillaIncludes.load());
             runner = PassRunner.create(compiled, ++generation);
+            activeTable = compiled.blockProperties();
+            if (config.enabled) {
+                BlockIds.install(activeTable);
+            } else {
+                BlockIds.clear();
+            }
+            for (String warning : compiled.blockProperties().warnings()) {
+                AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
+            }
+            if (compiled.blockProperties().skippedPreprocessorLines() > 0) {
+                AfterglowMod.LOGGER.warn("Pack {}: {} preprocessor lines in block.properties were skipped; every block entry is used",
+                    config.pack, compiled.blockProperties().skippedPreprocessorLines());
+            }
             if (!compiled.unknownUniforms().isEmpty()) {
                 AfterglowMod.LOGGER.warn("Pack {} reads uniforms Afterglow does not provide (they are zero): {}",
                     config.pack, compiled.unknownUniforms());
@@ -165,6 +188,8 @@ public final class PackManager {
 
     private void fail(String reason, Throwable cause) {
         closeRunner();
+        activeTable = BlockProperties.EMPTY;
+        BlockIds.clear();
         AfterglowMod.LOGGER.error("Pack {} failed: {}", config.pack, reason, cause);
         pendingMessage = "pack " + config.pack + " failed: " + reason + " (see the log)";
     }
