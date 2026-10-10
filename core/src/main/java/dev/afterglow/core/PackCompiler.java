@@ -26,14 +26,18 @@ public final class PackCompiler {
         }
     }
 
-    /** One pack gbuffer program rewritten for one kind of draw. Sources still contain vanilla #include lines. */
+    /**
+     * One pack gbuffer program rewritten for one kind of draw. quadFetchVertexSource is the vertex stage that
+     * computes per-quad values from the terrain vertex buffer; it is null when the program does not need it.
+     */
     public record GbufferProgram(DrawKind kind, String programName, String vertexSource, String fragmentSource,
-                                 int[] drawBuffers, List<String> samplers, boolean usesUniformBlock) {}
+                                 int[] drawBuffers, List<String> samplers, boolean usesUniformBlock,
+                                 String quadFetchVertexSource, boolean readsBlockId) {}
 
     /** gbufferError is null unless the pack's gbuffer programs were skipped; it then says why. */
     public record CompiledPack(String name, List<CompiledProgram> programs, Map<Integer, BufferFormat> formats,
                                List<String> unknownUniforms, List<GbufferProgram> gbufferPrograms, int[] gbufferTargets,
-                               String gbufferError) {}
+                               String gbufferError, BlockProperties blockProperties) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -92,14 +96,16 @@ public final class PackCompiler {
             if (programs.isEmpty()) {
                 throw e;
             }
-            gbuffers = new Gbuffers(List.of(), new int[0]);
+            gbuffers = new Gbuffers(List.of(), new int[0], false);
             gbufferError = e.getMessage();
         }
+        BlockProperties blockProperties = gbuffers.readsBlockId() && !pack.blockProperties().isEmpty()
+            ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
         return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown),
-            gbuffers.programs(), gbuffers.targets(), gbufferError);
+            gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties);
     }
 
-    private record Gbuffers(List<GbufferProgram> programs, int[] targets) {}
+    private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId) {}
 
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
                                             Map<Integer, BufferFormat> formats, Set<String> unknown)
@@ -136,6 +142,7 @@ public final class PackCompiler {
         int[] gbufferTargets = targets.stream().mapToInt(Integer::intValue).toArray();
 
         List<GbufferProgram> gbufferPrograms = new ArrayList<>();
+        boolean anyReadsBlockId = false;
         for (Map.Entry<DrawKind, ShaderPack.ProgramSource> entry : selected.entrySet()) {
             DrawKind kind = entry.getKey();
             ShaderPack.ProgramSource program = entry.getValue();
@@ -179,12 +186,34 @@ public final class PackCompiler {
                 check(validator, IncludeExpander.expand(withDefines(vertex.source(), defines), vanillaIncludes),
                     Stage.VERTEX, program.name(), program.vertex(), vertexFile);
             }
+            String quadFetchVertex = null;
+            boolean readsBlockId = false;
+            if (kind == DrawKind.TERRAIN) {
+                // The generated main assigns mc_Entity exactly when the pack declares that attribute.
+                readsBlockId = vertex.source().contains("mc_Entity = ");
+                GlslRewriter.Result fetch;
+                try {
+                    fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX,
+                        VertexLayout.terrainQuadFetch(), new int[0], GlslRewriter.Varyings.NONE);
+                } catch (PackException e) {
+                    throw new PackException(e.getMessage(), vertexFile, 0);
+                }
+                if (fetch.usesQuadFetch()) {
+                    for (String defines : forms) {
+                        check(validator, IncludeExpander.expand(withDefines(fetch.source(), defines), vanillaIncludes),
+                            Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+                    }
+                    quadFetchVertex = fetch.source();
+                }
+            }
+            anyReadsBlockId |= readsBlockId;
             unknown.addAll(vertex.unknownUniforms());
             unknown.addAll(fragment.unknownUniforms());
             gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertex.source(), fragment.source(), drawBuffers,
-                List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock()));
+                List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
+                readsBlockId));
         }
-        return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets);
+        return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets, anyReadsBlockId);
     }
 
     /** Inserts #define lines after the #version line, the way the game applies a pipeline's shader defines. */

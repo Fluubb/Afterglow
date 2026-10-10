@@ -45,6 +45,7 @@ public final class ShaderPackLoader {
         if (programs.isEmpty() && gbuffers.isEmpty()) {
             throw new PackException("pack has no composite, final or gbuffers programs Afterglow can run", null, 0);
         }
-        return new ShaderPack(name, List.copyOf(programs), List.copyOf(gbuffers));
+        return new ShaderPack(name, List.copyOf(programs), List.copyOf(gbuffers),
+            files.read("shaders/block.properties").orElse(""));
     }
 }
