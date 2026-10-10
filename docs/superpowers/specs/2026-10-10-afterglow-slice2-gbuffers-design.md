@@ -219,3 +219,38 @@ In game, on Vulkan and on OpenGL:
 - Every in-game line above is checked on both backends, with the performance budget met or its miss
   decided by the user.
 - The four experiments listed under "Not yet verified" are run and their results recorded in the plan.
+
+## Amendments after the planning experiments (2026-10-10)
+
+The four experiments were run as throwaway code on branch `spike/slice2-experiments` (never merged), on an
+RTX 4060 with the development world.
+
+1. Redirecting the `createRenderPass` call inside `lambda$addMainPass$0` works. The mixin applies and the
+   main pass opens with two colour attachments.
+2. A vanilla pipeline is accepted in a two-attachment pass when its second target is declared with
+   `WRITE_NONE`. The frame is correct on Vulkan and on OpenGL and the log has no errors. The fallback
+   (generated zero writes) is not needed.
+3. Variants of all 99 single-target pipelines in `RenderPipelines` compile in 454 to 535 ms on Vulkan and
+   807 ms on OpenGL. Pipelines with no colour target or more than one are left alone.
+4. With improved transparency on, the main pass is opened by the same call and renders correctly.
+
+First timing, not yet the budget measurement (one run each, scene not controlled): vanilla 1.88 to 1.99 ms
+per frame, the two-attachment pass with variants 1.86 to 1.95 ms. The redirect and the per-bind lookup
+(about 12 lookups per frame) are not measurable at this resolution of measurement.
+
+Changes to the design that came out of reading the jar for the plan:
+
+- Block entities are drawn with the same pipelines as entities, so they cannot be told apart at the
+  pipeline lookup. In this slice both run `gbuffers_entities`. `gbuffers_block` is deferred, and
+  `DrawKind` has two values, `TERRAIN` and `ENTITY`. Solid versus cutout is not a separate kind: vanilla
+  passes `ALPHA_CUTOUT` to the shader as a define, and the variant keeps the original pipeline's defines.
+- Mapped entity pipelines are `ENTITY_SOLID`, `ENTITY_SOLID_Z_OFFSET_FORWARD`, `ENTITY_CUTOUT_CULL`,
+  `ENTITY_CUTOUT` and `ENTITY_CUTOUT_Z_OFFSET`. Glint, dissolve, armour, item and `*_BLOCK` pipelines keep
+  vanilla shading. The red hurt overlay is not applied by pack programs in this slice.
+- Vanilla never binds the mod's uniform block, so the mod binds it itself whenever one of its pack-program
+  variants is set on the pass. This needs one more mixin, on the game's render pass implementation, and
+  is the first thing the plan verifies in game.
+- The uniform block must be filled before the main pass opens, so frame inputs are captured at the start
+  of `LevelRenderer.render` instead of at its end.
+- A gbuffer program must have both a `.vsh` and a `.fsh`; a missing one is a pack error.
+
