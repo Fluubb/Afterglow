@@ -1,0 +1,188 @@
+package dev.afterglow.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.afterglow.core.GlslRewriter.Result;
+import dev.afterglow.core.GlslRewriter.Stage;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class GlslRewriterTest {
+    static Result frag(String src) throws PackException {
+        return GlslRewriter.rewrite(src, Stage.FRAGMENT, 2);
+    }
+
+    /** The rewritten source after the generated header. */
+    static String body(Result r) {
+        return r.source().substring(r.source().indexOf("#line 1\n") + "#line 1\n".length());
+    }
+
+    @Test
+    void lexerRoundTrips() {
+        String src = "#version 120\nuniform float x; // c\n/* b */ void main() { a = 1.0e-3 + .5; }\n#define A \\\n 1\n";
+        assertEquals(src, GlslLexer.join(GlslLexer.lex(src)));
+    }
+
+    @Test
+    void lexerKeepsMultiLineDirectivesTogether() {
+        List<GlslLexer.Token> tokens = GlslLexer.lex("#define A \\\n 1\nx");
+        assertEquals(GlslLexer.Kind.DIRECTIVE, tokens.get(0).kind());
+        assertEquals("#define A \\\n 1", tokens.get(0).text());
+    }
+
+    @Test
+    void versionIsRaisedTo330AndKeptWhenHigher() throws Exception {
+        assertTrue(frag("#version 120\nvoid main() {}").source().startsWith("#version 330\n"));
+        assertTrue(frag("#version 450 compatibility\nvoid main() {}").source().startsWith("#version 450\n"));
+        assertTrue(frag("void main() {}").source().startsWith("#version 330\n"));
+    }
+
+    @Test
+    void extensionsMoveToTheHeader() throws Exception {
+        Result r = frag("#version 120\n#extension GL_ARB_shader_texture_lod : enable\nvoid main() {}");
+        assertTrue(r.source().startsWith("#version 330\n#extension GL_ARB_shader_texture_lod : enable\n"));
+        assertFalse(body(r).contains("#extension"));
+    }
+
+    @Test
+    void knownUniformsMoveIntoTheBlock() throws Exception {
+        Result r = frag("#version 120\nuniform float viewWidth;\nvoid main() { float w = viewWidth; }");
+        assertTrue(r.usesUniformBlock());
+        assertTrue(r.source().contains("layout(std140) uniform AfterglowUniforms {"));
+        assertTrue(r.source().contains("#define viewWidth afterglow_u_viewWidth\n"));
+        assertFalse(body(r).contains("uniform float viewWidth"));
+        assertTrue(r.unknownUniforms().isEmpty());
+    }
+
+    @Test
+    void aDeclaredButUnusedUniformDoesNotPullInTheBlock() throws Exception {
+        Result r = frag("uniform float viewWidth;\nvoid main() {}");
+        assertFalse(r.usesUniformBlock());
+        assertFalse(r.source().contains("AfterglowUniforms"));
+    }
+
+    @Test
+    void unknownUniformsBecomeZeroedGlobals() throws Exception {
+        Result r = frag("uniform vec3 shadowLightColor;\nuniform float blindness;\nvoid main() {}");
+        assertEquals(List.of("shadowLightColor", "blindness"), r.unknownUniforms());
+        assertTrue(body(r).contains("vec3 shadowLightColor = vec3(0);"));
+        assertTrue(body(r).contains("float blindness = float(0);"));
+        assertFalse(body(r).contains("uniform"));
+    }
+
+    @Test
+    void uniformFormsWithQualifiersListsAndInitialisers() throws Exception {
+        Result r = frag("uniform highp float near, far;\nuniform int isEyeInWater = 0;\n"
+            + "#ifdef X\nuniform mat4 gbufferProjection;\n#endif\n"
+            + "void main() { float d = near + far + float(isEyeInWater) + gbufferProjection[0][0]; }");
+        assertFalse(body(r).contains("uniform"));
+        assertTrue(r.source().contains("#define near afterglow_u_near\n"));
+        assertTrue(r.source().contains("#define far afterglow_u_far\n"));
+        assertTrue(r.source().contains("#define isEyeInWater afterglow_u_isEyeInWater\n"));
+        assertTrue(r.source().contains("#define gbufferProjection afterglow_u_gbufferProjection\n"));
+        assertTrue(body(r).contains("#ifdef X"));
+    }
+
+    @Test
+    void unknownArrayUniformKeepsItsSizeAndHasNoInitialiser() throws Exception {
+        Result r = frag("uniform vec3 lights[4];\nvoid main() {}");
+        assertTrue(body(r).contains("vec3 lights[4];"));
+    }
+
+    @Test
+    void uniformsInsideFunctionsAreNotTouched() throws Exception {
+        // not valid GLSL, but proves only global scope is rewritten
+        Result r = frag("void main() { int uniform_count; }");
+        assertTrue(body(r).contains("int uniform_count;"));
+    }
+
+    @Test
+    void uniformBlocksAreLeftAlone() throws Exception {
+        Result r = frag("uniform Stuff { float a; };\nvoid main() {}");
+        assertTrue(body(r).contains("uniform Stuff { float a; };"));
+    }
+
+    @Test
+    void referencedSamplersAreReportedAndUnusedOnesRemoved() throws Exception {
+        Result r = frag("uniform sampler2D colortex0;\nuniform sampler2D colortex5;\nuniform sampler2D depthtex0;\n"
+            + "void main() { vec4 c = texture2D(colortex0, vec2(0.5)) + texture2D(depthtex0, vec2(0.5)); }");
+        assertEquals(List.of("colortex0", "depthtex0"), r.samplers());
+        assertTrue(body(r).contains("uniform sampler2D colortex0;"));
+        assertFalse(body(r).contains("colortex5"));
+    }
+
+    @Test
+    void legacyTextureFunctionsAreRenamed() throws Exception {
+        Result r = frag("uniform sampler2D colortex0;\nvoid main() { texture2D(colortex0, vec2(0)); texture2DLod(colortex0, vec2(0), 1.0); }");
+        assertTrue(body(r).contains("texture(colortex0, vec2(0));"));
+        assertTrue(body(r).contains("textureLod(colortex0, vec2(0), 1.0);"));
+    }
+
+    @Test
+    void fragDataBecomesDeclaredOutputs() throws Exception {
+        Result r = frag("void main() { gl_FragData[0] = vec4(1); gl_FragData [ 1 ] = vec4(0); }");
+        assertTrue(r.source().contains("layout(location = 0) out vec4 afterglow_out0;\n"));
+        assertTrue(r.source().contains("layout(location = 1) out vec4 afterglow_out1;\n"));
+        assertTrue(body(r).contains("afterglow_out0 = vec4(1); afterglow_out1 = vec4(0);"));
+    }
+
+    @Test
+    void fragColorIsOutputZero() throws Exception {
+        Result r = frag("void main() { gl_FragColor = vec4(1); }");
+        assertTrue(r.source().contains("layout(location = 0) out vec4 afterglow_out0;\n"));
+        assertTrue(body(r).contains("afterglow_out0 = vec4(1);"));
+    }
+
+    @Test
+    void outputsBeyondTheDrawBuffersBecomePlainGlobals() throws Exception {
+        Result r = frag("void main() { gl_FragData[3] = vec4(1); }");
+        assertTrue(r.source().contains("\nvec4 afterglow_out3;\n"));
+        assertFalse(r.source().contains("location = 3"));
+    }
+
+    @Test
+    void nonConstantFragDataIndexIsAnError() {
+        assertThrows(PackException.class, () -> frag("void main() { int i = 0; gl_FragData[i] = vec4(1); }"));
+    }
+
+    @Test
+    void macrosAreRewrittenToo() throws Exception {
+        Result r = frag("uniform sampler2D colortex0;\n#define SAMPLE(uv) texture2D(colortex0, uv)\n"
+            + "#define OUT gl_FragData[1]\nvoid main() { OUT = SAMPLE(vec2(0)); }");
+        assertTrue(body(r).contains("#define SAMPLE(uv) texture(colortex0, uv)"));
+        assertTrue(body(r).contains("#define OUT afterglow_out1"));
+        assertTrue(r.source().contains("layout(location = 1) out vec4 afterglow_out1;\n"));
+        assertEquals(List.of("colortex0"), r.samplers());
+    }
+
+    @Test
+    void varyingBecomesInOrOut() throws Exception {
+        assertTrue(body(frag("varying vec2 texcoord;\nvoid main() {}")).contains("in vec2 texcoord;"));
+        Result v = GlslRewriter.rewrite("varying vec2 texcoord;\nvoid main() {}", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("out vec2 texcoord;"));
+    }
+
+    @Test
+    void vertexBuiltInsAreReplaced() throws Exception {
+        Result v = GlslRewriter.rewrite(
+            "varying vec2 texcoord;\nvoid main() { gl_Position = ftransform(); texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy; }",
+            Stage.VERTEX, 0);
+        assertTrue(body(v).contains("gl_Position = afterglow_ftransform();"));
+        assertTrue(body(v).contains("(afterglow_TextureMatrix[0] * afterglow_MultiTexCoord0).xy"));
+        assertTrue(v.source().contains("#define afterglow_ftransform()"));
+    }
+
+    @Test
+    void lineNumbersArePreserved() throws Exception {
+        String src = "#version 120\nuniform float\n  viewWidth;\n#extension GL_X : enable\nvoid main() { BAD; }";
+        Result r = frag(src);
+        String[] lines = body(r).split("\n", -1);
+        assertTrue(lines[4].contains("BAD"), "line 5 should still hold the statement, got: " + lines[4]);
+    }
+
+    @Test
+    void defaultVertexIsSelfContained() {
+        assertTrue(GlslRewriter.DEFAULT_VERTEX.startsWith("#version 330\n"));
+        assertTrue(GlslRewriter.DEFAULT_VERTEX.contains("out vec2 texcoord;"));
+    }
+}
