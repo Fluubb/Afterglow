@@ -83,6 +83,17 @@ class PreprocessorTest {
     }
 
     @Test
+    void aDirectiveAfterACommentOnItsLineIsStillADirective() {
+        assertEquals("/* c */ #define X\n\nlive\n\n", out("/* c */ #define X\n#ifdef X\nlive\n#endif\n"));
+        assertEquals("/*\nnote */ #define X\n\nlive\n\n", out("/*\nnote */ #define X\n#ifdef X\nlive\n#endif\n"));
+        // The commented #ifdef must open its own conditional, or the #else would attach to A.
+        assertEquals("\n\n\n\nnotb\n\n\n",
+            run("#ifdef A\n/* c */ #ifdef B\nb\n#else\nnotb\n#endif\n#endif\n", new MacroTable(Map.of("A", ""))).text());
+        // A comment that does not close on the line still hides what follows it.
+        assertEquals("/* open\n#define Y */\n\n\n\n", out("/* open\n#define Y */\n#ifdef Y\nno\n#endif\n"));
+    }
+
+    @Test
     void backslashContinuationsAreJoinedForEvaluation() {
         String src = "#define A 1\n#if A == 1 && \\\n    A != 2\nyes\n#endif\n";
         assertEquals("#define A 1\n\n\nyes\n\n", out(src));

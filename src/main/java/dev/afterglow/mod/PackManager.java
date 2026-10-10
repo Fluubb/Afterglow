@@ -32,6 +32,10 @@ public final class PackManager {
     private boolean toggleKeyWasDown;
     private String pendingMessage;
     private String pendingWarning;
+    private static final String CONFIG_UNREADABLE =
+        "config/afterglow.json could not be read and was left as it is; fix it and press the reload key (see the log)";
+    /** True while the config file on disk is broken: nothing is written over it until it reads again. */
+    private boolean configUnreadable;
     private String loadedDimension = "";
     private BlockProperties activeTable = BlockProperties.EMPTY;
     private boolean loggedTerrainHooks;
@@ -44,7 +48,13 @@ public final class PackManager {
     PackManager(Path gameDir) {
         this.gameDir = gameDir;
         this.configFile = gameDir.resolve("config").resolve("afterglow.json");
-        this.config = AfterglowConfig.load(configFile);
+        AfterglowConfig loaded = AfterglowConfig.load(configFile);
+        if (loaded == null) {
+            configUnreadable = true;
+            pendingMessage = CONFIG_UNREADABLE;
+            loaded = new AfterglowConfig();
+        }
+        this.config = loaded;
     }
 
     /** Called when the player asks for a reload, or the game reloads its resources. */
@@ -136,15 +146,23 @@ public final class PackManager {
         boolean toggleDown = InputConstants.isKeyDown(config.toggleKey);
         if (reloadDown && !reloadKeyWasDown) {
             AfterglowConfig fresh = AfterglowConfig.load(configFile);
-            config.pack = fresh.pack;
-            config.options = fresh.options;
-            config.defines = fresh.defines;
-            config.undefines = fresh.undefines;
-            requestReload();
+            configUnreadable = fresh == null;
+            if (fresh == null) {
+                // Keep running with what was loaded before; the file is the player's to fix.
+                pendingMessage = CONFIG_UNREADABLE;
+            } else {
+                config.pack = fresh.pack;
+                config.options = fresh.options;
+                config.defines = fresh.defines;
+                config.undefines = fresh.undefines;
+                requestReload();
+            }
         }
         if (toggleDown && !toggleKeyWasDown) {
             config.enabled = !config.enabled;
-            config.save(configFile);
+            if (!configUnreadable) {
+                config.save(configFile);
+            }
             pendingMessage = config.enabled ? "enabled" : "disabled";
             // Block IDs live in the chunk meshes: they follow the pack on and off.
             if (config.enabled && runner != null) {
@@ -174,6 +192,10 @@ public final class PackManager {
             ShaderPack pack = ShaderPackLoader.load(config.pack, files,
                 new LoadContext(dimension, config.options, StandardMacros.build(config)));
             long readMs = (System.nanoTime() - start) / 1_000_000;
+            // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.
+            for (String warning : pack.warnings()) {
+                AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
+            }
             // The options are known once the pack is read: report them even if a program then fails to compile,
             // because switching an option off is how a player gets past a feature Afterglow lacks.
             writeOptionReport(pack);
@@ -197,6 +219,9 @@ public final class PackManager {
                 BlockIds.clear();
             }
             for (String warning : compiled.warnings()) {
+                if (pack.warnings().contains(warning)) {
+                    continue;
+                }
                 AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
             }
             for (String warning : compiled.blockProperties().warnings()) {

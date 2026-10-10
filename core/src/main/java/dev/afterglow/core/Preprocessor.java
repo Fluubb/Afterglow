@@ -49,10 +49,12 @@ public final class Preprocessor {
             boolean live = frames.isEmpty() || frames.peek().live;
             boolean startsInComment = inComment;
             // Join continuation lines of a directive for parsing; comment state is tracked on every physical line.
-            StringBuilder joined = new StringBuilder(lines[i]);
+            // A comment before the # does not stop a line being a directive: "/* note */ #define X" defines X.
+            String code = afterLeadingComments(lines[i], startsInComment);
+            boolean isDirective = code != null && code.startsWith("#");
+            StringBuilder joined = new StringBuilder(isDirective ? code : lines[i]);
             inComment = commentStateAfter(lines[i], inComment);
             commentOpenAfter[i] = inComment;
-            boolean isDirective = !startsInComment && lines[i].stripLeading().startsWith("#");
             while (isDirective && joined.length() > 0 && joined.charAt(joined.length() - 1) == '\\' && i + 1 < lines.length) {
                 joined.setLength(joined.length() - 1);
                 i++;
@@ -209,6 +211,32 @@ public final class Preprocessor {
 
     private static String stripComments(String s) {
         return s.replaceAll("/\\*.*?\\*/", " ").replaceAll("//.*", " ");
+    }
+
+    /**
+     * The line without its leading white space and block comments, or null when a block comment that is open at
+     * the start of the line, or opened before any code on it, does not close on it.
+     */
+    private static String afterLeadingComments(String line, boolean inComment) {
+        int i = 0;
+        while (true) {
+            if (inComment) {
+                int end = line.indexOf("*/", i);
+                if (end < 0) {
+                    return null;
+                }
+                i = end + 2;
+                inComment = false;
+            }
+            while (i < line.length() && (line.charAt(i) == ' ' || line.charAt(i) == '\t')) {
+                i++;
+            }
+            if (!line.startsWith("/*", i)) {
+                return line.substring(i);
+            }
+            inComment = true;
+            i += 2;
+        }
     }
 
     /** Whether a block comment is open after this line, given whether one was open before it. */

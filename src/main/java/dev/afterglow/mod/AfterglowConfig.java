@@ -27,6 +27,7 @@ public final class AfterglowConfig {
     public Map<String, String> defines = new LinkedHashMap<>();
     public List<String> undefines = new ArrayList<>();
 
+    /** The config in the file, defaults (written out) when there is no file, or null when the file cannot be read. */
     public static AfterglowConfig load(Path file) {
         if (Files.isRegularFile(file)) {
             try {
@@ -47,7 +48,9 @@ public final class AfterglowConfig {
                     return config;
                 }
             } catch (IOException | JsonParseException e) {
-                AfterglowMod.LOGGER.error("Could not read {}; using defaults", file, e);
+                // Never write defaults over a file the player was editing: a missing comma must not erase it.
+                AfterglowMod.LOGGER.error("Could not read {}; it is left as it is", file, e);
+                return null;
             }
         }
         AfterglowConfig config = new AfterglowConfig();

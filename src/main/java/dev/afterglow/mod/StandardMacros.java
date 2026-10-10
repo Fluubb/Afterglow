@@ -2,6 +2,7 @@ package dev.afterglow.mod;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.SharedConstants;
@@ -22,21 +23,28 @@ final class StandardMacros {
         macros.put(os.contains("win") ? "MC_OS_WINDOWS" : os.contains("mac") ? "MC_OS_MAC"
             : os.contains("nux") || os.contains("nix") ? "MC_OS_LINUX" : "MC_OS_OTHER", "");
 
-        String vendor = RenderSystem.getDevice().getDeviceInfo().vendorName().toLowerCase(Locale.ROOT);
-        if (vendor.contains("nvidia")) {
-            macros.put("MC_GL_VENDOR_NVIDIA", "");
-        } else if (vendor.contains("amd") || vendor.contains("ati")) {
-            macros.put("MC_GL_VENDOR_AMD", "");
-            macros.put("MC_GL_VENDOR_ATI", "");
-        } else if (vendor.contains("intel")) {
-            macros.put("MC_GL_VENDOR_INTEL", "");
-        } else {
-            macros.put("MC_GL_VENDOR_OTHER", "");
+        for (String macro : vendorMacros(RenderSystem.getDevice().getDeviceInfo().vendorName())) {
+            macros.put(macro, "");
         }
 
         config.undefines.forEach(macros::remove);
         macros.putAll(config.defines);
         return macros;
+    }
+
+    /** The vendor macros for a device's vendor name. "ATI" must be a word: "Intel Corporation" contains "ati". */
+    static List<String> vendorMacros(String vendorName) {
+        String vendor = vendorName.toLowerCase(Locale.ROOT);
+        if (vendor.contains("nvidia")) {
+            return List.of("MC_GL_VENDOR_NVIDIA");
+        }
+        if (vendor.contains("intel")) {
+            return List.of("MC_GL_VENDOR_INTEL");
+        }
+        if (vendor.contains("amd") || vendor.contains("advanced micro devices") || vendor.matches(".*\\bati\\b.*")) {
+            return List.of("MC_GL_VENDOR_AMD", "MC_GL_VENDOR_ATI");
+        }
+        return List.of("MC_GL_VENDOR_OTHER");
     }
 
     /** "26.3" -> 260300, "26.3.1" -> 260301, as OptiFine numbers versions; 0 if the name is not a version. */
