@@ -227,3 +227,17 @@ In game, on Vulkan and on OpenGL:
 - The fallbacks are exercised at least by forcing each condition in a development run, and the game
   renders terrain in slice 2 mode without errors.
 - One published pack is tried and what it still lacks is written down in the README.
+
+## Amendments after implementation (2026-10-10)
+
+- Tangent handedness: the design above gave the wrong sign. `at_tangent.w` is the sign of
+  `dot(bitangent, cross(tangent, normal))`, as in Iris's `NormalHelper` and as packs expect.
+- The pack's `mc_Entity`, `at_tangent` and `mc_midTexCoord` declarations are replaced by globals declared once in
+  the generated header, so a pack that declares them inside an untaken `#ifdef` compiles.
+- The quad fetch is built only for the two multi-draw terrain pipelines, and is used only once the vertex-buffer
+  hook has been seen running. `-Dafterglow.noQuadFetch=true` turns it off.
+- Performance, accepted by the user: vertex size 28 bytes; meshing medians 8.96 ms against 9.57 ms per section
+  (runs ranged 5.8 to 13.4 ms, so 5% is not resolvable); frame time 1.15 times the slice 2 build by the budget as
+  written, which compared two different test packs; with the same pack and the quad fetch on against off,
+  2.29 ms against 2.31 ms.
+- Published pack tried: Complementary Reimagined r5.9.3. It does not load; the README lists what it needs.

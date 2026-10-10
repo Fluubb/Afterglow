@@ -41,6 +41,37 @@ coordinates, if terrain looks wrong on your graphics card.
 `testpacks/afterglow-test` is a small pack that exercises depth, buffer flipping and uniforms.
 Copy it into `run/shaderpacks/` to try it.
 
+## Trying real packs
+
+One published pack has been tried so far. No published pack runs yet.
+
+**Complementary Reimagined r5.9.3** (written for Iris), on Minecraft 26.3 with Vulkan:
+
+- Result: it does not load. Chat says `pack has no composite, final or gbuffers programs Afterglow can run`, and the
+  game renders as vanilla.
+- Why: its programs are in per-dimension folders (`shaders/world0/`, ...), which Afterglow does not read.
+- With the overworld folder's programs copied to `shaders/` by hand, the next message is
+  `shaders/composite.vsh: sampler type sampler2DShadow is not supported yet (shadowtex1)`: the pack needs a shadow
+  pass.
+
+What the pack relies on that Afterglow does not provide yet, from reading its files:
+
+- Per-dimension program folders.
+- A shadow pass (`shadow` program, `shadowtex0/1`, `shadowcolor0/1`, shadow matrices).
+- Pack options and preprocessor evaluation: about 1,800 `#if` conditionals across 479 shader files decide which code
+  is live, and `block.properties` has 39 preprocessor lines. Afterglow does not evaluate them, so a sampler declared
+  in a disabled branch still counts as used.
+- `deferred` programs, and gbuffer programs for water, hand, sky, clouds, weather, block entities, translucent
+  entities, glint, beacon beams and lines.
+- More colour buffers (`colortex8`, `colortex12`, `colortex13`) and the `gaux` names.
+- Textures: `noisetex`, `normals`, `specular`, and five custom textures from `shaders.properties`.
+- About 70 uniforms outside Afterglow's set, including `eyeBrightness`, `wetness`, `moonPhase`, `entityId`,
+  `blockEntityId`, `heldItemId`, `atlasSize`, biome flags, and 30 custom uniforms defined in `shaders.properties`.
+- The `at_midBlock` vertex attribute.
+
+It does use what slice 3 added: `mc_Entity` (437 `block.properties` entries, highest ID 32016, within the 16-bit
+limit), `at_tangent` and `mc_midTexCoord`.
+
 ## Design
 
 See `docs/superpowers/specs/2026-10-10-afterglow-slice1-design.md`.
