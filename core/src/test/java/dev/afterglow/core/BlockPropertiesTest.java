@@ -73,7 +73,7 @@ class BlockPropertiesTest {
 
     @Test
     void badLinesBecomeWarningsWithLineNumbers() {
-        BlockProperties p = BlockProperties.parse("block.abc=grass\nblock.70000=stone\nnonsense\nblock.8=dirt\nblock.9=oak_log:axis\n");
+        BlockProperties p = BlockProperties.parse("block.abc=grass\nblock.70000=stone\nnonsense\nblock.8=dirt\nblock.9=oak_log:axis=\n");
         assertEquals(8, id(p, "dirt"));
         assertEquals(0, id(p, "grass"));
         assertEquals(0, id(p, "stone"));
