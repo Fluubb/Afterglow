@@ -16,6 +16,7 @@ import dev.afterglow.core.PackCompiler.CompiledPack;
 import dev.afterglow.core.PackCompiler.GbufferProgram;
 import dev.afterglow.core.PackException;
 import dev.afterglow.core.UniformLayout;
+import dev.afterglow.core.VertexLayout;
 import dev.afterglow.mod.mixin.PipelineCacheAccessor;
 import dev.afterglow.mod.mixin.RenderSystemAccessor;
 import java.lang.reflect.Field;
@@ -82,6 +83,8 @@ public final class PipelineVariants implements AutoCloseable {
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean loggedLate;
+    private final Set<CompiledRenderPipeline> needsQuads = Collections.newSetFromMap(new IdentityHashMap<>());
+    private Identifier quadFetchId;
     private final Map<DrawKind, GbufferProgram> programs = new EnumMap<>(DrawKind.class);
     private final Map<DrawKind, Identifier> programIds = new EnumMap<>(DrawKind.class);
     private PackSource packSource;
@@ -103,6 +106,11 @@ public final class PipelineVariants implements AutoCloseable {
                 "g" + generation + "/gbuffers/" + program.programName() + "_" + program.kind().name().toLowerCase(java.util.Locale.ROOT));
             packSource.put(id, program.vertexSource(), program.fragmentSource());
             programIds.put(program.kind(), id);
+            if (program.quadFetchVertexSource() != null && TerrainData.quadFetchAvailable()) {
+                quadFetchId = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/gbuffers/"
+                    + program.programName() + "_terrain_quads");
+                packSource.put(quadFetchId, program.quadFetchVertexSource(), program.fragmentSource());
+            }
         }
         long start = System.nanoTime();
         for (Field field : RenderPipelines.class.getDeclaredFields()) {
@@ -141,6 +149,10 @@ public final class PipelineVariants implements AutoCloseable {
         return hit == NONE ? null : (CompiledRenderPipeline) hit;
     }
 
+    public boolean needsQuads(CompiledRenderPipeline pipeline) {
+        return needsQuads.contains(pipeline);
+    }
+
     public boolean needsUniforms(CompiledRenderPipeline pipeline) {
         return needsUniforms.contains(pipeline);
     }
@@ -172,20 +184,47 @@ public final class PipelineVariants implements AutoCloseable {
             cache.put(original, compile(variant, vanillaSource(), String.valueOf(original.getLocation())));
             return;
         }
-        Identifier id = programIds.get(kind);
-        Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
-        shaders.put(ShaderType.VERTEX, id);
-        shaders.put(ShaderType.FRAGMENT, id);
-        List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
-        if (program.usesUniformBlock()) {
-            layouts.add(BindGroupLayout.builder().withUniform(UniformLayout.BLOCK_NAME, UniformType.UNIFORM_BUFFER).build());
+        // Only the multi-draw pipelines bind one whole vertex buffer per group; the others stay on the fallback.
+        boolean quads = kind == DrawKind.TERRAIN && quadFetchId != null
+            && (original == RenderPipelines.SOLID_TERRAIN_MULTIDRAW || original == RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW);
+        CompiledRenderPipeline compiled = null;
+        if (quads) {
+            try {
+                compiled = compileProgram(original, program, quadFetchId, variantStates, true);
+                needsQuads.add(compiled);
+            } catch (PackException e) {
+                // The pack must still load: fall back to the slice 2 terrain program for every terrain pipeline.
+                TerrainData.logOnce("Terrain normals, tangents and mid-texture coordinates are off: " + e.getMessage());
+                quadFetchId = null;
+            }
         }
-        CompiledRenderPipeline compiled = compile(new Variant(original, shaders, layouts, variantStates), packSource,
-            program.programName() + " for " + original.getLocation());
+        if (compiled == null) {
+            compiled = compileProgram(original, program, programIds.get(kind), variantStates, false);
+        }
         if (program.usesUniformBlock()) {
             needsUniforms.add(compiled);
         }
         cache.put(original, compiled);
+    }
+
+    private CompiledRenderPipeline compileProgram(RenderPipeline original, GbufferProgram program, Identifier id,
+                                                  ColorTargetState[] states, boolean quads) throws PackException {
+        Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
+        shaders.put(ShaderType.VERTEX, id);
+        shaders.put(ShaderType.FRAGMENT, id);
+        List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
+        BindGroupLayout.Builder extra = BindGroupLayout.builder();
+        if (program.usesUniformBlock()) {
+            extra.withUniform(UniformLayout.BLOCK_NAME, UniformType.UNIFORM_BUFFER);
+        }
+        if (quads) {
+            extra.withUniform(VertexLayout.TEXEL_BUFFER, UniformType.TEXEL_BUFFER, GpuFormat.R32_FLOAT);
+        }
+        if (program.usesUniformBlock() || quads) {
+            layouts.add(extra.build());
+        }
+        return compile(new Variant(original, shaders, layouts, states), packSource,
+            program.programName() + " for " + original.getLocation());
     }
 
     private static boolean writes(GbufferProgram program, int buffer) {
@@ -229,5 +268,6 @@ public final class PipelineVariants implements AutoCloseable {
         }
         cache.clear();
         needsUniforms.clear();
+        needsQuads.clear();
     }
 }

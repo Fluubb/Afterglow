@@ -15,6 +15,10 @@ public final class TerrainData {
 
     /** True when a terrain vertex shader may read its quad's corners from the vertex buffer. */
     public static boolean quadFetchAvailable() {
+        if (Boolean.getBoolean("afterglow.noQuadFetch")) {
+            logOnce("Terrain normals, tangents and mid-texture coordinates are off: -Dafterglow.noQuadFetch=true");
+            return false;
+        }
         if (!texelUsageApplied || !alignmentApplied) {
             logOnce("Terrain normals, tangents and mid-texture coordinates are off: the terrain buffer hooks did not apply");
             return false;

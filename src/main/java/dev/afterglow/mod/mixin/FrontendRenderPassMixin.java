@@ -1,28 +1,52 @@
 package dev.afterglow.mod.mixin;
 
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import dev.afterglow.core.UniformLayout;
+import dev.afterglow.core.VertexLayout;
 import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.GbufferPass;
 import dev.afterglow.mod.PassRunner;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(FrontendRenderPass.class)
 abstract class FrontendRenderPassMixin {
+    /** True while the pass's current pipeline is a terrain variant that reads its quad's corners. */
+    @Unique
+    private boolean afterglow$needsQuads;
+
     /** Vanilla binds its own uniforms after choosing a pipeline; it knows nothing of the pack's block. */
     @Inject(method = "setPipeline", at = @At("TAIL"))
     private void afterglow$bindPackUniforms(CompiledRenderPipeline pipeline, CallbackInfo ci) {
         PassRunner runner = GbufferPass.active;
+        afterglow$needsQuads = runner != null && runner.variants().needsQuads(pipeline);
         if (runner != null && runner.variants().needsUniforms(pipeline)) {
             try {
                 ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
             } catch (RuntimeException e) {
                 AfterglowMod.packs().failDuringFrame("the pack's uniforms could not be bound: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    /** The terrain vertex buffer is bound a second time, as the texel buffer the quad fetch reads. */
+    @Inject(method = "setVertexBuffer", at = @At("TAIL"), require = 0)
+    private void afterglow$bindQuads(int slot, GpuBufferSlice slice, CallbackInfo ci) {
+        if (afterglow$needsQuads && slot == 0) {
+            try {
+                if (slice.offset() != 0) {
+                    throw new IllegalStateException("terrain vertex slice starts at byte " + slice.offset());
+                }
+                ((RenderPass) (Object) this).setUniform(VertexLayout.TEXEL_BUFFER, slice.buffer());
+            } catch (RuntimeException e) {
+                AfterglowMod.packs().failDuringFrame("the terrain vertex buffer could not be read by the shader: "
+                    + e.getMessage(), e);
             }
         }
     }
