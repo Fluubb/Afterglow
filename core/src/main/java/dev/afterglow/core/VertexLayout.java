@@ -4,8 +4,16 @@ package dev.afterglow.core;
  * What a pack's gbuffer program can read for one kind of draw: vanilla's vertex attributes and uniform
  * blocks, exposed under the names the rewriter maps legacy built-ins to.
  */
-public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentPrelude, String atlasEpilogue,
-                           String fragmentEpilogue) {
+public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetchPrelude, String fragmentPrelude,
+                           String atlasEpilogue, String fragmentEpilogue) {
+    /** The uniform name of the terrain vertex buffer bound as a texel buffer. */
+    public static final String TEXEL_BUFFER = "AfterglowQuads";
+
+    /** True for the terrain layout that computes the normal, tangent and mid-texture coordinate per quad. */
+    public boolean quadFetch() {
+        return !quadFetchPrelude.isEmpty();
+    }
+
     /** True when atlas lookups must go through vanilla's nearest-texel function, as vanilla's own shader does. */
     public boolean atlasNearest() {
         return !atlasEpilogue.isEmpty();
@@ -15,7 +23,6 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentP
     private static final String SHARED = """
         #define afterglow_Color Color
         #define afterglow_MultiTexCoord0 vec4(UV0, 0.0, 1.0)
-        #define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)
         #define afterglow_ModelView ModelViewMat
         #define afterglow_Projection ProjMat
         #define afterglow_MVP (ProjMat * ModelViewMat)
@@ -41,7 +48,11 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentP
         layout(location = 5) in float ChunkVisibility;
         #endif
         #define afterglow_Vertex vec4(Position + vec3(ChunkPosition - CameraBlockPos) + CameraOffset, 1.0)
-        #define afterglow_Normal vec3(0.0, 1.0, 0.0)
+        #define afterglow_MultiTexCoord1 vec4(vec2(UV2 & 255), 0.0, 1.0)
+        vec4 afterglow_entity() {
+            int id = ((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 255) << 8);
+            return vec4(id == 0 ? -1.0 : float(id), 0.0, 0.0, 0.0);
+        }
         """ + SHARED;
 
     private static final String ENTITY = """
@@ -55,7 +66,76 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentP
         layout(location = 5) in vec3 Normal;
         #define afterglow_Vertex vec4(Position, 1.0)
         #define afterglow_Normal Normal
+        #define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)
         """ + SHARED;
+
+    /** Terrain without the quad fetch: what slice 2 provided. */
+    private static final String TERRAIN_CONSTANTS = """
+        #define afterglow_Normal vec3(0.0, 1.0, 0.0)
+        """;
+
+    /** Terrain with the quad fetch: the values are assigned in the generated main before the pack's code runs. */
+    private static final String TERRAIN_COMPUTED = """
+        vec3 afterglow_NormalValue = vec3(0.0, 1.0, 0.0);
+        #define afterglow_Normal afterglow_NormalValue
+        """;
+
+    /**
+     * Reads the quad's corners from the terrain vertex buffer bound as R32 float texels: 7 texels per vertex,
+     * position in 0..2, UV0 in 4..5. Sections are aligned to four vertices and terrain is quads only, so the
+     * quad's first vertex is the index rounded down to a multiple of four.
+     */
+    private static final String QUAD_FETCH = """
+        uniform samplerBuffer AfterglowQuads;
+        vec3 afterglow_cornerPos(int v) {
+            int t = v * 7;
+            return vec3(texelFetch(AfterglowQuads, t).r, texelFetch(AfterglowQuads, t + 1).r, texelFetch(AfterglowQuads, t + 2).r);
+        }
+        vec2 afterglow_cornerUv(int v) {
+            int t = v * 7 + 4;
+            return vec2(texelFetch(AfterglowQuads, t).r, texelFetch(AfterglowQuads, t + 1).r);
+        }
+        int afterglow_firstCorner() {
+            return gl_VertexIndex - (gl_VertexIndex & 3);
+        }
+        vec3 afterglow_quadNormal() {
+            int f = afterglow_firstCorner();
+            vec3 p0 = afterglow_cornerPos(f);
+            vec3 n = cross(afterglow_cornerPos(f + 1) - p0, afterglow_cornerPos(f + 2) - p0);
+            float len = length(n);
+            return len > 0.0 ? n / len : vec3(0.0, 1.0, 0.0);
+        }
+        vec4 afterglow_quadTangent() {
+            int f = afterglow_firstCorner();
+            vec3 p0 = afterglow_cornerPos(f);
+            vec3 e1 = afterglow_cornerPos(f + 1) - p0;
+            vec3 e2 = afterglow_cornerPos(f + 2) - p0;
+            vec2 uv0 = afterglow_cornerUv(f);
+            vec2 d1 = afterglow_cornerUv(f + 1) - uv0;
+            vec2 d2 = afterglow_cornerUv(f + 2) - uv0;
+            float det = d1.x * d2.y - d2.x * d1.y;
+            vec3 n = cross(e1, e2);
+            float len = length(n);
+            if (det == 0.0 || len == 0.0) {
+                return vec4(1.0, 0.0, 0.0, 1.0);
+            }
+            n /= len;
+            vec3 t = (e1 * d2.y - e2 * d1.y) / det;
+            vec3 b = (e2 * d1.x - e1 * d2.x) / det;
+            t = t - n * dot(n, t);
+            float tl = length(t);
+            if (tl == 0.0) {
+                return vec4(1.0, 0.0, 0.0, 1.0);
+            }
+            t /= tl;
+            return vec4(t, dot(cross(n, t), b) < 0.0 ? -1.0 : 1.0);
+        }
+        vec4 afterglow_quadMidUv() {
+            int f = afterglow_firstCorner();
+            vec2 mid = (afterglow_cornerUv(f) + afterglow_cornerUv(f + 1) + afterglow_cornerUv(f + 2) + afterglow_cornerUv(f + 3)) * 0.25;
+            return vec4(mid, 0.0, 1.0);
+        }
+        """;
 
     /** Declared before the pack's code, defined after it, where the pack's atlas sampler is in scope. */
     private static final String TERRAIN_FRAGMENT_PRELUDE = """
@@ -84,7 +164,13 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentP
 
     public static VertexLayout of(DrawKind kind) {
         return kind == DrawKind.TERRAIN
-            ? new VertexLayout(kind, TERRAIN, TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE)
-            : new VertexLayout(kind, ENTITY, "", "", EPILOGUE);
+            ? new VertexLayout(kind, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE)
+            : new VertexLayout(kind, ENTITY, "", "", "", EPILOGUE);
+    }
+
+    /** Terrain with per-quad normal, tangent and mid-texture coordinate. Needs the texel buffer bound. */
+    public static VertexLayout terrainQuadFetch() {
+        return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
+            TERRAIN_ATLAS_EPILOGUE, EPILOGUE);
     }
 }

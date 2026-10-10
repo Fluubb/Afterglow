@@ -67,11 +67,11 @@ class GbufferRewriteTest {
         Result r = vert(TERRAIN, "attribute vec4 mc_Entity;\nattribute vec4 at_tangent, mc_midTexCoord;\n"
             + "void main() { float id = mc_Entity.x; gl_Position = ftransform(); }");
         String b = body(r);
-        assertTrue(b.contains("vec4 mc_Entity = vec4(0);"), b);
-        assertTrue(b.contains("vec4 at_tangent = vec4(0);"), b);
+        assertTrue(b.contains("vec4 mc_Entity;"), b);
+        assertTrue(b.contains("vec4 at_tangent = vec4(1.0, 0.0, 0.0, 1.0);"), b);
         assertTrue(b.contains("vec4 mc_midTexCoord = vec4(0);"), b);
         assertFalse(b.contains("in vec4 mc_Entity"));
-        assertTrue(b.split("\n", -1)[2].contains("void main()"), "line count must be preserved");
+        assertTrue(b.split("\n", -1)[2].contains("void afterglow_main()"), "line count must be preserved");
     }
 
     @Test

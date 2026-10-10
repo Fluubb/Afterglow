@@ -21,8 +21,9 @@ public final class GlslRewriter {
         public static final Varyings NONE = new Varyings(Map.of(), 0);
     }
 
+    /** usesQuadFetch: the vertex stage reads its quad's corners from the terrain vertex buffer. */
     public record Result(String source, List<String> samplers, List<String> unknownUniforms, boolean usesUniformBlock,
-                         Varyings varyings) {}
+                         Varyings varyings, boolean usesQuadFetch) {}
 
     private static final Pattern VERSION = Pattern.compile("^#\\s*version\\s+(\\d+)");
     private static final Pattern EXTENSION = Pattern.compile("^#\\s*extension\\b");
@@ -161,7 +162,8 @@ public final class GlslRewriter {
                         tokens.set(i, new Token(Kind.IDENT, alias));
                         continue;
                     }
-                    if (stage == Stage.FRAGMENT && t.text().equals("main") && nextIsPunct(tokens, i, "(")) {
+                    boolean wrapsMain = stage == Stage.FRAGMENT || layout.kind() == DrawKind.TERRAIN;
+                    if (wrapsMain && t.text().equals("main") && nextIsPunct(tokens, i, "(")) {
                         tokens.set(i, new Token(Kind.IDENT, "afterglow_main"));
                         continue;
                     }
@@ -177,8 +179,9 @@ public final class GlslRewriter {
             }
         }
 
+        List<String[]> packInputs = new ArrayList<>();
         if (layout != null && stage == Stage.VERTEX) {
-            zeroAttributes(tokens);
+            declareAttributes(tokens, layout, packInputs);
         }
         Varyings varyings = locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
 
@@ -195,6 +198,9 @@ public final class GlslRewriter {
             }
         }
 
+        boolean usesNormal = uses.containsKey("afterglow_Normal");
+        boolean fetch = layout != null && stage == Stage.VERTEX && layout.quadFetch()
+            && (usesNormal || packInputs.stream().anyMatch(p -> !p[1].equals("mc_Entity")));
         if (atlasCalls > 0) {
             // The helper defined after the pack's code reads the atlas sampler, so its declaration must survive.
             uses.merge("Sampler0", 1, Integer::sum);
@@ -243,6 +249,9 @@ public final class GlslRewriter {
         }
         if (stage == Stage.VERTEX) {
             header.append(layout == null ? VERTEX_PRELUDE : layout.vertexPrelude());
+            if (fetch) {
+                header.append(layout.quadFetchPrelude());
+            }
         } else {
             if (layout != null) {
                 outputs.add(0);
@@ -264,8 +273,19 @@ public final class GlslRewriter {
         String body = GlslLexer.join(tokens);
         if (layout != null && stage == Stage.FRAGMENT) {
             body = body + (atlasCalls > 0 ? layout.atlasEpilogue() : "") + layout.fragmentEpilogue();
+        } else if (layout != null && layout.kind() == DrawKind.TERRAIN) {
+            StringBuilder wrapper = new StringBuilder("\nvoid main() {\n");
+            if (fetch && usesNormal) {
+                wrapper.append("    afterglow_NormalValue = afterglow_quadNormal();\n");
+            }
+            for (String[] input : packInputs) {
+                wrapper.append("    ").append(input[1]).append(" = ").append(input[0]).append('(')
+                    .append(SUPPLIED.get(input[1])).append(");\n");
+            }
+            wrapper.append("    afterglow_main();\n}\n");
+            body = body + wrapper;
         }
-        return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings);
+        return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings, fetch);
     }
 
     /**
@@ -453,11 +473,18 @@ public final class GlslRewriter {
     private static final Pattern ATTRIBUTE =
         Pattern.compile("(?m)^([ \\t]*)(?:in|attribute)\\s+((?:lowp|mediump|highp)\\s+)?(\\w+)\\s+([^;{}()]+);");
 
+    /** mc_Entity, at_tangent, mc_midTexCoord: supplied by the mod for terrain. Value: the vec4 expression. */
+    private static final Map<String, String> SUPPLIED = Map.of(
+        "mc_Entity", "afterglow_entity()", "at_tangent", "afterglow_quadTangent()", "mc_midTexCoord", "afterglow_quadMidUv()");
+
     /**
-     * The pack's own vertex inputs (mc_Entity, at_tangent, ...) have no data in vanilla's vertex formats.
-     * Each becomes a zero-initialised global so the program compiles and reads zero.
+     * The pack's own vertex inputs have no vertex data behind them. Each becomes a global of the declared type.
+     * For terrain, mc_Entity is assigned in the generated main; at_tangent and mc_midTexCoord are too when the
+     * layout fetches quads, and otherwise get constants. Everything else reads as zero.
+     * packInputs receives {type, name} for each input the generated main must assign.
      */
-    private static void zeroAttributes(List<Token> tokens) {
+    private static void declareAttributes(List<Token> tokens, VertexLayout layout, List<String[]> packInputs) {
+        boolean terrain = layout.kind() == DrawKind.TERRAIN;
         int braces = 0;
         for (int i = 0; i < tokens.size(); i++) {
             Token t = tokens.get(i);
@@ -487,8 +514,19 @@ public final class GlslRewriter {
             }
             String type = m.group(3);
             StringBuilder replacement = new StringBuilder();
-            for (String name : m.group(4).split(",")) {
-                replacement.append(type).append(' ').append(name.trim()).append(" = ").append(type).append("(0); ");
+            for (String rawName : m.group(4).split(",")) {
+                String name = rawName.trim();
+                boolean assigned = terrain && SUPPLIED.containsKey(name)
+                    && (name.equals("mc_Entity") || layout.quadFetch());
+                if (assigned) {
+                    packInputs.add(new String[] {type, name});
+                    replacement.append(type).append(' ').append(name).append("; ");
+                } else if (terrain && name.equals("at_tangent") && type.equals("vec4")) {
+                    replacement.append(type).append(' ').append(name).append(" = ").append(type)
+                        .append("(1.0, 0.0, 0.0, 1.0); ");
+                } else {
+                    replacement.append(type).append(' ').append(name).append(" = ").append(type).append("(0); ");
+                }
             }
             tokens.subList(i, end + 1).clear();
             tokens.add(i, new Token(Kind.SPACE, replacement.toString().stripTrailing() + blank(original.toString()).text()));
