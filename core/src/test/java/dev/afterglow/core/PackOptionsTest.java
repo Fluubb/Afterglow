@@ -1,0 +1,124 @@
+package dev.afterglow.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class PackOptionsTest {
+    static final String SETTINGS = "// settings\n"
+        + "    #define SHADOW_QUALITY 2 //[-1 0 1 2 3 4 5]\n"
+        + "#define WATER_STYLE 1 // Water [1 2 3]\n"
+        + "#define BLOOM // toggle, on\n"
+        + "//#define VIGNETTE\n"
+        + "  // #define SHARPEN // toggle, off\n"
+        + "#define INTERNAL_HELPER\n"
+        + "#define PI 3.14159\n";
+    static final String PROPERTIES = "screen=SHADOW_QUALITY [EFFECTS] <empty> WATER_STYLE\nscreen.EFFECTS=BLOOM VIGNETTE SHARPEN <profile>\nsliders=SHADOW_QUALITY\n";
+
+    static PackOptions discover(String properties) {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("shaders/lib/settings.glsl", SETTINGS);
+        sources.put("shaders/lib/other.glsl", "#define SHADOW_QUALITY 5 //[1 5]\n#define LATE 1 //[0 1]\n");
+        return PackOptions.discover(sources, properties);
+    }
+
+    static PackOptions.Option option(PackOptions options, String name) {
+        return options.options().stream().filter(o -> o.name().equals(name)).findFirst().orElse(null);
+    }
+
+    @Test
+    void valueOptionsNeedABracketedListAndTheFirstDefinitionWins() {
+        PackOptions o = discover(PROPERTIES);
+        PackOptions.Option shadow = option(o, "SHADOW_QUALITY");
+        assertFalse(shadow.toggle());
+        assertEquals("2", shadow.defaultValue());
+        assertEquals(List.of("-1", "0", "1", "2", "3", "4", "5"), shadow.allowed());
+        assertEquals("shaders/lib/settings.glsl", shadow.file());
+        assertEquals(List.of("1", "2", "3"), option(o, "WATER_STYLE").allowed());
+        assertNotNull(option(o, "LATE"));
+        assertNull(option(o, "PI"), "a define with no value list is not an option");
+    }
+
+    @Test
+    void togglesAreTheOnesTheOptionScreensName() {
+        PackOptions o = discover(PROPERTIES);
+        assertEquals("true", option(o, "BLOOM").defaultValue());
+        assertTrue(option(o, "BLOOM").toggle());
+        assertEquals("false", option(o, "VIGNETTE").defaultValue());
+        assertEquals("false", option(o, "SHARPEN").defaultValue());
+        assertNull(option(o, "INTERNAL_HELPER"), "not named on any screen");
+        assertNull(option(o, "EFFECTS"));
+    }
+
+    @Test
+    void withoutShadersPropertiesEveryBareDefineIsAToggle() {
+        PackOptions o = discover(null);
+        assertNotNull(option(o, "INTERNAL_HELPER"));
+        assertNotNull(option(o, "BLOOM"));
+        assertNull(option(o, "PI"));
+    }
+
+    @Test
+    void overridesAreCheckedAgainstTheAllowedValues() {
+        PackOptions o = discover(PROPERTIES);
+        Map<String, String> overrides = new LinkedHashMap<>();
+        overrides.put("SHADOW_QUALITY", "-1");
+        overrides.put("WATER_STYLE", "9");
+        overrides.put("BLOOM", "false");
+        overrides.put("VIGNETTE", "yes");
+        overrides.put("NOT_AN_OPTION", "1");
+        PackOptions.Checked c = o.check(overrides);
+        assertEquals(Map.of("SHADOW_QUALITY", "-1", "BLOOM", "false"), c.accepted());
+        assertEquals(3, c.rejected().size());
+        assertTrue(c.rejected().get(0).contains("WATER_STYLE") && c.rejected().get(0).contains("1 2 3"), c.rejected().get(0));
+        assertTrue(c.rejected().get(1).contains("VIGNETTE") && c.rejected().get(1).contains("true or false"));
+        assertTrue(c.rejected().get(2).contains("NOT_AN_OPTION"));
+    }
+
+    @Test
+    void applyingAnOverrideChangesOnlyThatLine() {
+        PackOptions o = discover(PROPERTIES);
+        String changed = o.apply(SETTINGS, Map.of("SHADOW_QUALITY", "-1", "BLOOM", "false", "SHARPEN", "true"));
+        String[] before = SETTINGS.split("\n", -1);
+        String[] after = changed.split("\n", -1);
+        assertEquals(before.length, after.length);
+        assertEquals("    #define SHADOW_QUALITY -1 //[-1 0 1 2 3 4 5]", after[1]);
+        assertEquals("//#define BLOOM // toggle, on", after[3]);
+        assertEquals("  #define SHARPEN // toggle, off", after[5]);
+        for (int i : new int[] {0, 2, 4, 6, 7, 8}) {
+            assertEquals(before[i], after[i], "line " + i);
+        }
+    }
+
+    @Test
+    void applyingNothingReturnsTheSameText() {
+        PackOptions o = discover(PROPERTIES);
+        assertSame(SETTINGS, o.apply(SETTINGS, Map.of()));
+        assertEquals(SETTINGS, o.apply(SETTINGS, Map.of("SHADOW_QUALITY", "2", "BLOOM", "true")));
+    }
+
+    @Test
+    void macroValuesReflectDefaultsAndOverrides() {
+        PackOptions o = discover(PROPERTIES);
+        Map<String, String> defaults = o.macroValues(Map.of());
+        assertEquals("2", defaults.get("SHADOW_QUALITY"));
+        assertEquals("", defaults.get("BLOOM"));
+        assertFalse(defaults.containsKey("VIGNETTE"));
+        Map<String, String> changed = o.macroValues(Map.of("SHADOW_QUALITY", "-1", "BLOOM", "false", "VIGNETTE", "true"));
+        assertEquals("-1", changed.get("SHADOW_QUALITY"));
+        assertFalse(changed.containsKey("BLOOM"));
+        assertEquals("", changed.get("VIGNETTE"));
+    }
+
+    @Test
+    void theReportListsEveryOptionWithItsCurrentValue() {
+        PackOptions o = discover(PROPERTIES);
+        String report = o.report(Map.of("SHADOW_QUALITY", "-1"));
+        assertTrue(report.contains("SHADOW_QUALITY = -1   (default 2; allowed: -1 0 1 2 3 4 5)"), report);
+        assertTrue(report.contains("BLOOM = true   (default true; allowed: true false)"), report);
+        assertTrue(PackOptions.NONE.options().isEmpty());
+    }
+}
