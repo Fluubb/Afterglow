@@ -3,11 +3,12 @@
 Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses only the game's
 backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
-Status: slice 2. A pack's `gbuffers_terrain` and `gbuffers_entities` programs (or the `textured_lit`,
-`textured`, `basic` fallbacks) draw opaque terrain and entities into the pack's buffers, and its `composite`
-and `final` programs read them. Water, sky, clouds, particles and the hand still use vanilla shading.
-Terrain has no normals, block IDs or tangents yet, so most published packs light terrain incorrectly.
-Shadow passes, pack options and custom textures are not supported.
+Status: slice 3. Terrain drawn by a pack's gbuffer programs has correct face normals, tangents and
+mid-texture coordinates, and block IDs from the pack's `block.properties`. Terrain vertices are unchanged in
+size: the normal, tangent and mid-texture coordinate are computed in the vertex shader from the quad's
+corners, and the block ID is stored in spare bits of the lightmap coordinate. Entities have normals but no
+tangents. Water, sky, clouds, particles and the hand still use vanilla shading. Shadow passes, pack options,
+custom textures and `block.properties` preprocessor lines are not supported.
 
 ## Requirements
 
@@ -33,6 +34,9 @@ the gbuffer programs were skipped.
     ./gradlew runClient    # start the game with the mod
 
 Start the game with `-Dafterglow.frameTimes=true` to log the average frame time every 2000 frames.
+Start the game with `-Dafterglow.meshTimes=true` to log the average chunk-section meshing time.
+Start it with `-Dafterglow.noQuadFetch=true` to turn off the per-quad terrain normals, tangents and mid-texture
+coordinates, if terrain looks wrong on your graphics card.
 
 `testpacks/afterglow-test` is a small pack that exercises depth, buffer flipping and uniforms.
 Copy it into `run/shaderpacks/` to try it.

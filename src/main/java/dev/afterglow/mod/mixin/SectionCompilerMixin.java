@@ -4,7 +4,12 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import dev.afterglow.mod.BlockBitsHolder;
 import dev.afterglow.mod.BlockIds;
+import dev.afterglow.mod.MeshTimer;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import net.minecraft.client.renderer.SectionBufferBuilderPack;
+import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -22,9 +27,22 @@ abstract class SectionCompilerMixin {
     @Unique
     private static final ThreadLocal<int[]> AFTERGLOW_BITS = ThreadLocal.withInitial(() -> new int[1]);
 
+    @Unique
+    private static final ThreadLocal<long[]> AFTERGLOW_START = ThreadLocal.withInitial(() -> new long[1]);
+
     @Inject(method = "compile", at = @At("HEAD"), require = 0)
-    private void afterglow$begin(CallbackInfoReturnable<?> cir) {
+    private void afterglow$begin(SectionPos pos, RenderSectionRegion region, VertexSorting sorting, SectionBufferBuilderPack buffers, CallbackInfoReturnable<SectionCompiler.Results> cir) {
         AFTERGLOW_BITS.get()[0] = 0;
+        if (MeshTimer.ENABLED) {
+            AFTERGLOW_START.get()[0] = System.nanoTime();
+        }
+    }
+
+    @Inject(method = "compile", at = @At("RETURN"), require = 0)
+    private void afterglow$end(SectionPos pos, RenderSectionRegion region, VertexSorting sorting, SectionBufferBuilderPack buffers, CallbackInfoReturnable<SectionCompiler.Results> cir) {
+        if (MeshTimer.ENABLED) {
+            MeshTimer.add(System.nanoTime() - AFTERGLOW_START.get()[0]);
+        }
     }
 
     /** Once per block. */

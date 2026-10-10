@@ -49,8 +49,9 @@ public final class PackManager {
     public void beforeLevel(CameraRenderState camera) {
         if (!loggedTerrainHooks) {
             loggedTerrainHooks = true;
-            AfterglowMod.LOGGER.info("Terrain hooks: texel usage {}, quad alignment {}, lightmap mask {}",
-                TerrainData.texelUsageApplied, TerrainData.alignmentApplied, TerrainData.lightmapMaskApplied);
+            AfterglowMod.LOGGER.info("Terrain hooks: texel usage {}, quad alignment {}, lightmap mask {}; terrain vertex is {} bytes",
+                TerrainData.texelUsageApplied, TerrainData.alignmentApplied, TerrainData.lightmapMaskApplied,
+                com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK.getVertexSize());
         }
         // If the previous frame ended abnormally the flag may still be set; no pass is open here.
         GbufferPass.close();
