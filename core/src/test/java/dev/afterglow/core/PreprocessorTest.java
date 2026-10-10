@@ -1,0 +1,149 @@
+package dev.afterglow.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class PreprocessorTest {
+    static Preprocessor.Result run(String text, MacroTable macros) {
+        Preprocessor.Result r = Preprocessor.process(text, macros, "f.glsl");
+        assertEquals(text.split("\n", -1).length, r.text().split("\n", -1).length, "line count must be preserved");
+        return r;
+    }
+
+    static String out(String text) {
+        return run(text, new MacroTable()).text();
+    }
+
+    @Test
+    void ifdefKeepsTheLiveBranchAndBlanksTheRest() {
+        assertEquals("\nA\n\n\n\nC\n",
+            run("#ifdef X\nA\n#else\nB\n#endif\nC\n", new MacroTable(Map.of("X", ""))).text());
+        assertEquals("\n\n\nB\n\nC\n", out("#ifdef X\nA\n#else\nB\n#endif\nC\n"));
+        assertEquals("\nA\n\n", out("#ifndef X\nA\n#endif\n"));
+    }
+
+    @Test
+    void ifElifElseChainsTakeTheFirstTrueBranch() {
+        String src = "#if Q == 1\none\n#elif Q == 2\ntwo\n#elif Q == 3\nthree\n#else\nother\n#endif\n";
+        assertEquals("\none\n\n\n\n\n\n\n\n", run(src, new MacroTable(Map.of("Q", "1"))).text());
+        assertEquals("\n\n\ntwo\n\n\n\n\n\n", run(src, new MacroTable(Map.of("Q", "2"))).text());
+        assertEquals("\n\n\n\n\nthree\n\n\n\n", run(src, new MacroTable(Map.of("Q", "3"))).text());
+        assertEquals("\n\n\n\n\n\n\nother\n\n", run(src, new MacroTable(Map.of("Q", "9"))).text());
+    }
+
+    @Test
+    void nestingFollowsTheParentBranch() {
+        String src = "#ifdef A\n#ifdef B\nab\n#else\na\n#endif\n#else\n#ifdef B\nb\n#endif\n#endif\n";
+        assertEquals("\n\nab\n\n\n\n\n\n\n\n\n", run(src, new MacroTable(Map.of("A", "", "B", ""))).text());
+        assertEquals("\n\n\n\na\n\n\n\n\n\n\n", run(src, new MacroTable(Map.of("A", ""))).text());
+        assertEquals("\n\n\n\n\n\n\n\nb\n\n\n", run(src, new MacroTable(Map.of("B", ""))).text());
+    }
+
+    @Test
+    void definesInLiveCodeCountAndInDeadCodeDoNot() {
+        MacroTable m = new MacroTable();
+        String r = run("#define A 2\n#ifdef NOPE\n#define B\n#endif\n#if A > 1\nyes\n#endif\n#ifdef B\nno\n#endif\n", m).text();
+        assertEquals("#define A 2\n\n\n\n\nyes\n\n\n\n\n", r);
+        assertTrue(m.isDefined("A"));
+        assertFalse(m.isDefined("B"));
+    }
+
+    @Test
+    void undefAndRedefinitionAreTracked() {
+        String r = out("#define A 1\n#undef A\n#ifdef A\nno\n#endif\n#define A 5\n#if A == 5\nyes\n#endif\n");
+        assertEquals("#define A 1\n#undef A\n\n\n\n#define A 5\n\nyes\n\n", r);
+    }
+
+    @Test
+    void defineValuesIgnoreTrailingComments() {
+        String r = out("#define QUALITY 2 //[0 1 2 3]\n#if QUALITY >= 2\nhigh\n#endif\n");
+        assertEquals("#define QUALITY 2 //[0 1 2 3]\n\nhigh\n\n", r);
+    }
+
+    @Test
+    void liveCommentsAndIndentationSurvive() {
+        String src = "#ifdef A\n    /* DRAWBUFFERS:01 */\n  code(); // note\n#endif\n";
+        assertEquals("\n    /* DRAWBUFFERS:01 */\n  code(); // note\n\n", run(src, new MacroTable(Map.of("A", ""))).text());
+    }
+
+    @Test
+    void directivesInsideBlockCommentsAreNotDirectives() {
+        String src = "/*\n#define HIDDEN\n#ifdef X\n*/\n#ifdef HIDDEN\nno\n#endif\nend\n";
+        assertEquals("/*\n#define HIDDEN\n#ifdef X\n*/\n\n\n\nend\n", out(src));
+    }
+
+    @Test
+    void backslashContinuationsAreJoinedForEvaluation() {
+        String src = "#define A 1\n#if A == 1 && \\\n    A != 2\nyes\n#endif\n";
+        assertEquals("#define A 1\n\n\nyes\n\n", out(src));
+        String def = "#define LONG 1 + \\\n  2\n#if LONG == 3\nyes\n#endif\n";
+        assertEquals("#define LONG 1 + \\\n  2\n\nyes\n\n", out(def));
+    }
+
+    @Test
+    void anUnevaluableConditionPassesItsWholeBlockThrough() {
+        String src = "before\n#if FUNC(1) > 0\nx\n#ifdef INNER\ny\n#endif\n#else\nz\n#endif\nafter\n";
+        Preprocessor.Result r = run(src, new MacroTable());
+        assertEquals(src, r.text());
+        assertEquals(1, r.warnings().size());
+        assertTrue(r.warnings().get(0).startsWith("f.glsl:2:"), r.warnings().get(0));
+    }
+
+    @Test
+    void macrosTouchedInsideAPassedThroughBlockBecomeUnknown() {
+        MacroTable m = new MacroTable(Map.of("KNOWN", "1"));
+        String src = "#if FUNC(1)\n#define MAYBE 1\n#undef KNOWN\n#endif\n#ifdef MAYBE\na\n#endif\n#if KNOWN\nb\n#endif\n#ifdef OTHER\nc\n#endif\n";
+        Preprocessor.Result r = run(src, m);
+        // The two conditionals that depend on MAYBE and KNOWN pass through; the one on OTHER is still decided.
+        assertEquals("#if FUNC(1)\n#define MAYBE 1\n#undef KNOWN\n#endif\n#ifdef MAYBE\na\n#endif\n#if KNOWN\nb\n#endif\n\n\n\n", r.text());
+        assertTrue(m.isUnknown("MAYBE"));
+        assertTrue(m.isUnknown("KNOWN"));
+        assertEquals(3, r.warnings().size());
+    }
+
+    @Test
+    void anUnevaluableElifAfterFalseBranchesBecomesAnIf() {
+        String src = "#if 0\na\n#elif FUNC(1)\nb\n#else\nc\n#endif\nend\n";
+        assertEquals("\n\n#if FUNC(1)\nb\n#else\nc\n#endif\nend\n", out(src));
+    }
+
+    @Test
+    void anUnevaluableElifAfterATakenBranchIsSimplyDead() {
+        String src = "#if 1\na\n#elif FUNC(1)\nb\n#else\nc\n#endif\nend\n";
+        assertEquals("\na\n\n\n\n\n\nend\n", out(src));
+    }
+
+    @Test
+    void conditionalsInsideADeadBranchAreNotEvaluated() {
+        Preprocessor.Result r = run("#if 0\n#if FUNC(1)\nx\n#endif\n#endif\nend\n", new MacroTable());
+        assertEquals("\n\n\n\n\nend\n", r.text());
+        assertTrue(r.warnings().isEmpty());
+    }
+
+    @Test
+    void functionLikeMacrosAreKeptButHaveNoValue() {
+        MacroTable m = new MacroTable();
+        String src = "#define SQ(x) ((x) * (x))\n#ifdef SQ\nyes\n#endif\n#if SQ(2) == 4\nmaybe\n#endif\n";
+        Preprocessor.Result r = run(src, m);
+        assertEquals("#define SQ(x) ((x) * (x))\n\nyes\n\n#if SQ(2) == 4\nmaybe\n#endif\n", r.text());
+    }
+
+    @Test
+    void unbalancedConditionalsLeaveTheRestUntouched() {
+        Preprocessor.Result stray = run("a\n#endif\n#ifdef X\nb\n#endif\n", new MacroTable());
+        assertEquals("a\n#endif\n#ifdef X\nb\n#endif\n", stray.text());
+        assertEquals(1, stray.warnings().size());
+        Preprocessor.Result open = run("#ifdef X\na\n", new MacroTable());
+        assertEquals(1, open.warnings().size());
+        assertTrue(open.warnings().get(0).contains("#endif"), open.warnings().get(0));
+    }
+
+    @Test
+    void otherDirectivesAndWindowsLeftoversPassThrough() {
+        String src = "#version 130\n#extension GL_ARB_x : enable\n  #  ifdef A\nlive\n\t#endif\n#include \"x\"\n";
+        assertEquals("#version 130\n#extension GL_ARB_x : enable\n\nlive\n\n#include \"x\"\n",
+            run(src, new MacroTable(Map.of("A", ""))).text());
+    }
+}

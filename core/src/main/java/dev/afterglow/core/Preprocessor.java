@@ -1,0 +1,231 @@
+package dev.afterglow.core;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Removes the branches of preprocessor conditionals that are not taken, so the rest of Afterglow sees only
+ * the code a pack actually uses. Live lines are copied unchanged; dead lines and decided directives become
+ * empty lines, so line numbers do not move. A conditional whose condition cannot be evaluated is copied
+ * through whole, and macros changed inside it become unknown.
+ */
+public final class Preprocessor {
+    public record Result(String text, List<String> warnings) {}
+
+    private static final Pattern DIRECTIVE = Pattern.compile("^\\s*#\\s*(\\w+)\\s*(.*)$", Pattern.DOTALL);
+    private static final Pattern DEFINE = Pattern.compile("^(\\w+)(\\()?(.*)$", Pattern.DOTALL);
+
+    /** One open conditional whose condition was evaluated. */
+    private static final class Frame {
+        final boolean parentLive;
+        boolean live;
+        boolean anyTaken;
+
+        Frame(boolean parentLive, boolean taken) {
+            this.parentLive = parentLive;
+            this.live = parentLive && taken;
+            this.anyTaken = taken;
+        }
+    }
+
+    private Preprocessor() {}
+
+    public static Result process(String text, MacroTable macros, String label) {
+        String[] lines = text.split("\n", -1);
+        String[] out = new String[lines.length];
+        List<String> warnings = new ArrayList<>();
+        Deque<Frame> frames = new ArrayDeque<>();
+        boolean inComment = false;
+        int passDepth = 0;      // > 0 while copying an unevaluable conditional through
+        boolean raw = false;    // true after an imbalance: copy everything
+
+        for (int i = 0; i < lines.length; i++) {
+            int first = i;
+            boolean live = frames.isEmpty() || frames.peek().live;
+            boolean startsInComment = inComment;
+            // Join continuation lines of a directive for parsing; comment state is tracked on every physical line.
+            StringBuilder joined = new StringBuilder(lines[i]);
+            inComment = commentStateAfter(lines[i], inComment);
+            boolean isDirective = !startsInComment && lines[i].stripLeading().startsWith("#");
+            while (isDirective && joined.length() > 0 && joined.charAt(joined.length() - 1) == '\\' && i + 1 < lines.length) {
+                joined.setLength(joined.length() - 1);
+                i++;
+                joined.append(' ').append(lines[i]);
+                inComment = commentStateAfter(lines[i], inComment);
+            }
+            int last = i;
+            Matcher m = isDirective ? DIRECTIVE.matcher(joined) : null;
+            String name = m != null && m.matches() ? m.group(1) : "";
+            String rest = m != null && m.matches() ? stripComments(m.group(2)).strip() : "";
+
+            boolean keep;
+            if (raw) {
+                keep = true;
+            } else if (passDepth > 0) {
+                keep = true;
+                switch (name) {
+                    case "if", "ifdef", "ifndef" -> passDepth++;
+                    case "endif" -> passDepth--;
+                    case "define", "undef" -> markUnknown(macros, rest);
+                    default -> { }
+                }
+            } else {
+                switch (name) {
+                    case "if", "ifdef", "ifndef" -> {
+                        if (!live) {
+                            frames.push(new Frame(false, false));
+                            keep = false;
+                        } else {
+                            Long value = condition(name, rest, macros);
+                            if (value == null) {
+                                warnings.add(label + ":" + (first + 1) + ": condition not evaluated, block left as it is: " + rest);
+                                passDepth = 1;
+                                keep = true;
+                            } else {
+                                frames.push(new Frame(true, value != 0));
+                                keep = false;
+                            }
+                        }
+                    }
+                    case "elif" -> {
+                        if (frames.isEmpty()) {
+                            raw = imbalance(warnings, label, first, "#elif without #if");
+                            keep = true;
+                        } else {
+                            Frame f = frames.peek();
+                            if (!f.parentLive || f.anyTaken) {
+                                f.live = false;
+                                keep = false;
+                            } else {
+                                Long value = ConditionExpression.evaluate(rest, macros);
+                                if (value == null) {
+                                    // Every earlier branch was false, so the chain from here is an #if of its own.
+                                    warnings.add(label + ":" + (first + 1) + ": condition not evaluated, block left as it is: " + rest);
+                                    frames.pop();
+                                    passDepth = 1;
+                                    out[first] = "#if " + m.group(2).strip();
+                                    for (int k = first + 1; k <= last; k++) {
+                                        out[k] = "";
+                                    }
+                                    continue;
+                                }
+                                f.live = value != 0;
+                                f.anyTaken = f.live;
+                                keep = false;
+                            }
+                        }
+                    }
+                    case "else" -> {
+                        if (frames.isEmpty()) {
+                            raw = imbalance(warnings, label, first, "#else without #if");
+                            keep = true;
+                        } else {
+                            Frame f = frames.peek();
+                            f.live = f.parentLive && !f.anyTaken;
+                            f.anyTaken = true;
+                            keep = false;
+                        }
+                    }
+                    case "endif" -> {
+                        if (frames.isEmpty()) {
+                            raw = imbalance(warnings, label, first, "#endif without #if");
+                            keep = true;
+                        } else {
+                            frames.pop();
+                            keep = false;
+                        }
+                    }
+                    case "define" -> {
+                        keep = live;
+                        if (live) {
+                            define(macros, rest);
+                        }
+                    }
+                    case "undef" -> {
+                        keep = live;
+                        if (live && !rest.isEmpty()) {
+                            macros.undefine(rest.split("\\s+")[0]);
+                        }
+                    }
+                    default -> keep = live;
+                }
+            }
+            for (int k = first; k <= last; k++) {
+                out[k] = keep ? lines[k] : "";
+            }
+        }
+        if (!frames.isEmpty() || passDepth > 0) {
+            warnings.add(label + ":" + lines.length + ": a conditional is missing its #endif");
+        }
+        return new Result(String.join("\n", out), List.copyOf(warnings));
+    }
+
+    private static boolean imbalance(List<String> warnings, String label, int line, String what) {
+        warnings.add(label + ":" + (line + 1) + ": " + what + "; the rest of the file is left as it is");
+        return true;
+    }
+
+    private static Long condition(String directive, String rest, MacroTable macros) {
+        if (directive.equals("if")) {
+            return ConditionExpression.evaluate(rest, macros);
+        }
+        String name = rest.split("\\s+")[0];
+        if (name.isEmpty() || macros.isUnknown(name)) {
+            return null;
+        }
+        boolean defined = macros.isDefined(name);
+        return (directive.equals("ifdef") ? defined : !defined) ? 1L : 0L;
+    }
+
+    private static void define(MacroTable macros, String rest) {
+        Matcher m = DEFINE.matcher(rest);
+        if (!m.matches()) {
+            return;
+        }
+        if (m.group(2) != null) {
+            // Takes arguments: it is defined, but it has no value a condition could use.
+            macros.define(m.group(1), "(");
+        } else {
+            macros.define(m.group(1), m.group(3).strip());
+        }
+    }
+
+    private static void markUnknown(MacroTable macros, String rest) {
+        Matcher m = DEFINE.matcher(rest);
+        if (m.matches()) {
+            macros.markUnknown(m.group(1));
+        }
+    }
+
+    private static String stripComments(String s) {
+        return s.replaceAll("/\\*.*?\\*/", " ").replaceAll("//.*", " ");
+    }
+
+    /** Whether a block comment is open after this line, given whether one was open before it. */
+    private static boolean commentStateAfter(String line, boolean inComment) {
+        int i = 0;
+        while (i < line.length()) {
+            if (inComment) {
+                int end = line.indexOf("*/", i);
+                if (end < 0) {
+                    return true;
+                }
+                inComment = false;
+                i = end + 2;
+            } else {
+                int block = line.indexOf("/*", i);
+                int lineComment = line.indexOf("//", i);
+                if (block < 0 || (lineComment >= 0 && lineComment < block)) {
+                    return false;
+                }
+                inComment = true;
+                i = block + 2;
+            }
+        }
+        return inComment;
+    }
+}
