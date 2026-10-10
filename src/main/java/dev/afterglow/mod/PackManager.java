@@ -2,14 +2,19 @@ package dev.afterglow.mod;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.afterglow.core.BlockProperties;
+import dev.afterglow.core.LoadContext;
 import dev.afterglow.core.PackCompiler;
 import dev.afterglow.core.PackCompiler.CompiledPack;
 import dev.afterglow.core.PackException;
 import dev.afterglow.core.PackFiles;
+import dev.afterglow.core.ShaderPack;
 import dev.afterglow.core.ShaderPackLoader;
 import dev.afterglow.core.ShadercValidator;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
@@ -26,6 +31,8 @@ public final class PackManager {
     private boolean reloadKeyWasDown;
     private boolean toggleKeyWasDown;
     private String pendingMessage;
+    private String pendingWarning;
+    private String loadedDimension = "";
     private BlockProperties activeTable = BlockProperties.EMPTY;
     private boolean loggedTerrainHooks;
     private final FrameTimer timer = new FrameTimer();
@@ -56,6 +63,9 @@ public final class PackManager {
         // If the previous frame ended abnormally the flag may still be set; no pass is open here.
         GbufferPass.close();
         pollKeys();
+        if (!config.pack.isEmpty() && !currentDimension().equals(loadedDimension)) {
+            reloadRequested = true;
+        }
         if (reloadRequested) {
             reload();
         }
@@ -127,6 +137,9 @@ public final class PackManager {
         if (reloadDown && !reloadKeyWasDown) {
             AfterglowConfig fresh = AfterglowConfig.load(configFile);
             config.pack = fresh.pack;
+            config.options = fresh.options;
+            config.defines = fresh.defines;
+            config.undefines = fresh.undefines;
             requestReload();
         }
         if (toggleDown && !toggleKeyWasDown) {
@@ -146,6 +159,9 @@ public final class PackManager {
 
     private void reload() {
         reloadRequested = false;
+        // Set before anything can fail, so a failing pack is not reloaded every frame for the same dimension.
+        String dimension = currentDimension();
+        loadedDimension = dimension;
         closeRunner();
         if (config.pack.isEmpty()) {
             activeTable = BlockProperties.EMPTY;
@@ -154,8 +170,18 @@ public final class PackManager {
         }
         try (PackFiles files = PackFiles.openNamed(gameDir.resolve("shaderpacks"), config.pack);
              ShadercValidator validator = new ShadercValidator()) {
-            CompiledPack compiled = PackCompiler.compile(ShaderPackLoader.load(config.pack, files), validator,
-                VanillaIncludes.load());
+            long start = System.nanoTime();
+            ShaderPack pack = ShaderPackLoader.load(config.pack, files,
+                new LoadContext(dimension, config.options, StandardMacros.build(config)));
+            CompiledPack compiled = PackCompiler.compile(pack, validator, VanillaIncludes.load());
+            AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms", config.pack, dimension, pack.folder(),
+                (System.nanoTime() - start) / 1_000_000);
+            writeOptionReport(pack);
+            List<String> rejected = pack.warnings().stream().filter(w -> w.startsWith("option ")).toList();
+            if (!rejected.isEmpty()) {
+                pendingWarning = rejected.size() == 1 ? rejected.get(0)
+                    : rejected.size() + " option overrides were ignored; " + rejected.get(0) + " (see the log)";
+            }
             runner = PassRunner.create(compiled, ++generation);
             activeTable = compiled.blockProperties();
             if (config.enabled) {
@@ -168,10 +194,6 @@ public final class PackManager {
             }
             for (String warning : compiled.blockProperties().warnings()) {
                 AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
-            }
-            if (compiled.blockProperties().skippedPreprocessorLines() > 0) {
-                AfterglowMod.LOGGER.warn("Pack {}: {} preprocessor lines in block.properties were skipped; every block entry is used",
-                    config.pack, compiled.blockProperties().skippedPreprocessorLines());
             }
             if (!compiled.unknownUniforms().isEmpty()) {
                 AfterglowMod.LOGGER.warn("Pack {} reads uniforms Afterglow does not provide (they are zero): {}",
@@ -214,6 +236,26 @@ public final class PackManager {
         if (pendingMessage != null && mc.player != null) {
             mc.gui.hud.getChat().addClientSystemMessage(Component.literal("[Afterglow] " + pendingMessage));
             pendingMessage = null;
+        }
+        if (pendingWarning != null && mc.player != null) {
+            mc.gui.hud.getChat().addClientSystemMessage(Component.literal("[Afterglow] " + pendingWarning));
+            pendingWarning = null;
+        }
+    }
+
+    private static String currentDimension() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.level == null ? "minecraft:overworld" : mc.level.dimension().identifier().toString();
+    }
+
+    private void writeOptionReport(ShaderPack pack) {
+        Path file = gameDir.resolve("config").resolve("afterglow-options.txt");
+        try {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "# Pack: " + config.pack + "\n" + pack.options().report(pack.acceptedOverrides()),
+                StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not write {}", file, e);
         }
     }
 }
