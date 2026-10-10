@@ -3,7 +3,9 @@ package dev.afterglow.core;
 import static org.lwjgl.util.shaderc.Shaderc.*;
 
 import dev.afterglow.core.GlslRewriter.Stage;
+import java.nio.ByteBuffer;
 import java.util.Optional;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * Compiles GLSL with shaderc only to obtain error text. The game does its own compile afterwards, so the options
@@ -21,15 +23,25 @@ public final class ShadercValidator implements PackCompiler.Validator, AutoClose
     @Override
     public Optional<String> validate(String source, Stage stage, String name) {
         int kind = stage == Stage.VERTEX ? shaderc_glsl_vertex_shader : shaderc_glsl_fragment_shader;
-        long result = shaderc_compile_into_spv(compiler, source, kind, name, "main", options);
+        // Off the native stack: a published pack program is far larger than the stack LWJGL gives a thread.
+        ByteBuffer text = MemoryUtil.memUTF8(source, false);
+        ByteBuffer file = MemoryUtil.memUTF8(name);
+        ByteBuffer entry = MemoryUtil.memUTF8("main");
+        long result = 0;
         try {
+            result = shaderc_compile_into_spv(compiler, text, kind, file, entry, options);
             if (shaderc_result_get_compilation_status(result) == shaderc_compilation_status_success) {
                 return Optional.empty();
             }
             String message = shaderc_result_get_error_message(result);
             return Optional.of(message == null ? "shader failed to compile" : message);
         } finally {
-            shaderc_result_release(result);
+            if (result != 0) {
+                shaderc_result_release(result);
+            }
+            MemoryUtil.memFree(text);
+            MemoryUtil.memFree(file);
+            MemoryUtil.memFree(entry);
         }
     }
 

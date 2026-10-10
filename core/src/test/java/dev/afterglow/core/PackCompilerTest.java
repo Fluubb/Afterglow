@@ -44,6 +44,18 @@ class PackCompilerTest {
     }
 
     @Test
+    void validatorTakesSourcesLargerThanTheNativeStack() {
+        // A published pack's program is hundreds of kilobytes once its includes are expanded.
+        String padding = "// padding padding padding padding padding padding padding padding\n".repeat(8000);
+        String big = GlslRewriter.DEFAULT_VERTEX + padding;
+        assertTrue(big.length() > 500_000);
+        assertEquals(Optional.empty(), validator.validate(big, GlslRewriter.Stage.VERTEX, "big"));
+        Optional<String> error = validator.validate("#version 330\n" + padding + "void main() {\n  nope;\n}\n",
+            GlslRewriter.Stage.FRAGMENT, "bigbad");
+        assertTrue(error.isPresent() && error.get().contains(":8003:"), error.toString());
+    }
+
+    @Test
     void theTestPackCompilesToSpirV() throws Exception {
         CompiledPack pack = compile("afterglow-test");
         assertEquals(List.of("composite", "composite1", "composite2", "final"),
