@@ -30,8 +30,10 @@ public final class PackCompiler {
     public record GbufferProgram(DrawKind kind, String programName, String vertexSource, String fragmentSource,
                                  int[] drawBuffers, List<String> samplers, boolean usesUniformBlock) {}
 
+    /** gbufferError is null unless the pack's gbuffer programs were skipped; it then says why. */
     public record CompiledPack(String name, List<CompiledProgram> programs, Map<Integer, BufferFormat> formats,
-                               List<String> unknownUniforms, List<GbufferProgram> gbufferPrograms, int[] gbufferTargets) {}
+                               List<String> unknownUniforms, List<GbufferProgram> gbufferPrograms, int[] gbufferTargets,
+                               String gbufferError) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -80,6 +82,28 @@ public final class PackCompiler {
             programs.add(new CompiledProgram(program.name(), vertexSource, fragment.source(), drawBuffers,
                 List.copyOf(samplers), usesBlock));
         }
+        // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
+        // nothing else to run, the gbuffer error is the pack's error.
+        Gbuffers gbuffers;
+        String gbufferError = null;
+        try {
+            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown);
+        } catch (PackException e) {
+            if (programs.isEmpty()) {
+                throw e;
+            }
+            gbuffers = new Gbuffers(List.of(), new int[0]);
+            gbufferError = e.getMessage();
+        }
+        return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown),
+            gbuffers.programs(), gbuffers.targets(), gbufferError);
+    }
+
+    private record Gbuffers(List<GbufferProgram> programs, int[] targets) {}
+
+    private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
+                                            Map<Integer, BufferFormat> formats, Set<String> unknown)
+            throws PackException {
         // Gbuffer programs: first decide the pass's attachments, then rewrite each program for each kind.
         Map<String, ShaderPack.ProgramSource> byName = new LinkedHashMap<>();
         pack.gbufferPrograms().forEach(p -> byName.put(p.name(), p));
@@ -160,8 +184,7 @@ public final class PackCompiler {
             gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertex.source(), fragment.source(), drawBuffers,
                 List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock()));
         }
-        return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown),
-            List.copyOf(gbufferPrograms), gbufferTargets);
+        return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets);
     }
 
     /** Inserts #define lines after the #version line, the way the game applies a pipeline's shader defines. */

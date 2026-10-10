@@ -23,6 +23,8 @@ Shadow passes, pack options and custom textures are not supported.
    `toggleKey` in the config file; the values are SDL scancodes (66 is F9, 67 is F10).
 
 If a pack fails, a chat message says why and the game renders normally. Details are in the log.
+If only a pack's gbuffer programs fail, the pack still runs its `composite` and `final` programs, and chat says
+the gbuffer programs were skipped.
 
 ## Build
 

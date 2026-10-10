@@ -146,6 +146,11 @@ public final class PackManager {
             }
             AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", config.pack, compiled.programs().size());
             pendingMessage = "loaded " + config.pack;
+            if (compiled.gbufferError() != null) {
+                AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", config.pack, compiled.gbufferError());
+                pendingMessage = "loaded " + config.pack + " without its gbuffer programs: " + compiled.gbufferError()
+                    + " (see the log)";
+            }
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             // LinkageError: the shader validator's native library could not be loaded.
             fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);

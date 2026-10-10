@@ -115,4 +115,31 @@ class GbufferCompileTest {
             assertTrue(e.getMessage().contains("noisetex"), e.getMessage());
         }
     }
+
+    // A pack whose gbuffer programs cannot be used still runs its composite and final programs, as in slice 1.
+
+    @Test
+    void brokenGbufferProgramFallsBackToPostProcessingOnly(@TempDir Path tmp) throws Exception {
+        java.nio.file.Files.createDirectories(tmp.resolve("shaders"));
+        java.nio.file.Files.writeString(tmp.resolve("shaders/final.fsh"),
+            "uniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n");
+        java.nio.file.Files.writeString(tmp.resolve("shaders/gbuffers_terrain.vsh"), "void main() { gl_Position = ftransform(); }\n");
+        java.nio.file.Files.writeString(tmp.resolve("shaders/gbuffers_terrain.fsh"),
+            "/* DRAWBUFFERS:03 */\nuniform sampler2D noisetex;\nvoid main() { gl_FragData[0] = texture2D(noisetex, vec2(0.0)); }\n");
+        try (PackFiles files = PackFiles.open(tmp)) {
+            CompiledPack pack = PackCompiler.compile(ShaderPackLoader.load("p", files), validator, VanillaStandIns.INCLUDES);
+            assertEquals(1, pack.programs().size());
+            assertTrue(pack.gbufferPrograms().isEmpty());
+            assertArrayEquals(new int[0], pack.gbufferTargets());
+            assertNotNull(pack.gbufferError());
+            assertTrue(pack.gbufferError().contains("shaders/gbuffers_terrain.fsh"), pack.gbufferError());
+            assertTrue(pack.gbufferError().contains("noisetex"), pack.gbufferError());
+        }
+    }
+
+    @Test
+    void workingGbufferProgramsReportNoError() throws Exception {
+        assertNull(compile("afterglow-gbuffers-test").gbufferError());
+        assertNull(compile("afterglow-test").gbufferError());
+    }
 }

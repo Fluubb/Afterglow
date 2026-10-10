@@ -253,4 +253,12 @@ Changes to the design that came out of reading the jar for the plan:
 - The uniform block must be filled before the main pass opens, so frame inputs are captured at the start
   of `LevelRenderer.render` instead of at its end.
 - A gbuffer program must have both a `.vsh` and a `.fsh`; a missing one is a pack error.
-
+- Changed at the user's request after the branch review: a pack whose gbuffer programs fail to compile, or use
+  something not supported yet, is no longer rejected when it also has `composite` or `final` programs. Those
+  run as in slice 1, and chat says the pack loaded without its gbuffer programs and why. A pack with only
+  gbuffer programs still fails as a whole.
+- Performance: the user accepted the evidence gathered (no measurable difference between vanilla and the
+  two-target pass with vanilla shaders in the planning experiment; the Task 7 comparison with the
+  pass-through pack was not like-for-like and its scene was not controlled).
+- Not implemented from item 11: an own `colortex0` when the pack's format differs from the main target.
+  Gbuffer programs always draw output 0 into the game's main colour target, and the mod logs a warning.
