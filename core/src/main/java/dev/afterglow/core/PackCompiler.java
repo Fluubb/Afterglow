@@ -47,16 +47,19 @@ public final class PackCompiler {
             formats.putAll(directives.formats());
             int[] drawBuffers = program.name().equals("final") ? new int[] {0} : directives.drawBuffers();
 
-            GlslRewriter.Result fragment = rewrite(program.fragment(), Stage.FRAGMENT, drawBuffers.length, fragmentFile);
+            // The vertex stage is rewritten first: it decides the locations the fragment stage must read from.
+            String vertexFile = "shaders/" + program.name() + ".vsh";
+            GlslRewriter.Result vertex = program.vertex() == null ? null
+                : rewrite(program.vertex(), Stage.VERTEX, 0, vertexFile, GlslRewriter.Varyings.NONE);
+            GlslRewriter.Result fragment = rewrite(program.fragment(), Stage.FRAGMENT, drawBuffers.length, fragmentFile,
+                vertex == null ? GlslRewriter.DEFAULT_VARYINGS : vertex.varyings());
             check(validator, fragment.source(), Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
 
             String vertexSource = GlslRewriter.DEFAULT_VERTEX;
             Set<String> samplers = new LinkedHashSet<>(fragment.samplers());
             boolean usesBlock = fragment.usesUniformBlock();
             unknown.addAll(fragment.unknownUniforms());
-            if (program.vertex() != null) {
-                String vertexFile = "shaders/" + program.name() + ".vsh";
-                GlslRewriter.Result vertex = rewrite(program.vertex(), Stage.VERTEX, 0, vertexFile);
+            if (vertex != null) {
                 check(validator, vertex.source(), Stage.VERTEX, program.name(), program.vertex(), vertexFile);
                 vertexSource = vertex.source();
                 samplers.addAll(vertex.samplers());
@@ -69,10 +72,10 @@ public final class PackCompiler {
         return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown));
     }
 
-    private static GlslRewriter.Result rewrite(ResolvedSource source, Stage stage, int drawBufferCount, String file)
-            throws PackException {
+    private static GlslRewriter.Result rewrite(ResolvedSource source, Stage stage, int drawBufferCount, String file,
+                                               GlslRewriter.Varyings upstream) throws PackException {
         try {
-            return GlslRewriter.rewrite(source.text(), stage, drawBufferCount);
+            return GlslRewriter.rewrite(source.text(), stage, drawBufferCount, upstream);
         } catch (PackException e) {
             throw new PackException(e.getMessage(), file, 0);
         }

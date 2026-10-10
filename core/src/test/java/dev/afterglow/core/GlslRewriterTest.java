@@ -40,7 +40,8 @@ class GlslRewriterTest {
     @Test
     void extensionsMoveToTheHeader() throws Exception {
         Result r = frag("#version 120\n#extension GL_ARB_shader_texture_lod : enable\nvoid main() {}");
-        assertTrue(r.source().startsWith("#version 330\n#extension GL_ARB_shader_texture_lod : enable\n"));
+        assertTrue(r.source().startsWith("#version 330\n#extension GL_ARB_separate_shader_objects : require\n"
+            + "#extension GL_ARB_shader_texture_lod : enable\n"));
         assertFalse(body(r).contains("#extension"));
     }
 
@@ -159,7 +160,7 @@ class GlslRewriterTest {
     void varyingBecomesInOrOut() throws Exception {
         assertTrue(body(frag("varying vec2 texcoord;\nvoid main() {}")).contains("in vec2 texcoord;"));
         Result v = GlslRewriter.rewrite("varying vec2 texcoord;\nvoid main() {}", Stage.VERTEX, 0);
-        assertTrue(body(v).contains("out vec2 texcoord;"));
+        assertTrue(body(v).contains(" out vec2 texcoord;"));
     }
 
     @Test
@@ -183,6 +184,73 @@ class GlslRewriterTest {
     @Test
     void defaultVertexIsSelfContained() {
         assertTrue(GlslRewriter.DEFAULT_VERTEX.startsWith("#version 330\n"));
-        assertTrue(GlslRewriter.DEFAULT_VERTEX.contains("out vec2 texcoord;"));
+        assertTrue(GlslRewriter.DEFAULT_VERTEX.contains("layout(location = 0) out vec2 texcoord;"));
+        assertEquals(0, GlslRewriter.DEFAULT_VARYINGS.locations().get("texcoord"));
+    }
+
+    // Minecraft 26.3 compiles every shader as Vulkan GLSL: stage inputs and outputs need explicit locations.
+
+    @Test
+    void varyingsGetExplicitLocationsInDeclarationOrder() throws Exception {
+        Result v = GlslRewriter.rewrite("varying vec2 a;\nvarying vec3 b;\nvoid main() {}", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) out vec2 a;"), body(v));
+        assertTrue(body(v).contains("layout(location = 1) out vec3 b;"), body(v));
+    }
+
+    @Test
+    void fragmentVaryingsTakeTheVertexStageLocations() throws Exception {
+        Result v = GlslRewriter.rewrite("varying vec2 a;\nvarying vec3 b;\nvoid main() {}", Stage.VERTEX, 0);
+        Result f = GlslRewriter.rewrite("varying vec3 b;\nvarying vec2 a;\nvarying float extra;\nvoid main() {}",
+            Stage.FRAGMENT, 1, v.varyings());
+        assertTrue(body(f).contains("layout(location = 1) in vec3 b;"), body(f));
+        assertTrue(body(f).contains("layout(location = 0) in vec2 a;"), body(f));
+        assertTrue(body(f).contains("layout(location = 2) in float extra;"), body(f));
+    }
+
+    @Test
+    void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
+        Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
+            Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) out mat3 m;"), body(v));
+        assertTrue(body(v).contains("layout(location = 3) out mat3 n;"), body(v));
+        assertTrue(body(v).contains("layout(location = 6) out vec2 c[2];"), body(v));
+        assertTrue(body(v).contains("layout(location = 8) out vec2 d;"), body(v));
+    }
+
+    @Test
+    void interpolationQualifiersStayAfterTheLayout() throws Exception {
+        Result v = GlslRewriter.rewrite("flat varying int id;\nvoid main() {}", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) flat out int id;"), body(v));
+    }
+
+    @Test
+    void modernInAndOutDeclarationsGetLocationsToo() throws Exception {
+        Result v = GlslRewriter.rewrite("#version 330\nout vec2 uv;\nvoid main() { vec2 t = vec2(0.0); uv = t; }", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) out vec2 uv;"), body(v));
+        Result f = GlslRewriter.rewrite("#version 330\nin vec2 uv;\nvoid f(in vec2 p) {}\nvoid main() {}", Stage.FRAGMENT, 1,
+            v.varyings());
+        assertTrue(body(f).contains("layout(location = 0) in vec2 uv;"), body(f));
+        assertTrue(body(f).contains("void f(in vec2 p) {}"), body(f));
+    }
+
+    @Test
+    void varyingDeclarationsKeepTheirLineCount() throws Exception {
+        Result f = frag("varying vec2\n  a,\n  b;\nvoid main() { BAD; }");
+        String[] lines = body(f).split("\n", -1);
+        assertTrue(lines[3].contains("BAD"), "line 4 should still hold the statement, got: " + lines[3]);
+    }
+
+    @Test
+    void vertexIdUsesTheVulkanName() throws Exception {
+        Result v = GlslRewriter.rewrite("void main() { int i = gl_VertexID; }", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("int i = gl_VertexIndex;"), body(v));
+        assertFalse(v.source().contains("gl_VertexID"));
+        assertFalse(GlslRewriter.DEFAULT_VERTEX.contains("gl_VertexID"));
+    }
+
+    @Test
+    void headerEnablesSeparateShaderObjects() throws Exception {
+        assertTrue(frag("void main() {}").source().startsWith(
+            "#version 330\n#extension GL_ARB_separate_shader_objects : require\n"));
     }
 }

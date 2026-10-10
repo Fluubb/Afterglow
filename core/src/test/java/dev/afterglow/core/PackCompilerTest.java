@@ -84,4 +84,16 @@ class PackCompilerTest {
             assertTrue(e.getMessage().contains("link failed"));
         }
     }
+
+    @Test
+    void validatorIsAsStrictAsTheGameCompiler() {
+        // 26.3 compiles for Vulkan 1.2 without auto-mapped locations; the validator must reject the same input.
+        try (ShadercValidator validator = new ShadercValidator()) {
+            Optional<String> error = validator.validate(
+                "#version 330\nout vec2 uv;\nvoid main() { uv = vec2(0.0); gl_Position = vec4(0.0); }",
+                GlslRewriter.Stage.VERTEX, "strict");
+            assertTrue(error.isPresent());
+            assertTrue(error.get().contains("location"), error.get());
+        }
+    }
 }

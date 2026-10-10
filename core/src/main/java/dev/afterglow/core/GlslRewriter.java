@@ -4,6 +4,7 @@ import dev.afterglow.core.GlslLexer.Kind;
 import dev.afterglow.core.GlslLexer.Token;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,13 @@ import java.util.regex.Pattern;
 public final class GlslRewriter {
     public enum Stage { VERTEX, FRAGMENT }
 
-    public record Result(String source, List<String> samplers, List<String> unknownUniforms, boolean usesUniformBlock) {}
+    /** Locations of the values passed from the vertex stage to the fragment stage; next is the first free slot. */
+    public record Varyings(Map<String, Integer> locations, int next) {
+        public static final Varyings NONE = new Varyings(Map.of(), 0);
+    }
+
+    public record Result(String source, List<String> samplers, List<String> unknownUniforms, boolean usesUniformBlock,
+                         Varyings varyings) {}
 
     private static final Pattern VERSION = Pattern.compile("^#\\s*version\\s+(\\d+)");
     private static final Pattern EXTENSION = Pattern.compile("^#\\s*extension\\b");
@@ -24,6 +31,10 @@ public final class GlslRewriter {
     private static final Pattern OPAQUE_TYPE = Pattern.compile("^[iu]?(sampler|image)\\w*$");
     private static final Pattern VALUE_TYPE = Pattern.compile("^(float|int|uint|bool|[biu]?vec[234]|mat[234](x[234])?)$");
     private static final Set<String> PRECISION = Set.of("lowp", "mediump", "highp");
+    private static final Set<String> INTERPOLATION = Set.of("flat", "smooth", "noperspective", "centroid", "invariant");
+    private static final Pattern ARRAY_SIZE = Pattern.compile("^\\[(\\d+)\\]$");
+    /** The game compiles every shader as Vulkan GLSL, where stage inputs and outputs need explicit locations. */
+    private static final String SEPARATE_OBJECTS = "#extension GL_ARB_separate_shader_objects : require";
 
     private static final Map<String, String> COMMON = Map.ofEntries(
         Map.entry("texture2D", "texture"), Map.entry("texture3D", "texture"), Map.entry("textureCube", "texture"),
@@ -33,13 +44,14 @@ public final class GlslRewriter {
     private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in");
     private static final Map<String, String> VERTEX_ONLY = Map.ofEntries(
         Map.entry("varying", "out"), Map.entry("attribute", "in"),
+        Map.entry("gl_VertexID", "gl_VertexIndex"), Map.entry("gl_InstanceID", "gl_InstanceIndex"),
         Map.entry("gl_Vertex", "afterglow_Vertex"), Map.entry("gl_MultiTexCoord0", "afterglow_MultiTexCoord0"),
         Map.entry("gl_Color", "afterglow_Color"), Map.entry("ftransform", "afterglow_ftransform"),
         Map.entry("gl_ModelViewProjectionMatrix", "afterglow_MVP"), Map.entry("gl_ProjectionMatrix", "afterglow_MVP"),
         Map.entry("gl_ModelViewMatrix", "afterglow_Identity"), Map.entry("gl_TextureMatrix", "afterglow_TextureMatrix"));
 
     private static final String VERTEX_PRELUDE = """
-        #define afterglow_UV vec2((gl_VertexID << 1) & 2, gl_VertexID & 2)
+        #define afterglow_UV vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2)
         #define afterglow_Vertex vec4(afterglow_UV, 0.0, 1.0)
         #define afterglow_MultiTexCoord0 vec4(afterglow_UV, 0.0, 1.0)
         #define afterglow_Color vec4(1.0)
@@ -51,17 +63,26 @@ public final class GlslRewriter {
     private static final String SHADOW_HELPER =
         "vec4 afterglow_shadow2D(sampler2DShadow s, vec3 c) { return vec4(texture(s, c)); }\n";
 
-    public static final String DEFAULT_VERTEX = "#version 330\n" + VERTEX_PRELUDE + """
-        out vec2 texcoord;
+    public static final String DEFAULT_VERTEX = "#version 330\n" + SEPARATE_OBJECTS + "\n" + VERTEX_PRELUDE + """
+        layout(location = 0) out vec2 texcoord;
         void main() {
             gl_Position = afterglow_ftransform();
             texcoord = afterglow_UV;
         }
         """;
 
+    /** What DEFAULT_VERTEX passes to the fragment stage. */
+    public static final Varyings DEFAULT_VARYINGS = new Varyings(Map.of("texcoord", 0), 1);
+
     private GlslRewriter() {}
 
     public static Result rewrite(String source, Stage stage, int drawBufferCount) throws PackException {
+        return rewrite(source, stage, drawBufferCount, Varyings.NONE);
+    }
+
+    /** upstream holds the locations the vertex stage chose; a fragment stage must reuse them by name. */
+    public static Result rewrite(String source, Stage stage, int drawBufferCount, Varyings upstream)
+            throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
@@ -94,6 +115,8 @@ public final class GlslRewriter {
                 }
             }
         }
+
+        Varyings varyings = locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
 
         // 2. Count identifier uses, including inside directives.
         Map<String, Integer> uses = new HashMap<>();
@@ -136,8 +159,11 @@ public final class GlslRewriter {
 
         // 4. Header.
         StringBuilder header = new StringBuilder("#version ").append(version).append('\n');
+        header.append(SEPARATE_OBJECTS).append('\n');
         for (String extension : extensions) {
-            header.append(extension).append('\n');
+            if (!extension.contains("GL_ARB_separate_shader_objects")) {
+                header.append(extension).append('\n');
+            }
         }
         if (usesBlock) {
             header.append(UniformLayout.STANDARD.glslBlock());
@@ -162,7 +188,127 @@ public final class GlslRewriter {
             header.append(SHADOW_HELPER);
         }
         header.append("#line 1\n");
-        return new Result(header + GlslLexer.join(tokens), List.copyOf(samplers), List.copyOf(unknown), usesBlock);
+        return new Result(header + GlslLexer.join(tokens), List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings);
+    }
+
+    /**
+     * Gives every global `in` (fragment) or `out` (vertex) declaration an explicit location, one declaration per
+     * name. Declarations that already have a layout qualifier, and interface blocks, are left alone.
+     */
+    private static Varyings locateVaryings(List<Token> tokens, String keyword, Varyings upstream) {
+        Map<String, Integer> locations = new LinkedHashMap<>(upstream.locations());
+        int next = upstream.next();
+        int braces = 0;
+        int parens = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                braces++;
+            } else if (isPunct(t, "}")) {
+                braces--;
+            } else if (isPunct(t, "(")) {
+                parens++;
+            } else if (isPunct(t, ")")) {
+                parens--;
+            }
+            if (braces != 0 || parens != 0 || t.kind() != Kind.IDENT || !t.text().equals(keyword)) {
+                continue;
+            }
+            // Walk back over interpolation qualifiers to the start of the statement.
+            int start = i;
+            StringBuilder qualifiers = new StringBuilder();
+            boolean atStatementStart = true;
+            for (int j = i - 1; j >= 0; j--) {
+                Token p = tokens.get(j);
+                if (p.kind() == Kind.SPACE || p.kind() == Kind.COMMENT) {
+                    continue;
+                }
+                if (p.kind() == Kind.IDENT && INTERPOLATION.contains(p.text())) {
+                    qualifiers.insert(0, p.text() + " ");
+                    start = j;
+                    continue;
+                }
+                atStatementStart = p.kind() == Kind.DIRECTIVE || isPunct(p, ";") || isPunct(p, "}");
+                break;
+            }
+            if (!atStatementStart) {
+                continue;
+            }
+            int end = i + 1;
+            while (end < tokens.size() && !isPunct(tokens.get(end), ";") && !isPunct(tokens.get(end), "{")) {
+                end++;
+            }
+            if (end >= tokens.size() || !isPunct(tokens.get(end), ";")) {
+                continue;
+            }
+
+            // [precision] type name[suffix] {, name[suffix]}
+            StringBuilder type = new StringBuilder();
+            String baseType = null;
+            List<String> names = new ArrayList<>();
+            List<String> suffixes = new ArrayList<>();
+            boolean expectName = false;
+            int brackets = 0;
+            boolean simple = true;
+            for (int j = i + 1; j < end && simple; j++) {
+                Token d = tokens.get(j);
+                if (d.kind() == Kind.SPACE || d.kind() == Kind.COMMENT) {
+                    continue;
+                }
+                if (baseType == null) {
+                    simple = d.kind() == Kind.IDENT;
+                    type.append(type.length() == 0 ? "" : " ").append(d.text());
+                    if (!PRECISION.contains(d.text())) {
+                        baseType = d.text();
+                        expectName = true;
+                    }
+                } else if (expectName) {
+                    simple = d.kind() == Kind.IDENT;
+                    names.add(d.text());
+                    suffixes.add("");
+                    expectName = false;
+                } else if (brackets == 0 && isPunct(d, ",")) {
+                    expectName = true;
+                } else if (isPunct(d, "[") || brackets > 0) {
+                    brackets += isPunct(d, "[") ? 1 : isPunct(d, "]") ? -1 : 0;
+                    int last = suffixes.size() - 1;
+                    suffixes.set(last, suffixes.get(last) + d.text());
+                } else {
+                    simple = false;
+                }
+            }
+            if (!simple || expectName || names.isEmpty()) {
+                continue;
+            }
+
+            StringBuilder original = new StringBuilder();
+            for (int j = start; j <= end; j++) {
+                original.append(tokens.get(j).text());
+            }
+            StringBuilder replacement = new StringBuilder();
+            for (int k = 0; k < names.size(); k++) {
+                Integer location = locations.get(names.get(k));
+                if (location == null) {
+                    location = next;
+                    next += slots(baseType, suffixes.get(k));
+                    locations.put(names.get(k), location);
+                }
+                replacement.append(k == 0 ? "" : " ").append("layout(location = ").append(location).append(") ")
+                    .append(qualifiers).append(keyword).append(' ').append(type).append(' ')
+                    .append(names.get(k)).append(suffixes.get(k)).append(';');
+            }
+            tokens.subList(start, end + 1).clear();
+            tokens.add(start, new Token(Kind.SPACE, replacement + blank(original.toString()).text()));
+            i = start;
+        }
+        return new Varyings(Map.copyOf(locations), next);
+    }
+
+    /** How many locations a declaration of this type occupies. */
+    private static int slots(String type, String arraySuffix) {
+        int columns = type.startsWith("mat") && type.length() >= 4 ? type.charAt(3) - '0' : 1;
+        Matcher size = ARRAY_SIZE.matcher(arraySuffix);
+        return columns * (size.matches() ? Math.max(1, Integer.parseInt(size.group(1))) : 1);
     }
 
     private static boolean isPunct(Token t, String text) {

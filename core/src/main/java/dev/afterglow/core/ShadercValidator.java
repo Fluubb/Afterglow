@@ -5,15 +5,17 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 import dev.afterglow.core.GlslRewriter.Stage;
 import java.util.Optional;
 
-/** Compiles GLSL with shaderc only to obtain error text. The game does its own compile afterwards. */
+/**
+ * Compiles GLSL with shaderc only to obtain error text. The game does its own compile afterwards, so the options
+ * here copy the game's (Minecraft 26.3: Vulkan 1.2 target, automatic uniform bindings, no automatic locations).
+ */
 public final class ShadercValidator implements PackCompiler.Validator, AutoCloseable {
     private final long compiler = shaderc_compiler_initialize();
     private final long options = shaderc_compile_options_initialize();
 
     public ShadercValidator() {
-        shaderc_compile_options_set_target_env(options, shaderc_target_env_opengl, shaderc_env_version_opengl_4_5);
+        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
         shaderc_compile_options_set_auto_bind_uniforms(options, true);
-        shaderc_compile_options_set_auto_map_locations(options, true);
     }
 
     @Override

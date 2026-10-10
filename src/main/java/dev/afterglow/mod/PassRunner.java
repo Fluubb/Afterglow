@@ -55,31 +55,34 @@ final class PassRunner implements AutoCloseable {
 
     private static final String SCREEN_VERTEX = """
         #version 330
-        out vec2 texCoord;
+        #extension GL_ARB_separate_shader_objects : require
+        layout(location = 0) out vec2 texCoord;
         void main() {
-            vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+            vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
             gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
             texCoord = uv;
         }
         """;
     private static final String BLIT_FRAGMENT = """
         #version 330
+        #extension GL_ARB_separate_shader_objects : require
         uniform sampler2D InSampler;
-        in vec2 texCoord;
-        out vec4 fragColor;
+        layout(location = 0) in vec2 texCoord;
+        layout(location = 0) out vec4 fragColor;
         void main() {
             fragColor = texture(InSampler, texCoord);
         }
         """;
     private static final String DEPTH_FRAGMENT = """
         #version 330
+        #extension GL_ARB_separate_shader_objects : require
         uniform sampler2D InSampler;
         layout(std140) uniform DepthConfig {
             float Scale;
             float Offset;
         };
-        in vec2 texCoord;
-        out vec4 fragColor;
+        layout(location = 0) in vec2 texCoord;
+        layout(location = 0) out vec4 fragColor;
         void main() {
             fragColor = vec4(texture(InSampler, texCoord).r * Scale + Offset);
         }
