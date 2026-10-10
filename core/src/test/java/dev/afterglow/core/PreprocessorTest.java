@@ -75,6 +75,14 @@ class PreprocessorTest {
     }
 
     @Test
+    void aBackslashEndingALineInsideABlockCommentIsBlanked() {
+        // ASCII art in a published pack's comment. The game's compiler rejects line continuations at the GLSL
+        // version packs declare, and inside a block comment the backslash means nothing.
+        String src = "/*\n| art \\\n*/\ncode; // a line comment \\\n#define M 1 \\\n  + 1\n/* open \\\n*/ x \\\n";
+        assertEquals("/*\n| art  \n*/\ncode; // a line comment \\\n#define M 1 \\\n  + 1\n/* open  \n*/ x \\\n", out(src));
+    }
+
+    @Test
     void backslashContinuationsAreJoinedForEvaluation() {
         String src = "#define A 1\n#if A == 1 && \\\n    A != 2\nyes\n#endif\n";
         assertEquals("#define A 1\n\n\nyes\n\n", out(src));

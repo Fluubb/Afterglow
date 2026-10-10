@@ -40,6 +40,7 @@ public final class Preprocessor {
         List<String> warnings = new ArrayList<>();
         Deque<Frame> frames = new ArrayDeque<>();
         boolean inComment = false;
+        boolean[] commentOpenAfter = new boolean[lines.length];
         int passDepth = 0;      // > 0 while copying an unevaluable conditional through
         boolean raw = false;    // true after an imbalance: copy everything
 
@@ -50,12 +51,14 @@ public final class Preprocessor {
             // Join continuation lines of a directive for parsing; comment state is tracked on every physical line.
             StringBuilder joined = new StringBuilder(lines[i]);
             inComment = commentStateAfter(lines[i], inComment);
+            commentOpenAfter[i] = inComment;
             boolean isDirective = !startsInComment && lines[i].stripLeading().startsWith("#");
             while (isDirective && joined.length() > 0 && joined.charAt(joined.length() - 1) == '\\' && i + 1 < lines.length) {
                 joined.setLength(joined.length() - 1);
                 i++;
                 joined.append(' ').append(lines[i]);
                 inComment = commentStateAfter(lines[i], inComment);
+                commentOpenAfter[i] = inComment;
             }
             int last = i;
             Matcher m = isDirective ? DIRECTIVE.matcher(joined) : null;
@@ -155,7 +158,10 @@ public final class Preprocessor {
                 }
             }
             for (int k = first; k <= last; k++) {
-                out[k] = keep ? lines[k] : "";
+                // A backslash ending a line inside a block comment (ASCII art) means nothing, but the game's
+                // compiler rejects line continuations at the GLSL versions packs declare.
+                out[k] = !keep ? "" : commentOpenAfter[k] && lines[k].endsWith("\\")
+                    ? lines[k].substring(0, lines[k].length() - 1) + " " : lines[k];
             }
         }
         if (!frames.isEmpty() || passDepth > 0) {
