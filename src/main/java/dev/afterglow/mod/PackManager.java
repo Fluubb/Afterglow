@@ -25,6 +25,7 @@ public final class PackManager {
     private boolean reloadKeyWasDown;
     private boolean toggleKeyWasDown;
     private String pendingMessage;
+    private final FrameTimer timer = new FrameTimer();
     private boolean redirectSeen;
     private boolean redirectWarned;
     private String frameFailure;
@@ -95,6 +96,9 @@ public final class PackManager {
 
     /** Called at the end of GameRenderer.renderLevel, after the hand is drawn and before the HUD. */
     public void endOfLevel() {
+        if (FrameTimer.ENABLED) {
+            timer.frame(runner == null ? "" : config.pack, config.enabled);
+        }
         if (runner != null && config.enabled && depthCaptured) {
             try {
                 runner.run();

@@ -3,9 +3,11 @@
 Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses only the game's
 backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
-Status: slice 1. Only a pack's `composite` and `final` programs run, over the frame vanilla has already drawn.
-Gbuffer and shadow programs, pack options and custom textures are not supported yet, so most published packs
-will load but will not look as intended.
+Status: slice 2. A pack's `gbuffers_terrain` and `gbuffers_entities` programs (or the `textured_lit`,
+`textured`, `basic` fallbacks) draw opaque terrain and entities into the pack's buffers, and its `composite`
+and `final` programs read them. Water, sky, clouds, particles and the hand still use vanilla shading.
+Terrain has no normals, block IDs or tangents yet, so most published packs light terrain incorrectly.
+Shadow passes, pack options and custom textures are not supported.
 
 ## Requirements
 
@@ -27,6 +29,8 @@ If a pack fails, a chat message says why and the game renders normally. Details 
     ./gradlew build        # mod jar in build/libs
     ./gradlew :core:test   # tests that run without the game
     ./gradlew runClient    # start the game with the mod
+
+Start the game with `-Dafterglow.frameTimes=true` to log the average frame time every 2000 frames.
 
 `testpacks/afterglow-test` is a small pack that exercises depth, buffer flipping and uniforms.
 Copy it into `run/shaderpacks/` to try it.
