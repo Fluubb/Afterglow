@@ -77,6 +77,39 @@ may need adjusting once they are answered.
 5. **`glsl-transformer` licence and version.** Whether it can be bundled. If
    not, the rewriter needs another parser.
 
+## Amendments after inspecting the game jar (2026-10-10)
+
+Open questions 1, 2, 3 and 5 are answered. Question 4 is settled in the plan's
+first task.
+
+1. **Frame hook.** Depth is captured when `LevelRenderer.render` returns, and
+   the passes run at the end of `GameRenderer.renderLevel`, after the hand and
+   before the HUD.
+2. **Shader source at draw time.** A pipeline precompiled with our source is
+   cached per pipeline object and reused when drawn. Shader identifiers must be
+   unique per pack load, and packs reload when the game clears its pipeline
+   cache.
+3. **Compiler fix-ups.** Vanilla's own shaders carry no explicit locations or
+   bindings, so the game's compiler assigns them.
+5. **`glsl-transformer` is AGPLv3**, so it is not used. The rewriter is
+   hand-written on a small tokenizer.
+
+Changes to the design that follow from this:
+
+- **Depth conversion (new).** Vanilla's depth buffer is reversed compared with
+  what legacy packs expect. A conversion pass writes legacy-convention depth to
+  a texture that `depthtex0` to `depthtex2` read, and `gbufferProjection` is
+  converted to match.
+- **Keys.** Reload and toggle keys are set in the config file (F9 and F10 by
+  default) and are not in the Controls menu, which would need Fabric API.
+- **`fogColor` and `skyColor`** are approximated from the time of day.
+- **`gbufferProjection`** does not include view bobbing.
+- **Uniform block members** are prefixed `afterglow_u_`, with a `#define` for
+  each uniform a program declares, so they cannot clash with a pack's own
+  names.
+- **Unsupported samplers** (for example `shadowtex0`) read as black, with a
+  warning in the log.
+
 ## Approach
 
 Afterglow builds its own pipelines, render targets and passes on the blaze3d
