@@ -1,0 +1,221 @@
+# Afterglow slice 2: gbuffer plumbing
+
+Date: 2026-10-10
+Status: design approved in conversation, awaiting review of this document
+Builds on: `2026-10-10-afterglow-slice1-design.md` (post-processing passes, merged at `76ff221`)
+
+## Purpose
+
+Slice 1 runs a pack's `composite` and `final` programs over the frame vanilla has drawn. Those programs
+expect buffers filled by the pack's own `gbuffers_*` programs, so real packs do not yet look as intended.
+
+Slice 2 makes a pack's `gbuffers_*` programs draw opaque terrain and entities into the pack's buffers, on
+Vulkan and OpenGL, so that `composite` and `final` read real gbuffer contents.
+
+This slice is plumbing. It is judged by our own test pack, not by a published pack. Published packs will
+still look wrong on terrain, because the data they need there does not exist yet (see "Known wrong").
+
+## Decisions made with the user
+
+- Scope is plumbing only. Extending terrain vertex data is the next slice.
+- Pack programs cover opaque terrain and entities. Everything else keeps vanilla shading.
+- Performance is a hard requirement, judged by a budget against vanilla (see "Performance budget").
+- No native (Rust) code. The mod's per-frame work is a few passes, one small buffer write and a map
+  lookup per pipeline bind; frame time is spent on the GPU and in the game's draw submission. Reconsider
+  only if a later slice gives the mod heavy CPU work of its own, and only after measuring.
+- The design must leave a clean extension point for a Sodium adapter (roadmap slice 4), without building
+  that adapter now.
+
+## Scope
+
+In scope:
+
+- Solid and cutout terrain drawn with `gbuffers_terrain`.
+- Entities drawn with `gbuffers_entities`; block entities with `gbuffers_block`.
+- The fallback chain when a pack lacks a program:
+  - terrain: `gbuffers_terrain` → `gbuffers_textured_lit` → `gbuffers_textured` → `gbuffers_basic` → vanilla
+  - entities: `gbuffers_entities` → `gbuffers_textured_lit` → `gbuffers_textured` → `gbuffers_basic` → vanilla
+  - block entities: `gbuffers_block` → `gbuffers_terrain` → then as terrain
+- Several colour targets per gbuffer program, chosen with `DRAWBUFFERS` / `RENDERTARGETS`.
+- Removing the per-frame allocations the slice 1 review found.
+
+Out of scope (drawn with vanilla shading into `colortex0`, so nothing disappears):
+
+- Water and other translucent terrain, translucent entities.
+- Sky, sun and moon, stars, clouds, weather, particles, the world border, block outlines.
+- The hand.
+- Shadow passes, `deferred` programs, pack options, custom textures, per-buffer clear directives.
+- Sodium or any other mod that replaces terrain drawing.
+
+Known wrong until the terrain vertex data slice:
+
+- Terrain vertices have no normal. Packs read a constant up vector `(0, 1, 0)` for `gl_Normal` on terrain.
+- `mc_Entity`, `at_tangent` and `mc_midTexCoord` read as zero everywhere.
+- Entities do get real normals.
+
+## Facts read from the 26.3 client jar
+
+- `LevelRenderer.addMainPass` schedules a frame-graph pass whose body (`lambda$addMainPass$0`) opens one
+  render pass on the main colour and depth targets with
+  `CommandEncoder.createRenderPass(Supplier, GpuTextureView, Optional, GpuTextureView, OptionalDouble)`,
+  then calls `executeSolid` (terrain, then prepared entity and feature draws) and
+  `executeClassicTransparency` on that same pass, then runs OIT, outline and overlay steps in passes of
+  their own.
+- The sky is drawn earlier, in its own pass, into the main target. The main pass does not clear colour.
+- Every caller of `RenderPass.setPipeline` obtains its pipeline from
+  `RenderSystem.getCompiledPipeline(RenderPipeline)`. This holds for terrain
+  (`ChunkSectionsToRender$DrawIndirect`, `$DrawSeparate`), entities and items (`PreparedRenderType`),
+  particles, sky, clouds, weather, GUI and post effects.
+- Terrain pipelines: `SOLID_TERRAIN`, `CUTOUT_TERRAIN`, `TRANSLUCENT_TERRAIN` and a `_MULTIDRAW` form of
+  each, which is vanilla's multi-draw-indirect path.
+- `DefaultVertexFormat.BLOCK` is Position, Color, UV0, UV2. `DefaultVertexFormat.ENTITY` is Position,
+  Color, UV0, UV1, UV2, Normal.
+- Vanilla `terrain.vsh` positions a vertex as
+  `Position + (ChunkPosition - CameraBlockPos) + CameraOffset`, takes `ModelViewMat` from the
+  `TerrainUniform` block and `ProjMat` from the projection include, and takes `ChunkPosition` either from
+  the `ChunkSection` block or, on the multi-draw path, from per-instance attributes.
+- Vanilla shaders pull shared declarations in with `#include <minecraft:...>`; the game resolves these
+  through `ShaderSource.getInclude`.
+- `RenderPipeline` has a protected constructor and getters for all of its state.
+  `ColorTargetState` carries a format and a write mask, including `WRITE_NONE`.
+- `RenderPassDescriptor.Builder` accepts several colour attachments.
+
+Not yet verified, and settled during planning by a small experiment each:
+
+1. A mixin can redirect the `createRenderPass` call inside `lambda$addMainPass$0`.
+2. A pipeline whose fragment shader writes only output 0 is accepted in a pass with more colour
+   attachments when the extra targets use `WRITE_NONE`, on both backends.
+3. Compiling a variant of every vanilla pipeline at pack load is fast enough not to matter (target: under
+   two seconds on the development machine).
+4. With "improved transparency" on, the main pass is still opened by the same call.
+
+If experiment 2 fails, the fallback is to append a generated zero write for each extra output to the vanilla
+fragment source. If experiment 1 fails, the design needs revisiting with the user before going further.
+
+## Approach
+
+Substitute at the pipeline lookup, and use the game's own colour target as `colortex0`.
+
+Rejected alternatives:
+
+- A separate gbuffer pre-pass that redraws opaque geometry. It submits all opaque geometry twice per frame.
+- Replacing vanilla's shader sources through the game's shader loader. It cannot add colour targets, it
+  changes the same pipelines where they are used in the GUI, and it cannot be toggled without a full
+  resource reload.
+
+## Components
+
+### Core (`dev.afterglow.core`, no game imports, unit tested)
+
+1. **`DrawKind`**: the kinds of draw a pack program can serve in this slice: `TERRAIN_SOLID`,
+   `TERRAIN_CUTOUT`, `ENTITY`, `BLOCK_ENTITY`.
+2. **`ProgramSelector`**: given the set of program names a pack contains, returns the program for a
+   `DrawKind` by walking the fallback chain, or "vanilla" when the chain is exhausted.
+3. **`ShaderPackLoader`** (extended): also finds `gbuffers_*` programs. A pack with gbuffer programs but no
+   `composite` or `final` is valid.
+4. **`VertexLayout`**: describes what a vertex stage can read for a `DrawKind`: the attribute names and
+   types, how the position is assembled, which include files declare the matrices, and which legacy
+   inputs have no source and read as constants.
+5. **`GlslRewriter`** (extended) gains a gbuffer mode driven by a `VertexLayout`:
+   - `gl_Vertex`, `gl_Color`, `gl_MultiTexCoord0`, `gl_MultiTexCoord1`, `gl_Normal` map to the layout's
+     attributes, or to its constants where there is no source.
+   - `gl_ModelViewMatrix`, `gl_ProjectionMatrix`, `gl_ModelViewProjectionMatrix`, `gl_NormalMatrix` and
+     `ftransform()` map to vanilla's matrices.
+   - The samplers `texture` / `gtexture` and `lightmap` map to vanilla's `Sampler0` and `Sampler2`.
+   - `mc_Entity`, `at_tangent`, `mc_midTexCoord` become zero constants.
+   - Cutout draws get vanilla's alpha discard after the pack's fragment code has written output 0.
+   - The slice 1 rules still apply: uniform block, explicit varying locations, `gl_FragData`.
+6. **`PackCompiler`** (extended): compiles each selected gbuffer program once per `DrawKind` it serves, and
+   reports which colour buffers each writes. Validation needs the text of vanilla's include files; these
+   are passed in by the caller, and tests use small stand-ins with the same declarations.
+7. **`ProgramMapping`**: the table from a pipeline key to a `DrawKind`. Core defines the table type and
+   the lookup; it holds no vanilla names.
+
+### Mod (`dev.afterglow.mod`, verified in game)
+
+8. **`VanillaMapping`**: fills `ProgramMapping` for vanilla: the four opaque terrain pipelines, the opaque
+   entity pipelines, and block entities. This is the extension point: an adapter for another renderer
+   adds entries for its own pipelines.
+9. **`GbufferPass`**: one mixin redirect on the call that opens the main pass. When a pack with gbuffer
+   programs is active it opens the pass with the pack's extra colour buffers attached and cleared to
+   zero, and marks the gbuffer pass as active until that pass closes. Otherwise it calls through
+   unchanged.
+10. **`PipelineVariants`**: one mixin on `RenderSystem.getCompiledPipeline`. While the gbuffer pass is
+    active it returns the variant of the requested pipeline:
+    - a mapped pipeline gets the pack program for its `DrawKind`, with the pass's colour targets;
+    - any other pipeline gets its own vanilla shaders, with the extra targets write-masked off.
+    Variants are held in an identity map. Variants of every pipeline in `RenderPipelines` are compiled at
+    pack load. A pipeline first seen during a frame (another mod's) is compiled then and logged once.
+    Outside the gbuffer pass the mixin returns immediately.
+11. **`PassRunner`** (changed): `colortex0` is the game's main colour texture when the pack's format for it
+    equals the main target's format, so there is no copy in and no copy out. Otherwise the mod keeps its
+    own `colortex0` and copies in and out as slice 1 does. Buffers written by gbuffer programs are not
+    cleared or flipped before `composite` runs.
+12. **`PackManager`** (changed): a pack with no gbuffer programs behaves exactly as in slice 1. The redirect
+    target missing at startup is logged and the mod runs in slice 1 mode.
+
+## Per-frame flow
+
+1. Vanilla draws the sky into the main target.
+2. Vanilla opens the main pass. The redirect attaches `colortex1` and up, cleared, and sets the active flag.
+3. Vanilla submits terrain and entities. Each lookup returns the pack-program variant.
+4. Vanilla submits the rest of that pass. Lookups return write-masked vanilla variants.
+5. The pass closes and the flag clears. Later vanilla passes run untouched on the main target.
+6. After the level is drawn, depth is converted, and `composite` and `final` run as in slice 1.
+
+## Failure handling
+
+- A gbuffer program that fails to compile fails the pack at load, with pack file and line in chat. The
+  game renders as vanilla.
+- A variant that fails to compile during a frame turns the pack off with one chat message. The pass that
+  is already open finishes with vanilla pipelines; no pass is left half-configured.
+- The active flag is cleared when the pass closes and again at the end of the frame, so an exception in
+  vanilla code cannot leave it set.
+- The existing rule holds: a failing pack never crashes the game.
+
+## Performance budget
+
+- Target: with a pass-through gbuffer pack (programs that reproduce vanilla's colour and do nothing else),
+  average frame time on Vulkan is within 5% of vanilla.
+- Method: same world seed, position, view direction, time of day, render distance and resolution; vsync
+  off and frame rate uncapped; average frame time over 30 seconds; three runs each for vanilla and for the
+  mod, compared by their medians.
+- A miss does not fail silently and does not pass silently: the cause is profiled and reported, and the
+  user decides whether to accept it, fix it or stop.
+- The mod's render path allocates nothing per frame in steady state.
+
+## Testing
+
+Core tests:
+
+- `ProgramSelector`: each fallback chain, including a pack with none of the programs.
+- `GlslRewriter` gbuffer mode: each legacy input for the terrain layout and for the entity layout; the
+  constants for inputs with no source; the cutout discard; line numbers preserved.
+- `PackCompiler`: the new test pack's gbuffer programs compile to SPIR-V with the game's compiler
+  settings, against stand-in include files.
+- Slice 1's 74 tests stay green.
+
+Test packs:
+
+- `afterglow-gbuffers-test`: terrain and entity programs write albedo to `colortex0`, normals to
+  `colortex1` and lightmap coordinates to `colortex2`; `final` shows the three as vertical bands.
+- `afterglow-passthrough`: gbuffer programs that reproduce vanilla's colour, for the performance budget.
+
+In game, on Vulkan and on OpenGL:
+
+1. The band image: albedo shows textured terrain and entities; the normals band is a flat colour on
+   terrain and varies across an entity's faces; the lightmap band is bright in daylight and dark in a cave.
+2. Classic and improved transparency settings both work.
+3. Water, sky, clouds, particles and the hand are present and look as in vanilla.
+4. F10 toggle, F9 reload, F3+T, window resize, minimise and restore, leave and rejoin a world.
+5. The slice 1 test pack looks exactly as before.
+6. A pack whose `gbuffers_terrain` has a compile error fails with the file and line, and the game renders
+   as vanilla.
+7. The performance budget, on Vulkan.
+
+## Done means
+
+- All core tests pass.
+- Every in-game line above is checked on both backends, with the performance budget met or its miss
+  decided by the user.
+- The four experiments listed under "Not yet verified" are run and their results recorded in the plan.
