@@ -173,14 +173,21 @@ public final class PackManager {
             long start = System.nanoTime();
             ShaderPack pack = ShaderPackLoader.load(config.pack, files,
                 new LoadContext(dimension, config.options, StandardMacros.build(config)));
-            CompiledPack compiled = PackCompiler.compile(pack, validator, VanillaIncludes.load());
-            AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms", config.pack, dimension, pack.folder(),
-                (System.nanoTime() - start) / 1_000_000);
+            long readMs = (System.nanoTime() - start) / 1_000_000;
+            // The options are known once the pack is read: report them even if a program then fails to compile,
+            // because switching an option off is how a player gets past a feature Afterglow lacks.
             writeOptionReport(pack);
             List<String> rejected = pack.warnings().stream().filter(w -> w.startsWith("option ")).toList();
             if (!rejected.isEmpty()) {
                 pendingWarning = rejected.size() == 1 ? rejected.get(0)
                     : rejected.size() + " option overrides were ignored; " + rejected.get(0) + " (see the log)";
+            }
+            CompiledPack compiled;
+            try {
+                compiled = PackCompiler.compile(pack, validator, VanillaIncludes.load());
+            } finally {
+                AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms ({} ms reading, the rest rewriting and validating)",
+                    config.pack, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs);
             }
             runner = PassRunner.create(compiled, ++generation);
             activeTable = compiled.blockProperties();
