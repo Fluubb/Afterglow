@@ -4,7 +4,13 @@ package dev.afterglow.core;
  * What a pack's gbuffer program can read for one kind of draw: vanilla's vertex attributes and uniform
  * blocks, exposed under the names the rewriter maps legacy built-ins to.
  */
-public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentEpilogue) {
+public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentPrelude, String atlasEpilogue,
+                           String fragmentEpilogue) {
+    /** True when atlas lookups must go through vanilla's nearest-texel function, as vanilla's own shader does. */
+    public boolean atlasNearest() {
+        return !atlasEpilogue.isEmpty();
+    }
+
     /** Lightmap coordinates arrive as 0..240 integers; legacy packs expect this matrix to scale them to 0..1. */
     private static final String SHARED = """
         #define afterglow_Color Color
@@ -51,6 +57,20 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentE
         #define afterglow_Normal Normal
         """ + SHARED;
 
+    /** Declared before the pack's code, defined after it, where the pack's atlas sampler is in scope. */
+    private static final String TERRAIN_FRAGMENT_PRELUDE = """
+        #include <minecraft:terrainglobals.glsl>
+        #include <minecraft:texture_sampling.glsl>
+        vec4 afterglow_sampleAtlas(vec2 uv);
+        vec4 afterglow_sampleAtlas(vec2 uv, float bias);
+        """;
+
+    private static final String TERRAIN_ATLAS_EPILOGUE = """
+
+        vec4 afterglow_sampleAtlas(vec2 uv) { return sampleNearest(Sampler0, uv, 1.0 / vec2(TextureSize)); }
+        vec4 afterglow_sampleAtlas(vec2 uv, float bias) { return afterglow_sampleAtlas(uv); }
+        """;
+
     /** Runs the pack's main, then applies the alpha test vanilla does for cutout pipelines. */
     private static final String EPILOGUE = """
 
@@ -63,6 +83,8 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String fragmentE
         """;
 
     public static VertexLayout of(DrawKind kind) {
-        return new VertexLayout(kind, kind == DrawKind.TERRAIN ? TERRAIN : ENTITY, EPILOGUE);
+        return kind == DrawKind.TERRAIN
+            ? new VertexLayout(kind, TERRAIN, TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE)
+            : new VertexLayout(kind, ENTITY, "", "", EPILOGUE);
     }
 }

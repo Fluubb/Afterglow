@@ -111,6 +111,7 @@ public final class GlslRewriter {
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
         Set<Integer> outputs = new TreeSet<>();
+        int atlasCalls = 0;
 
         // 1. #version and #extension leave the body; everything else is renamed in place.
         int version = 330;
@@ -130,6 +131,26 @@ public final class GlslRewriter {
                 }
             } else if (t.kind() == Kind.IDENT) {
                 if (layout != null) {
+                    if (stage == Stage.FRAGMENT && layout.atlasNearest()
+                            && (t.text().equals("texture2D") || t.text().equals("texture"))) {
+                        int comma = atlasCallComma(tokens, i);
+                        if (comma >= 0) {
+                            StringBuilder removed = new StringBuilder();
+                            for (int j = i; j <= comma; j++) {
+                                removed.append(tokens.get(j).text());
+                            }
+                            tokens.subList(i, comma + 1).clear();
+                            tokens.add(i, new Token(Kind.IDENT, "afterglow_sampleAtlas"));
+                            tokens.add(i + 1, new Token(Kind.PUNCT, "("));
+                            Token padding = blank(removed.toString());
+                            if (!padding.text().isEmpty()) {
+                                tokens.add(i + 2, padding);
+                            }
+                            atlasCalls++;
+                            i++;
+                            continue;
+                        }
+                    }
                     String alias = GBUFFER_SAMPLERS.get(t.text());
                     // `texture` is also the modern sampling function: only rename it when it is not being called.
                     if (alias != null && !(t.text().equals("texture") && nextIsPunct(tokens, i, "("))) {
@@ -168,6 +189,11 @@ public final class GlslRewriter {
                     uses.merge(w.group(), 1, Integer::sum);
                 }
             }
+        }
+
+        if (atlasCalls > 0) {
+            // The helper defined after the pack's code reads the atlas sampler, so its declaration must survive.
+            uses.merge("Sampler0", 1, Integer::sum);
         }
 
         // 3. Loose uniforms at global scope.
@@ -216,6 +242,7 @@ public final class GlslRewriter {
         } else {
             if (layout != null) {
                 outputs.add(0);
+                header.append(layout.fragmentPrelude());
             }
             for (int output : outputs) {
                 if (output < outputLocations.length) {
@@ -232,7 +259,7 @@ public final class GlslRewriter {
         header.append("#line 1\n");
         String body = GlslLexer.join(tokens);
         if (layout != null && stage == Stage.FRAGMENT) {
-            body = body + layout.fragmentEpilogue();
+            body = body + (atlasCalls > 0 ? layout.atlasEpilogue() : "") + layout.fragmentEpilogue();
         }
         return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings);
     }
@@ -355,6 +382,28 @@ public final class GlslRewriter {
         int columns = type.startsWith("mat") && type.length() >= 4 ? type.charAt(3) - '0' : 1;
         Matcher size = ARRAY_SIZE.matcher(arraySuffix);
         return columns * (size.matches() ? Math.max(1, Integer.parseInt(size.group(1))) : 1);
+    }
+
+    /**
+     * If tokens[i] starts a lookup of the block atlas, `texture2D ( <atlas sampler> ,`, returns the index of that
+     * comma; otherwise -1.
+     */
+    private static int atlasCallComma(List<Token> tokens, int i) {
+        int[] found = new int[3];
+        int count = 0;
+        for (int j = i + 1; j < tokens.size() && count < 3; j++) {
+            Kind k = tokens.get(j).kind();
+            if (k != Kind.SPACE && k != Kind.COMMENT) {
+                found[count++] = j;
+            }
+        }
+        if (count < 3 || !isPunct(tokens.get(found[0]), "(") || !isPunct(tokens.get(found[2]), ",")) {
+            return -1;
+        }
+        Token sampler = tokens.get(found[1]);
+        boolean atlas = sampler.kind() == Kind.IDENT
+            && (sampler.text().equals("Sampler0") || "Sampler0".equals(GBUFFER_SAMPLERS.get(sampler.text())));
+        return atlas ? found[2] : -1;
     }
 
     /** True when the next token that is not space or a comment is the given punctuation. */

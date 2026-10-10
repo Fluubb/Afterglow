@@ -32,6 +32,12 @@ public final class UniformLayout {
     public static final UniformLayout STANDARD = new UniformLayout();
 
     private final List<Field> fields = new ArrayList<>();
+    /** Reused by write(); the layout is only written from the render thread. */
+    private final float[] scratch = new float[16];
+
+    float[] scratch() {
+        return scratch;
+    }
     private final Map<String, Field> byName = new LinkedHashMap<>();
     private int cursor;
 
@@ -110,7 +116,7 @@ public final class UniformLayout {
                 }
                 case MAT4 -> {
                     // Element by element: JOML's ByteBuffer path writes through Unsafe and crashes on heap buffers.
-                    float[] m = ((Matrix4fc) value).get(new float[16]);
+                    float[] m = ((Matrix4fc) value).get(scratch);
                     for (int i = 0; i < 16; i++) {
                         buffer.putFloat(f.offset() + i * 4, m[i]);
                     }

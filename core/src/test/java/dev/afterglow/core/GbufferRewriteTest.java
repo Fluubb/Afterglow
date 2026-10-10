@@ -81,16 +81,16 @@ class GbufferRewriteTest {
         String b = body(r);
         assertTrue(b.contains("uniform sampler2D Sampler0;"), b);
         assertTrue(b.contains("uniform sampler2D Sampler2;"), b);
-        assertTrue(b.contains("texture(Sampler0, uv) * texture(Sampler2, uv)"), b);
+        assertTrue(b.contains("afterglow_sampleAtlas( uv) * texture(Sampler2, uv)"), b);
         assertEquals(List.of("Sampler0", "Sampler2"), r.samplers());
     }
 
     @Test
     void gtextureAndTexAreAlsoTheBlockAtlas() throws Exception {
         assertTrue(body(frag("uniform sampler2D gtexture;\nvoid main() { gl_FragData[0] = texture2D(gtexture, vec2(0.0)); }", 0))
-            .contains("texture(Sampler0, vec2(0.0))"));
+            .contains("afterglow_sampleAtlas( vec2(0.0))"));
         assertTrue(body(frag("uniform sampler2D tex;\nvoid main() { gl_FragData[0] = texture2D(tex, vec2(0.0)); }", 0))
-            .contains("texture(Sampler0, vec2(0.0))"));
+            .contains("afterglow_sampleAtlas( vec2(0.0))"));
     }
 
     @Test
@@ -134,5 +134,35 @@ class GbufferRewriteTest {
         assertTrue(body(r).contains("void main()"));
         assertFalse(r.source().contains("afterglow_main"));
         assertEquals(List.of("colortex0"), r.samplers());
+    }
+
+    // Vanilla's block atlas uses a linear sampler and a nearest-texel function in the shader; a plain lookup blurs
+    // terrain close to the camera.
+
+    @Test
+    void terrainAtlasLookupsUseVanillaNearestSampling() throws Exception {
+        Result r = frag("uniform sampler2D texture;\nvarying vec2 uv;\nvoid main() {\n  gl_FragData[0] = texture2D(\n    texture, uv);\n  BAD;\n}", 0);
+        String b = body(r);
+        assertTrue(b.contains("afterglow_sampleAtlas("), b);
+        assertFalse(b.contains("texture(Sampler0"), b);
+        assertTrue(b.contains("uniform sampler2D Sampler0;"), "the atlas sampler must stay declared: " + b);
+        assertEquals(List.of("Sampler0"), r.samplers());
+        assertTrue(r.source().contains("#include <minecraft:texture_sampling.glsl>"));
+        assertTrue(r.source().contains("sampleNearest(Sampler0, uv, 1.0 / vec2(TextureSize))"));
+        assertTrue(b.split("\n", -1)[5].contains("BAD"), "line count must be preserved");
+    }
+
+    @Test
+    void entityTextureLookupsStayPlain() throws Exception {
+        Result r = GlslRewriter.rewriteGbuffer("uniform sampler2D texture;\nvarying vec2 uv;\nvoid main() { gl_FragData[0] = texture2D(texture, uv); }",
+            Stage.FRAGMENT, ENTITY, new int[] {0}, Varyings.NONE);
+        assertTrue(body(r).contains("texture(Sampler0, uv)"), body(r));
+        assertFalse(r.source().contains("afterglow_sampleAtlas"));
+    }
+
+    @Test
+    void terrainProgramThatNeverSamplesTheAtlasGetsNoHelper() throws Exception {
+        Result r = frag("void main() { gl_FragData[0] = vec4(1.0); }", 0);
+        assertFalse(r.source().contains("sampleNearest(Sampler0"));
     }
 }

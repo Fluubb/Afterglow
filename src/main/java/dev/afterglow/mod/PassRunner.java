@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -54,6 +55,7 @@ public final class PassRunner implements AutoCloseable {
         | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST;
     private static final Vector4f ZERO = new Vector4f(0f, 0f, 0f, 0f);
     private static final Optional<Vector4fc> CLEAR_ZERO = Optional.of(ZERO);
+    private static final Supplier<String> PROGRAM_LABEL = () -> "afterglow program";
 
     private static final String SCREEN_VERTEX = """
         #version 330
@@ -152,6 +154,8 @@ public final class PassRunner implements AutoCloseable {
     private FrameState previousState;
     private PipelineVariants variants;
     private boolean buffersReady;
+    private boolean buffer0IsMain;
+    private final List<GpuTextureView> targetScratch = new ArrayList<>(8);
 
     private PassRunner(CompiledPack pack, int generation) {
         this.pack = pack;
@@ -438,40 +442,73 @@ public final class PassRunner implements AutoCloseable {
         return inputs;
     }
 
+    /** Buffer 0's current contents: the game's main target until a program has written buffer 0 this frame. */
+    private GpuTextureView colortex0() {
+        return buffer0IsMain ? mainTarget.getColorTextureView() : frontView[0];
+    }
+
+    private boolean reads(CompiledProgram program, int buffer) {
+        for (String sampler : program.samplers()) {
+            if (SamplerNames.resolve(sampler) == buffer) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void run() {
-        if (currentState == null || !ensureSize()) {
+        if (currentState == null || pack.programs().isEmpty() || !ensureSize()) {
             return;
         }
         CommandEncoder encoder = device.createCommandEncoder();
-
-        blit(encoder, mainTarget.getColorTextureView(), blitToBuffer0, frontView[0]);
-
+        buffer0IsMain = true;
         boolean wroteMain = false;
         for (int p = 0; p < pack.programs().size(); p++) {
             CompiledProgram program = pack.programs().get(p);
-            List<GpuTextureView> targets = new ArrayList<>();
+            targetScratch.clear();
             if (program.isFinal()) {
-                targets.add(mainTarget.getColorTextureView());
+                // final writes the main target; it cannot also sample it.
+                if (buffer0IsMain && reads(program, 0)) {
+                    blit(encoder, mainTarget.getColorTextureView(), blitToBuffer0, frontView[0]);
+                    buffer0IsMain = false;
+                }
+                targetScratch.add(mainTarget.getColorTextureView());
                 wroteMain = true;
             } else {
                 for (int buffer : program.drawBuffers()) {
-                    targets.add(backView[buffer]);
+                    targetScratch.add(buffer == 0 && buffer0IsMain ? frontView[0] : backView[buffer]);
                 }
             }
-            drawPass(encoder, "afterglow " + program.name(), programPipelines.get(p), targets, pass -> {
-                if (program.usesUniformBlock()) {
-                    pass.setUniform(UniformLayout.BLOCK_NAME, uniforms);
-                }
-                bindSamplers(pass, program);
-            });
+            drawProgram(encoder, program, programPipelines.get(p), targetScratch);
             if (!program.isFinal()) {
                 for (int buffer : program.drawBuffers()) {
-                    flip(buffer);
+                    if (buffer == 0 && buffer0IsMain) {
+                        buffer0IsMain = false;
+                    } else {
+                        flip(buffer);
+                    }
                 }
             }
         }
-        if (!wroteMain) {
+        if (!wroteMain && !buffer0IsMain) {
             blit(encoder, frontView[0], blitToMain, mainTarget.getColorTextureView());
+        }
+    }
+
+    /** One program pass, with no lambda and no per-frame allocation. */
+    private void drawProgram(CommandEncoder encoder, CompiledProgram program, CompiledRenderPipeline pipeline,
+                             List<GpuTextureView> targets) {
+        RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(PROGRAM_LABEL);
+        for (int i = 0; i < targets.size(); i++) {
+            descriptor.withColorAttachment(targets.get(i));
+        }
+        try (RenderPass pass = encoder.createRenderPass(descriptor.build())) {
+            pass.setPipeline(pipeline);
+            if (program.usesUniformBlock()) {
+                pass.setUniform(UniformLayout.BLOCK_NAME, uniforms);
+            }
+            bindSamplers(pass, program);
+            pass.draw(3, 1, 0, 0);
         }
     }
 
@@ -481,7 +518,7 @@ public final class PassRunner implements AutoCloseable {
         for (String sampler : program.samplers()) {
             int buffer = SamplerNames.resolve(sampler);
             if (buffer >= 0) {
-                pass.setUniform(sampler, frontView[buffer], linear);
+                pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
             } else if (buffer == SamplerNames.DEPTH) {
                 pass.setUniform(sampler, depthCopyView, nearest);
             } else {

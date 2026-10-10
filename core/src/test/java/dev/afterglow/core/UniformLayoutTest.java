@@ -62,4 +62,15 @@ class UniformLayoutTest {
         assertTrue(block.indexOf("afterglow_u_sunAngle") < block.indexOf("afterglow_u_cameraPosition"));
         assertTrue(block.endsWith("};\n"));
     }
+
+    @Test
+    void writingTwiceGivesTheSameBytesAndReusesItsScratchArray() {
+        ByteBuffer a = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
+        UniformLayout.STANDARD.write(sample(), a);
+        float[] scratch = UniformLayout.STANDARD.scratch();
+        UniformLayout.STANDARD.write(sample(), b);
+        assertSame(scratch, UniformLayout.STANDARD.scratch());
+        assertEquals(a, b);
+    }
 }
