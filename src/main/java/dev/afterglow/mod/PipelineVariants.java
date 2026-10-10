@@ -130,8 +130,11 @@ public final class PipelineVariants implements AutoCloseable {
             }
             try {
                 build(original);
-            } catch (PackException e) {
-                throw new IllegalStateException(e.getMessage(), e);
+            } catch (PackException | RuntimeException e) {
+                // Keep serving the variants that work: dropping out of gbuffer mode mid-pass would put every
+                // later draw of this pass on a single-target pipeline. Only this pipeline falls back, once.
+                cache.put(original, NONE);
+                AfterglowMod.packs().failDuringFrame("a pipeline variant could not be built: " + e.getMessage(), e);
             }
             hit = cache.get(original);
         }

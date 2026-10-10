@@ -23,9 +23,16 @@ public final class GbufferPass {
         if (runner == null) {
             return encoder.createRenderPass(label, color, clear, depth, depthClear);
         }
-        RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(label).withColorAttachment(color, clear);
-        runner.attachExtras(descriptor);
-        RenderPass pass = encoder.createRenderPass(descriptor.withDepthAttachment(depth, depthClear).build());
+        RenderPass pass;
+        try {
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(label).withColorAttachment(color, clear);
+            runner.attachExtras(descriptor, color);
+            pass = encoder.createRenderPass(descriptor.withDepthAttachment(depth, depthClear).build());
+        } catch (RuntimeException e) {
+            // Vanilla must still get its pass: open the ordinary one and turn the pack off after this frame.
+            packs.failDuringFrame("the main pass could not be opened with the pack's buffers: " + e.getMessage(), e);
+            return encoder.createRenderPass(label, color, clear, depth, depthClear);
+        }
         active = runner;
         return pass;
     }
@@ -33,5 +40,12 @@ public final class GbufferPass {
     /** Called when the main pass has closed, and again at the end of the frame as a safety net. */
     public static void close() {
         active = null;
+    }
+
+    /** A runner that is being released can never be the active one afterwards. */
+    static void forget(PassRunner runner) {
+        if (active == runner) {
+            active = null;
+        }
     }
 }

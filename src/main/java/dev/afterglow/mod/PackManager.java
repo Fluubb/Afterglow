@@ -44,6 +44,8 @@ public final class PackManager {
 
     /** Called at the start of LevelRenderer.render, before anything of the level is drawn. */
     public void beforeLevel(CameraRenderState camera) {
+        // If the previous frame ended abnormally the flag may still be set; no pass is open here.
+        GbufferPass.close();
         pollKeys();
         if (reloadRequested) {
             reload();

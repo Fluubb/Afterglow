@@ -165,4 +165,25 @@ class GbufferRewriteTest {
         Result r = frag("void main() { gl_FragData[0] = vec4(1.0); }", 0);
         assertFalse(r.source().contains("sampleNearest(Sampler0"));
     }
+
+    // The legacy sampler names are ordinary words; only a declared sampler uniform may be renamed.
+
+    @Test
+    void aLocalVariableNamedLikeALegacySamplerIsLeftAlone() throws Exception {
+        Result r = frag("uniform sampler2D texture;\nvarying vec2 uv;\nvoid main() {\n"
+            + "  vec4 tex = texture2D(texture, uv);\n  float lightmap = tex.a;\n  gl_FragData[0] = tex * lightmap * texture2D(texture, uv);\n}", 0);
+        String b = body(r);
+        assertTrue(b.contains("vec4 tex = afterglow_sampleAtlas( uv);"), b);
+        assertTrue(b.contains("float lightmap = tex.a;"), b);
+        assertTrue(b.contains("afterglow_out0 = tex * lightmap * afterglow_sampleAtlas( uv);"), b);
+        assertEquals(List.of("Sampler0"), r.samplers());
+    }
+
+    @Test
+    void samplersDeclaredInACommaListAreAllRenamed() throws Exception {
+        Result r = GlslRewriter.rewriteGbuffer(
+            "uniform sampler2D tex, lightmap;\nvarying vec2 uv;\nvoid main() { gl_FragData[0] = texture2D(tex, uv) * texture2D(lightmap, uv); }",
+            Stage.FRAGMENT, ENTITY, new int[] {0}, Varyings.NONE);
+        assertTrue(body(r).contains("texture(Sampler0, uv) * texture(Sampler2, uv)"), body(r));
+    }
 }

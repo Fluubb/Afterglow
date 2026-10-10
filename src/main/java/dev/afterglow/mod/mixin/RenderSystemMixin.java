@@ -3,7 +3,6 @@ package dev.afterglow.mod.mixin;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.GbufferPass;
 import dev.afterglow.mod.PassRunner;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,15 +19,11 @@ abstract class RenderSystemMixin {
         if (runner == null) {
             return;
         }
-        try {
-            CompiledRenderPipeline variant = runner.variants().get(pipeline);
-            if (variant != null) {
-                cir.setReturnValue(variant);
-            }
-        } catch (RuntimeException e) {
-            // The open pass finishes with vanilla pipelines; the pack is turned off at the end of the frame.
-            GbufferPass.close();
-            AfterglowMod.packs().failDuringFrame("a pipeline variant could not be built: " + e.getMessage(), e);
+        // get() never throws: a pipeline whose variant cannot be built keeps its original, the rest of the
+        // pass keeps its variants, and the pack is turned off at the end of the frame.
+        CompiledRenderPipeline variant = runner.variants().get(pipeline);
+        if (variant != null) {
+            cir.setReturnValue(variant);
         }
     }
 }

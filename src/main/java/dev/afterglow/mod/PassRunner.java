@@ -227,6 +227,10 @@ public final class PassRunner implements AutoCloseable {
                 program.fragmentSource(), program.samplers(), blocks, targets));
         }
         variants = new PipelineVariants(pack, generation, formats);
+        if (hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat) {
+            AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target; "
+                + "values outside that format are lost until the first composite program", formats[0], mainFormat);
+        }
         if (hasGbuffers()) {
             for (int buffer : pack.gbufferTargets()) {
                 used[buffer] = true;
@@ -248,7 +252,11 @@ public final class PassRunner implements AutoCloseable {
     }
 
     /** Adds the pack's extra buffers, cleared to zero, as attachments 1.. of the main pass. */
-    void attachExtras(RenderPassDescriptor.Builder descriptor) {
+    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor) {
+        if (mainColor.getWidth(0) != width || mainColor.getHeight(0) != height) {
+            throw new IllegalStateException("the main pass target is " + mainColor.getWidth(0) + "x" + mainColor.getHeight(0)
+                + " but the pack's buffers are " + width + "x" + height);
+        }
         int[] targets = pack.gbufferTargets();
         for (int slot = 1; slot < targets.length; slot++) {
             descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
@@ -538,6 +546,7 @@ public final class PassRunner implements AutoCloseable {
 
     @Override
     public void close() {
+        GbufferPass.forget(this);
         closeSizedTextures();
         if (variants != null) {
             variants.close();

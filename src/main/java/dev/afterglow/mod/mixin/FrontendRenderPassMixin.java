@@ -4,6 +4,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPass;
 import dev.afterglow.core.UniformLayout;
+import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.GbufferPass;
 import dev.afterglow.mod.PassRunner;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +19,11 @@ abstract class FrontendRenderPassMixin {
     private void afterglow$bindPackUniforms(CompiledRenderPipeline pipeline, CallbackInfo ci) {
         PassRunner runner = GbufferPass.active;
         if (runner != null && runner.variants().needsUniforms(pipeline)) {
-            ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
+            try {
+                ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
+            } catch (RuntimeException e) {
+                AfterglowMod.packs().failDuringFrame("the pack's uniforms could not be bound: " + e.getMessage(), e);
+            }
         }
     }
 }

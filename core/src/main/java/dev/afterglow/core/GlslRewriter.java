@@ -112,6 +112,7 @@ public final class GlslRewriter {
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
         Set<Integer> outputs = new TreeSet<>();
         int atlasCalls = 0;
+        Map<String, String> aliases = null;
 
         // 1. #version and #extension leave the body; everything else is renamed in place.
         int version = 330;
@@ -131,9 +132,12 @@ public final class GlslRewriter {
                 }
             } else if (t.kind() == Kind.IDENT) {
                 if (layout != null) {
+                    if (aliases == null) {
+                        aliases = declaredSamplerAliases(tokens);
+                    }
                     if (stage == Stage.FRAGMENT && layout.atlasNearest()
                             && (t.text().equals("texture2D") || t.text().equals("texture"))) {
-                        int comma = atlasCallComma(tokens, i);
+                        int comma = atlasCallComma(tokens, i, aliases);
                         if (comma >= 0) {
                             StringBuilder removed = new StringBuilder();
                             for (int j = i; j <= comma; j++) {
@@ -151,7 +155,7 @@ public final class GlslRewriter {
                             continue;
                         }
                     }
-                    String alias = GBUFFER_SAMPLERS.get(t.text());
+                    String alias = aliases.get(t.text());
                     // `texture` is also the modern sampling function: only rename it when it is not being called.
                     if (alias != null && !(t.text().equals("texture") && nextIsPunct(tokens, i, "("))) {
                         tokens.set(i, new Token(Kind.IDENT, alias));
@@ -385,10 +389,39 @@ public final class GlslRewriter {
     }
 
     /**
+     * The legacy sampler names this source really declares as `uniform sampler2D`. Names like `tex` and
+     * `lightmap` are also common local variable names, so nothing is renamed unless it is declared as a sampler.
+     */
+    private static Map<String, String> declaredSamplerAliases(List<Token> tokens) {
+        Map<String, String> declared = new HashMap<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            if (tokens.get(i).kind() != Kind.IDENT || !tokens.get(i).text().equals("uniform")) {
+                continue;
+            }
+            boolean sampler = false;
+            for (int j = i + 1; j < tokens.size() && !isPunct(tokens.get(j), ";"); j++) {
+                Token d = tokens.get(j);
+                if (d.kind() != Kind.IDENT || PRECISION.contains(d.text())) {
+                    continue;
+                }
+                if (!sampler) {
+                    if (!d.text().equals("sampler2D")) {
+                        break;
+                    }
+                    sampler = true;
+                } else if (GBUFFER_SAMPLERS.containsKey(d.text())) {
+                    declared.put(d.text(), GBUFFER_SAMPLERS.get(d.text()));
+                }
+            }
+        }
+        return declared;
+    }
+
+    /**
      * If tokens[i] starts a lookup of the block atlas, `texture2D ( <atlas sampler> ,`, returns the index of that
      * comma; otherwise -1.
      */
-    private static int atlasCallComma(List<Token> tokens, int i) {
+    private static int atlasCallComma(List<Token> tokens, int i, Map<String, String> aliases) {
         int[] found = new int[3];
         int count = 0;
         for (int j = i + 1; j < tokens.size() && count < 3; j++) {
@@ -402,7 +435,7 @@ public final class GlslRewriter {
         }
         Token sampler = tokens.get(found[1]);
         boolean atlas = sampler.kind() == Kind.IDENT
-            && (sampler.text().equals("Sampler0") || "Sampler0".equals(GBUFFER_SAMPLERS.get(sampler.text())));
+            && (sampler.text().equals("Sampler0") || "Sampler0".equals(aliases.get(sampler.text())));
         return atlas ? found[2] : -1;
     }
 
