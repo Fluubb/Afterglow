@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +40,21 @@ public final class PackFiles implements AutoCloseable {
             fs.close();
             throw e;
         }
+    }
+
+    /** Opens the pack called name inside shaderpacksDir. Any unusable name is a pack error, never a crash. */
+    public static PackFiles openNamed(Path shaderpacksDir, String name) throws IOException, PackException {
+        Path base = shaderpacksDir.toAbsolutePath().normalize();
+        Path pack;
+        try {
+            pack = base.resolve(name).normalize();
+        } catch (InvalidPathException e) {
+            throw new PackException("pack name is not a valid file name: " + name, null, 0);
+        }
+        if (pack.equals(base) || !pack.startsWith(base)) {
+            throw new PackException("pack name must be a file or folder inside shaderpacks: " + name, null, 0);
+        }
+        return open(pack);
     }
 
     private static Path locateRoot(Path base) throws IOException, PackException {

@@ -32,7 +32,7 @@ public final class PackManager {
         this.config = AfterglowConfig.load(configFile);
     }
 
-    /** Called when the player asks for a reload. */
+    /** Called when the player asks for a reload, or the game reloads its resources. */
     public void requestReload() {
         reloadRequested = true;
     }
@@ -90,12 +90,8 @@ public final class PackManager {
         if (config.pack.isEmpty()) {
             return;
         }
-        Path packPath = gameDir.resolve("shaderpacks").resolve(config.pack).normalize();
-        if (!packPath.startsWith(gameDir.resolve("shaderpacks").normalize())) {
-            fail("pack name must be a file or folder inside shaderpacks", null);
-            return;
-        }
-        try (PackFiles files = PackFiles.open(packPath); ShadercValidator validator = new ShadercValidator()) {
+        try (PackFiles files = PackFiles.openNamed(gameDir.resolve("shaderpacks"), config.pack);
+             ShadercValidator validator = new ShadercValidator()) {
             CompiledPack compiled = PackCompiler.compile(ShaderPackLoader.load(config.pack, files), validator);
             runner = PassRunner.create(compiled, ++generation);
             if (!compiled.unknownUniforms().isEmpty()) {
@@ -104,12 +100,13 @@ public final class PackManager {
             }
             AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", config.pack, compiled.programs().size());
             pendingMessage = "loaded " + config.pack;
-        } catch (PackException | IOException | RuntimeException e) {
-            fail(e.getMessage(), e);
+        } catch (PackException | IOException | RuntimeException | LinkageError e) {
+            // LinkageError: the shader validator's native library could not be loaded.
+            fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
     }
 
-    private void fail(String reason, Exception cause) {
+    private void fail(String reason, Throwable cause) {
         closeRunner();
         AfterglowMod.LOGGER.error("Pack {} failed: {}", config.pack, reason, cause);
         pendingMessage = "pack " + config.pack + " failed: " + reason + " (see the log)";

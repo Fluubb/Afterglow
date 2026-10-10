@@ -121,4 +121,28 @@ class PackLoadingTest {
             assertEquals(new ResolvedSource.LineOrigin("shaders/final.fsh", 3), src.originOf(4));
         }
     }
+
+    @Test
+    void opensAPackByNameInsideTheShaderpacksFolder() throws Exception {
+        write(tmp, "shaderpacks/mine/shaders/final.fsh", "void main() {}\n");
+        try (PackFiles files = PackFiles.openNamed(tmp.resolve("shaderpacks"), "mine")) {
+            assertTrue(files.read("shaders/final.fsh").isPresent());
+        }
+    }
+
+    @Test
+    void packNameWithCharactersThePlatformRejectsIsAPackError() {
+        // On Windows these characters make Path.resolve throw; that must not escape as a crash.
+        for (String name : List.of("my|pack", "a<b>c", "what?", "star*", "nul\u0000byte")) {
+            assertThrows(PackException.class, () -> PackFiles.openNamed(tmp.resolve("shaderpacks"), name), name);
+        }
+    }
+
+    @Test
+    void packNameCannotLeaveTheShaderpacksFolder() throws Exception {
+        write(tmp, "outside/shaders/final.fsh", "void main() {}\n");
+        PackException e = assertThrows(PackException.class,
+            () -> PackFiles.openNamed(tmp.resolve("shaderpacks"), "../outside"));
+        assertTrue(e.getMessage().contains("inside shaderpacks"), e.getMessage());
+    }
 }

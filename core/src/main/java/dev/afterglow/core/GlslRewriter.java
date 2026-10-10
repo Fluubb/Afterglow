@@ -377,7 +377,8 @@ public final class GlslRewriter {
 
     /** Rewrites the declaration tokens[start..end], where start is `uniform` and end is `;`. */
     private static void rewriteUniform(List<Token> tokens, int start, int end, Map<String, Integer> uses,
-                                       Set<String> samplers, Set<String> blockMembers, List<String> unknown) {
+                                       Set<String> samplers, Set<String> blockMembers, List<String> unknown)
+            throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
         List<String> names = new ArrayList<>();
@@ -430,6 +431,11 @@ public final class GlslRewriter {
         if (OPAQUE_TYPE.matcher(type).matches()) {
             boolean anyUsed = names.stream().anyMatch(name -> uses.getOrDefault(name, 0) >= 2);
             if (anyUsed) {
+                if (!type.equals("sampler2D")) {
+                    // Every texture Afterglow can bind is 2D; binding one to another sampler type is undefined.
+                    throw new PackException("sampler type " + type + " is not supported yet (" + String.join(", ", names)
+                        + ")", null, 0);
+                }
                 samplers.addAll(names);
                 return;
             }

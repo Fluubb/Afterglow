@@ -253,4 +253,21 @@ class GlslRewriterTest {
         assertTrue(frag("void main() {}").source().startsWith(
             "#version 330\n#extension GL_ARB_separate_shader_objects : require\n"));
     }
+
+    @Test
+    void usedSamplerOfAnUnsupportedTypeIsAPackError() {
+        // Only 2D colour and depth textures exist in slice 1; binding one to a shadow or 3D sampler is undefined.
+        for (String type : List.of("sampler2DShadow", "sampler3D", "samplerCube")) {
+            PackException e = assertThrows(PackException.class,
+                () -> frag("uniform " + type + " shadowtex0;\nvoid main() { gl_FragColor = vec4(textureSize(shadowtex0, 0).x); }"));
+            assertTrue(e.getMessage().contains(type) && e.getMessage().contains("shadowtex0"), e.getMessage());
+        }
+    }
+
+    @Test
+    void unusedSamplerOfAnUnsupportedTypeIsDropped() throws Exception {
+        Result r = frag("uniform sampler2DShadow shadowtex0;\nvoid main() { gl_FragColor = vec4(1.0); }");
+        assertEquals(List.of(), r.samplers());
+        assertFalse(body(r).contains("shadowtex0"));
+    }
 }
