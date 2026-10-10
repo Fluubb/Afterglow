@@ -25,6 +25,7 @@ public final class PackManager {
     private boolean reloadKeyWasDown;
     private boolean toggleKeyWasDown;
     private String pendingMessage;
+    private boolean loggedTerrainHooks;
     private final FrameTimer timer = new FrameTimer();
     private boolean redirectSeen;
     private boolean redirectWarned;
@@ -44,6 +45,11 @@ public final class PackManager {
 
     /** Called at the start of LevelRenderer.render, before anything of the level is drawn. */
     public void beforeLevel(CameraRenderState camera) {
+        if (!loggedTerrainHooks) {
+            loggedTerrainHooks = true;
+            AfterglowMod.LOGGER.info("Terrain hooks: texel usage {}, quad alignment {}, lightmap mask {}",
+                TerrainData.texelUsageApplied, TerrainData.alignmentApplied, TerrainData.lightmapMaskApplied);
+        }
         // If the previous frame ended abnormally the flag may still be set; no pass is open here.
         GbufferPass.close();
         pollKeys();
