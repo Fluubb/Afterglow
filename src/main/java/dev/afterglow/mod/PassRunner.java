@@ -148,7 +148,7 @@ public final class PassRunner implements AutoCloseable {
     private final long startNanos = System.nanoTime();
     private long lastFrameNanos = startNanos;
     private int frameCounter;
-    private FrameInputs pendingInputs;
+    private FrameState currentState;
     private FrameState previousState;
     private PipelineVariants variants;
     private boolean buffersReady;
@@ -235,6 +235,10 @@ public final class PassRunner implements AutoCloseable {
         return pack.gbufferTargets().length > 0;
     }
 
+    public GpuBuffer uniformBuffer() {
+        return uniforms;
+    }
+
     public PipelineVariants variants() {
         return variants;
     }
@@ -250,6 +254,18 @@ public final class PassRunner implements AutoCloseable {
     /** Called before the level is drawn: the buffers must exist before the main pass opens. */
     void beginFrame(CameraRenderState camera) {
         buffersReady = ensureSize();
+        if (!buffersReady) {
+            currentState = null;
+            return;
+        }
+        FrameState state = FrameStates.compute(readInputs(camera, device.getDeviceInfo().isZZeroToOne()), previousState);
+        previousState = state;
+        currentState = state;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer data = stack.malloc(UniformLayout.STANDARD.size()).order(ByteOrder.nativeOrder());
+            UniformLayout.STANDARD.write(state, data);
+            device.createCommandEncoder().writeToBuffer(uniforms.slice(), data);
+        }
     }
 
     /** False when the window has no size this frame; the main pass is then left alone. */
@@ -398,12 +414,15 @@ public final class PassRunner implements AutoCloseable {
             pass.setUniform("DepthConfig", depthConfig);
         });
 
+    }
+
+    private FrameInputs readInputs(CameraRenderState camera, boolean zZeroToOne) {
         ClientLevel level = Minecraft.getInstance().level;
         long now = System.nanoTime();
         int eyeInWater = camera.fogType == FogType.WATER ? 1
             : camera.fogType == FogType.LAVA ? 2
             : camera.fogType == FogType.POWDER_SNOW ? 3 : 0;
-        pendingInputs = new FrameInputs(
+        FrameInputs inputs = new FrameInputs(
             width, height,
             new Matrix4f(camera.projectionMatrix), zZeroToOne,
             new Matrix4f(camera.viewRotationMatrix),
@@ -416,22 +435,14 @@ public final class PassRunner implements AutoCloseable {
             (now - lastFrameNanos) / 1.0e9f,
             (float) ((now - startNanos) / 1.0e9 % 3600.0));
         lastFrameNanos = now;
+        return inputs;
     }
 
     void run() {
-        if (pendingInputs == null || !ensureSize()) {
+        if (currentState == null || !ensureSize()) {
             return;
         }
-        FrameState state = FrameStates.compute(pendingInputs, previousState);
-        pendingInputs = null;
-        previousState = state;
-
         CommandEncoder encoder = device.createCommandEncoder();
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            ByteBuffer data = stack.malloc(UniformLayout.STANDARD.size()).order(ByteOrder.nativeOrder());
-            UniformLayout.STANDARD.write(state, data);
-            encoder.writeToBuffer(uniforms.slice(), data);
-        }
 
         blit(encoder, mainTarget.getColorTextureView(), blitToBuffer0, frontView[0]);
 

@@ -3,24 +3,34 @@ package dev.afterglow.mod;
 import com.mojang.blaze3d.pipeline.PipelineCache;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
+import dev.afterglow.core.DrawKind;
 import dev.afterglow.core.PackCompiler.CompiledPack;
+import dev.afterglow.core.PackCompiler.GbufferProgram;
 import dev.afterglow.core.PackException;
+import dev.afterglow.core.UniformLayout;
 import dev.afterglow.mod.mixin.PipelineCacheAccessor;
 import dev.afterglow.mod.mixin.RenderSystemAccessor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 
 /** Builds and serves the variant of each pipeline that is valid inside the gbuffer pass. */
 public final class PipelineVariants implements AutoCloseable {
@@ -34,6 +44,35 @@ public final class PipelineVariants implements AutoCloseable {
         }
     }
 
+    /** Pack sources for the mod's identifiers; vanilla's source for everything else, including #include files. */
+    private static final class PackSource implements ShaderSource {
+        private final Map<String, String> byKey = new HashMap<>();
+        private final ShaderSource vanilla;
+
+        PackSource(ShaderSource vanilla) {
+            this.vanilla = vanilla;
+        }
+
+        void put(Identifier id, String vertex, String fragment) {
+            byKey.put(ShaderType.VERTEX.getName() + "|" + id, vertex);
+            byKey.put(ShaderType.FRAGMENT.getName() + "|" + id, fragment);
+        }
+
+        @Override
+        public String getShader(Identifier id, ShaderType type) {
+            String own = byKey.get(type.getName() + "|" + id);
+            return own != null ? own : vanilla.getShader(id, type);
+        }
+
+        @Override
+        public CachedIncludeSource getInclude(Identifier id) {
+            return vanilla.getInclude(id);
+        }
+
+        @Override
+        public void close() {}
+    }
+
     /** Marks "no variant: use the original pipeline" in the cache, so the decision is made once. */
     private static final Object NONE = new Object();
 
@@ -43,15 +82,28 @@ public final class PipelineVariants implements AutoCloseable {
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean loggedLate;
+    private final Map<DrawKind, GbufferProgram> programs = new EnumMap<>(DrawKind.class);
+    private final Map<DrawKind, Identifier> programIds = new EnumMap<>(DrawKind.class);
+    private PackSource packSource;
 
     PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats) {
         this.pack = pack;
         this.generation = generation;
         this.formats = formats;
+        for (GbufferProgram program : pack.gbufferPrograms()) {
+            programs.put(program.kind(), program);
+        }
     }
 
     /** Compiles a variant of every vanilla pipeline up front, so no frame pays for it. */
     void warm() throws PackException {
+        packSource = new PackSource(vanillaSource());
+        for (GbufferProgram program : programs.values()) {
+            Identifier id = Identifier.fromNamespaceAndPath("afterglow",
+                "g" + generation + "/gbuffers/" + program.programName() + "_" + program.kind().name().toLowerCase(java.util.Locale.ROOT));
+            packSource.put(id, program.vertexSource(), program.fragmentSource());
+            programIds.put(program.kind(), id);
+        }
         long start = System.nanoTime();
         for (Field field : RenderPipelines.class.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers()) && field.getType() == RenderPipeline.class) {
@@ -93,18 +145,53 @@ public final class PipelineVariants implements AutoCloseable {
     private void build(RenderPipeline original) throws PackException {
         List<ColorTargetState> states = original.getColorTargetStates();
         int[] targets = pack.gbufferTargets();
-        if (states.size() != 1 || targets.length <= 1) {
-            // Depth-only and multi-target pipelines, and packs that only use the main target here, need no variant.
+        DrawKind kind = VanillaMapping.kindOf(original);
+        GbufferProgram program = kind == null ? null : programs.get(kind);
+        if (states.size() != 1 || (targets.length <= 1 && program == null)) {
             cache.put(original, NONE);
             return;
         }
         ColorTargetState[] variantStates = new ColorTargetState[targets.length];
-        variantStates[0] = states.get(0);
-        for (int slot = 1; slot < targets.length; slot++) {
-            variantStates[slot] = new ColorTargetState(Optional.empty(), formats[targets[slot]], ColorTargetState.WRITE_NONE);
+        for (int slot = 0; slot < targets.length; slot++) {
+            boolean written = program == null ? slot == 0 : writes(program, targets[slot]);
+            if (slot == 0) {
+                // Attachment 0 is the game's main target: keep vanilla's blend state and format.
+                ColorTargetState base = states.get(0);
+                variantStates[0] = written ? base
+                    : new ColorTargetState(base.blendFunction(), base.format(), ColorTargetState.WRITE_NONE);
+            } else {
+                variantStates[slot] = new ColorTargetState(Optional.empty(), formats[targets[slot]],
+                    written ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE);
+            }
         }
-        Variant variant = new Variant(original, original.getShaders(), original.getBindGroupLayouts(), variantStates);
-        cache.put(original, compile(variant, vanillaSource(), String.valueOf(original.getLocation())));
+        if (program == null) {
+            Variant variant = new Variant(original, original.getShaders(), original.getBindGroupLayouts(), variantStates);
+            cache.put(original, compile(variant, vanillaSource(), String.valueOf(original.getLocation())));
+            return;
+        }
+        Identifier id = programIds.get(kind);
+        Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
+        shaders.put(ShaderType.VERTEX, id);
+        shaders.put(ShaderType.FRAGMENT, id);
+        List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
+        if (program.usesUniformBlock()) {
+            layouts.add(BindGroupLayout.builder().withUniform(UniformLayout.BLOCK_NAME, UniformType.UNIFORM_BUFFER).build());
+        }
+        CompiledRenderPipeline compiled = compile(new Variant(original, shaders, layouts, variantStates), packSource,
+            program.programName() + " for " + original.getLocation());
+        if (program.usesUniformBlock()) {
+            needsUniforms.add(compiled);
+        }
+        cache.put(original, compiled);
+    }
+
+    private static boolean writes(GbufferProgram program, int buffer) {
+        for (int written : program.drawBuffers()) {
+            if (written == buffer) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static ShaderSource vanillaSource() {

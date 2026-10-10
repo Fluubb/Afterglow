@@ -3,7 +3,7 @@
 	"package": "dev.afterglow.mod.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [],
-	"client": ["GameRendererMixin", "LevelRendererMixin", "MinecraftMixin", "PipelineCacheAccessor", "RenderSystemAccessor", "RenderSystemMixin"],
+	"client": ["FrontendRenderPassMixin", "GameRendererMixin", "LevelRendererMixin", "MinecraftMixin", "PipelineCacheAccessor", "RenderSystemAccessor", "RenderSystemMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},
