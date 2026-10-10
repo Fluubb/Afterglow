@@ -1,0 +1,46 @@
+package dev.afterglow.core;
+
+import java.util.Map;
+
+/** Minimal copies of the vanilla include files gbuffer programs pull in, for compiling in tests. */
+final class VanillaStandIns {
+    static final Map<String, String> INCLUDES = Map.of(
+        "globals.glsl", """
+            layout(std140) uniform Globals {
+                ivec3 CameraBlockPos;
+                float GlintAlpha;
+                vec3 CameraOffset;
+                float GameTime;
+                vec2 ScreenSize;
+                int MenuBlurRadius;
+                int UseRgss;
+            };
+            """,
+        "projection.glsl", """
+            layout(std140) uniform Projection {
+                mat4 ProjMat;
+            };
+            """,
+        "terrainglobals.glsl", """
+            layout(std140) uniform TerrainUniform {
+                mat4 ModelViewMat;
+                ivec2 TextureSize;
+            };
+            """,
+        "chunksection.glsl", """
+            layout(std140) uniform ChunkSection {
+                ivec3 ChunkPosition;
+                float ChunkVisibility;
+            };
+            """,
+        "dynamictransforms.glsl", """
+            layout(std140) uniform DynamicTransforms {
+                mat4 ModelViewMat;
+                mat4 TextureMat;
+                vec4 ColorModulator;
+                vec3 ModelOffset;
+            };
+            """);
+
+    private VanillaStandIns() {}
+}

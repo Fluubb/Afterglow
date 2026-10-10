@@ -3,11 +3,13 @@ package dev.afterglow.core;
 import dev.afterglow.core.GlslRewriter.Stage;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,14 +26,23 @@ public final class PackCompiler {
         }
     }
 
+    /** One pack gbuffer program rewritten for one kind of draw. Sources still contain vanilla #include lines. */
+    public record GbufferProgram(DrawKind kind, String programName, String vertexSource, String fragmentSource,
+                                 int[] drawBuffers, List<String> samplers, boolean usesUniformBlock) {}
+
     public record CompiledPack(String name, List<CompiledProgram> programs, Map<Integer, BufferFormat> formats,
-                               List<String> unknownUniforms) {}
+                               List<String> unknownUniforms, List<GbufferProgram> gbufferPrograms, int[] gbufferTargets) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
     private PackCompiler() {}
 
     public static CompiledPack compile(ShaderPack pack, Validator validator) throws PackException {
+        return compile(pack, validator, Map.of());
+    }
+
+    public static CompiledPack compile(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes)
+            throws PackException {
         List<CompiledProgram> programs = new ArrayList<>();
         Map<Integer, BufferFormat> formats = new HashMap<>();
         Set<String> unknown = new LinkedHashSet<>();
@@ -69,7 +80,94 @@ public final class PackCompiler {
             programs.add(new CompiledProgram(program.name(), vertexSource, fragment.source(), drawBuffers,
                 List.copyOf(samplers), usesBlock));
         }
-        return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown));
+        // Gbuffer programs: first decide the pass's attachments, then rewrite each program for each kind.
+        Map<String, ShaderPack.ProgramSource> byName = new LinkedHashMap<>();
+        pack.gbufferPrograms().forEach(p -> byName.put(p.name(), p));
+        Map<DrawKind, ShaderPack.ProgramSource> selected = new LinkedHashMap<>();
+        Map<String, PassDirectives> gbufferDirectives = new HashMap<>();
+        TreeSet<Integer> targets = new TreeSet<>();
+        for (DrawKind kind : DrawKind.values()) {
+            Optional<String> name = ProgramSelector.select(kind, byName.keySet());
+            if (name.isEmpty()) {
+                continue;
+            }
+            ShaderPack.ProgramSource program = byName.get(name.get());
+            selected.put(kind, program);
+            String file = "shaders/" + program.name() + ".fsh";
+            PassDirectives directives;
+            try {
+                directives = PassDirectives.parse(program.fragment().text());
+            } catch (PackException e) {
+                throw new PackException(e.getMessage(), file, 0);
+            }
+            gbufferDirectives.put(program.name(), directives);
+            formats.putAll(directives.formats());
+            for (int buffer : directives.drawBuffers()) {
+                targets.add(buffer);
+            }
+        }
+        if (!selected.isEmpty()) {
+            targets.add(0);
+        }
+        int[] gbufferTargets = targets.stream().mapToInt(Integer::intValue).toArray();
+
+        List<GbufferProgram> gbufferPrograms = new ArrayList<>();
+        for (Map.Entry<DrawKind, ShaderPack.ProgramSource> entry : selected.entrySet()) {
+            DrawKind kind = entry.getKey();
+            ShaderPack.ProgramSource program = entry.getValue();
+            VertexLayout layout = VertexLayout.of(kind);
+            int[] drawBuffers = gbufferDirectives.get(program.name()).drawBuffers();
+            int[] slots = new int[drawBuffers.length];
+            for (int i = 0; i < drawBuffers.length; i++) {
+                slots[i] = java.util.Arrays.binarySearch(gbufferTargets, drawBuffers[i]);
+            }
+            String vertexFile = "shaders/" + program.name() + ".vsh";
+            String fragmentFile = "shaders/" + program.name() + ".fsh";
+            GlslRewriter.Result vertex;
+            GlslRewriter.Result fragment;
+            try {
+                vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, layout, new int[0],
+                    GlslRewriter.Varyings.NONE);
+            } catch (PackException e) {
+                throw new PackException(e.getMessage(), vertexFile, 0);
+            }
+            try {
+                fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, layout, slots,
+                    vertex.varyings());
+            } catch (PackException e) {
+                throw new PackException(e.getMessage(), fragmentFile, 0);
+            }
+            Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
+            samplers.addAll(fragment.samplers());
+            for (String sampler : samplers) {
+                if (!sampler.equals("Sampler0") && !sampler.equals("Sampler2")) {
+                    throw new PackException("sampler " + sampler + " is not supported in gbuffer programs yet",
+                        fragmentFile, 0);
+                }
+            }
+            // Validate the forms vanilla compiles: terrain with and without multi-draw, both with a cutout.
+            List<String> forms = kind == DrawKind.TERRAIN
+                ? List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n")
+                : List.of("#define ALPHA_CUTOUT 0.5\n");
+            for (String defines : forms) {
+                check(validator, IncludeExpander.expand(withDefines(fragment.source(), defines), vanillaIncludes),
+                    Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
+                check(validator, IncludeExpander.expand(withDefines(vertex.source(), defines), vanillaIncludes),
+                    Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+            }
+            unknown.addAll(vertex.unknownUniforms());
+            unknown.addAll(fragment.unknownUniforms());
+            gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertex.source(), fragment.source(), drawBuffers,
+                List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock()));
+        }
+        return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown),
+            List.copyOf(gbufferPrograms), gbufferTargets);
+    }
+
+    /** Inserts #define lines after the #version line, the way the game applies a pipeline's shader defines. */
+    public static String withDefines(String source, String defines) {
+        int firstLineEnd = source.indexOf('\n') + 1;
+        return source.substring(0, firstLineEnd) + defines + source.substring(firstLineEnd);
     }
 
     private static GlslRewriter.Result rewrite(ResolvedSource source, Stage stage, int drawBufferCount, String file,
