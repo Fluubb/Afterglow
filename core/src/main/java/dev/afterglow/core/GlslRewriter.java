@@ -252,6 +252,9 @@ public final class GlslRewriter {
             if (fetch) {
                 header.append(layout.quadFetchPrelude());
             }
+            for (String[] input : packInputs) {
+                header.append(input[0]).append(' ').append(input[1]).append(";\n");
+            }
         } else {
             if (layout != null) {
                 outputs.add(0);
@@ -519,8 +522,11 @@ public final class GlslRewriter {
                 boolean assigned = terrain && SUPPLIED.containsKey(name)
                     && (name.equals("mc_Entity") || layout.quadFetch());
                 if (assigned) {
-                    packInputs.add(new String[] {type, name});
-                    replacement.append(type).append(' ').append(name).append("; ");
+                    // Declared once in the header instead of here: the pack may declare it inside an #ifdef
+                    // that is not taken, or in both branches of one.
+                    if (packInputs.stream().noneMatch(p -> p[1].equals(name))) {
+                        packInputs.add(new String[] {type, name});
+                    }
                 } else if (terrain && name.equals("at_tangent") && type.equals("vec4")) {
                     replacement.append(type).append(' ').append(name).append(" = ").append(type)
                         .append("(1.0, 0.0, 0.0, 1.0); ");

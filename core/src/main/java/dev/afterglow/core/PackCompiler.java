@@ -37,7 +37,7 @@ public final class PackCompiler {
     /** gbufferError is null unless the pack's gbuffer programs were skipped; it then says why. */
     public record CompiledPack(String name, List<CompiledProgram> programs, Map<Integer, BufferFormat> formats,
                                List<String> unknownUniforms, List<GbufferProgram> gbufferPrograms, int[] gbufferTargets,
-                               String gbufferError, BlockProperties blockProperties) {}
+                               String gbufferError, BlockProperties blockProperties, List<String> warnings) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -89,9 +89,10 @@ public final class PackCompiler {
         // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
         // nothing else to run, the gbuffer error is the pack's error.
         Gbuffers gbuffers;
+        List<String> warnings = new ArrayList<>();
         String gbufferError = null;
         try {
-            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown);
+            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown, warnings);
         } catch (PackException e) {
             if (programs.isEmpty()) {
                 throw e;
@@ -102,13 +103,14 @@ public final class PackCompiler {
         BlockProperties blockProperties = gbuffers.readsBlockId() && !pack.blockProperties().isEmpty()
             ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
         return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown),
-            gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties);
+            gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties, List.copyOf(warnings));
     }
 
     private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId) {}
 
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
-                                            Map<Integer, BufferFormat> formats, Set<String> unknown)
+                                            Map<Integer, BufferFormat> formats, Set<String> unknown,
+                                            List<String> warnings)
             throws PackException {
         // Gbuffer programs: first decide the pass's attachments, then rewrite each program for each kind.
         Map<String, ShaderPack.ProgramSource> byName = new LinkedHashMap<>();
@@ -199,11 +201,17 @@ public final class PackCompiler {
                     throw new PackException(e.getMessage(), vertexFile, 0);
                 }
                 if (fetch.usesQuadFetch()) {
-                    for (String defines : forms) {
-                        check(validator, IncludeExpander.expand(withDefines(fetch.source(), defines), vanillaIncludes),
-                            Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+                    try {
+                        for (String defines : forms) {
+                            check(validator, IncludeExpander.expand(withDefines(fetch.source(), defines), vanillaIncludes),
+                                Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+                        }
+                        quadFetchVertex = fetch.source();
+                    } catch (PackException e) {
+                        // The program still runs with the constant normal and tangent it had before this variant existed.
+                        warnings.add(program.name() + ": per-quad normals, tangents and mid-texture coordinates are off: "
+                            + e.getMessage());
                     }
-                    quadFetchVertex = fetch.source();
                 }
             }
             anyReadsBlockId |= readsBlockId;

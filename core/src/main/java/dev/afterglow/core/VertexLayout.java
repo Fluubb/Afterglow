@@ -128,7 +128,8 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
                 return vec4(1.0, 0.0, 0.0, 1.0);
             }
             t /= tl;
-            return vec4(t, dot(cross(n, t), b) < 0.0 ? -1.0 : 1.0);
+            // Handedness as OptiFine and Iris define it: the sign of dot(bitangent, cross(tangent, normal)).
+            return vec4(t, dot(cross(t, n), b) < 0.0 ? -1.0 : 1.0);
         }
         vec4 afterglow_quadMidUv() {
             int f = afterglow_firstCorner();

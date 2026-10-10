@@ -115,4 +115,34 @@ class TerrainCompileTest {
         assertNotNull(pack.gbufferError());
         assertTrue(pack.blockProperties().isEmpty());
     }
+
+    // Packs often declare these attributes inside #ifdef blocks that are not taken.
+
+    @Test
+    void attributesDeclaredInsideAnUntakenIfdefStillCompile(@TempDir Path tmp) throws Exception {
+        Files.createDirectories(tmp.resolve("shaders"));
+        Files.writeString(tmp.resolve("shaders/gbuffers_terrain.vsh"),
+            "#ifdef ADVANCED_MATERIALS\nattribute vec4 at_tangent;\nattribute vec4 mc_Entity;\nattribute vec2 mc_midTexCoord;\n#endif\n"
+            + "varying vec3 n;\nvoid main() { n = gl_Normal; gl_Position = ftransform(); }\n");
+        Files.writeString(tmp.resolve("shaders/gbuffers_terrain.fsh"), "varying vec3 n;\nvoid main() { gl_FragData[0] = vec4(n, 1.0); }\n");
+        CompiledPack pack = compile(tmp, "p");
+        assertNull(pack.gbufferError());
+        assertNotNull(pack.gbufferPrograms().get(0).quadFetchVertexSource());
+        assertTrue(pack.warnings().isEmpty(), pack.warnings().toString());
+    }
+
+    @Test
+    void aQuadFetchVariantThatDoesNotCompileFallsBackWithAWarning(@TempDir Path tmp) throws Exception {
+        // The pack's own global collides with the texel buffer's name, which only the quad-fetch variant declares.
+        Files.createDirectories(tmp.resolve("shaders"));
+        Files.writeString(tmp.resolve("shaders/gbuffers_terrain.vsh"),
+            "uniform float AfterglowQuads;\nvarying vec3 n;\nvoid main() { n = gl_Normal * AfterglowQuads; gl_Position = ftransform(); }\n");
+        Files.writeString(tmp.resolve("shaders/gbuffers_terrain.fsh"), "varying vec3 n;\nvoid main() { gl_FragData[0] = vec4(n, 1.0); }\n");
+        CompiledPack pack = compile(tmp, "p");
+        assertNull(pack.gbufferError());
+        assertEquals(1, pack.gbufferPrograms().size());
+        assertNull(pack.gbufferPrograms().get(0).quadFetchVertexSource());
+        assertEquals(1, pack.warnings().size(), pack.warnings().toString());
+        assertTrue(pack.warnings().get(0).contains("gbuffers_terrain"), pack.warnings().get(0));
+    }
 }

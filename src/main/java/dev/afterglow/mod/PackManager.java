@@ -163,6 +163,9 @@ public final class PackManager {
             } else {
                 BlockIds.clear();
             }
+            for (String warning : compiled.warnings()) {
+                AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
+            }
             for (String warning : compiled.blockProperties().warnings()) {
                 AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
             }

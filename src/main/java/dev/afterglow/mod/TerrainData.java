@@ -9,6 +9,9 @@ public final class TerrainData {
     public static volatile boolean texelUsageApplied;
     public static volatile boolean alignmentApplied;
     public static volatile boolean lightmapMaskApplied;
+    /** Set the first time the render pass hook that binds the texel buffer runs; it runs for every vertex buffer. */
+    public static boolean vertexBufferHookSeen;
+    private static volatile boolean quadFetchDisabled;
     private static final Set<String> LOGGED = new HashSet<>();
 
     private TerrainData() {}
@@ -17,6 +20,13 @@ public final class TerrainData {
     public static boolean quadFetchAvailable() {
         if (Boolean.getBoolean("afterglow.noQuadFetch")) {
             logOnce("Terrain normals, tangents and mid-texture coordinates are off: -Dafterglow.noQuadFetch=true");
+            return false;
+        }
+        if (quadFetchDisabled) {
+            return false;
+        }
+        if (!vertexBufferHookSeen) {
+            logOnce("Terrain normals, tangents and mid-texture coordinates are off: the vertex buffer hook did not apply");
             return false;
         }
         if (!texelUsageApplied || !alignmentApplied) {
@@ -38,6 +48,15 @@ public final class TerrainData {
             return false;
         }
         return true;
+    }
+
+    /** The quad fetch failed while drawing: stop using it for the rest of the session and rebuild the pack's variants. */
+    public static void disableQuadFetch(String reason) {
+        quadFetchDisabled = true;
+        logOnce("Terrain normals, tangents and mid-texture coordinates are off: " + reason);
+        if (AfterglowMod.packs() != null) {
+            AfterglowMod.packs().requestReload();
+        }
     }
 
     public static synchronized void logOnce(String message) {

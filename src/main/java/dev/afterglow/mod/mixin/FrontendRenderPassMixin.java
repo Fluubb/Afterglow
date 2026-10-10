@@ -9,6 +9,7 @@ import dev.afterglow.core.VertexLayout;
 import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.GbufferPass;
 import dev.afterglow.mod.PassRunner;
+import dev.afterglow.mod.TerrainData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -38,6 +39,9 @@ abstract class FrontendRenderPassMixin {
     /** The terrain vertex buffer is bound a second time, as the texel buffer the quad fetch reads. */
     @Inject(method = "setVertexBuffer", at = @At("TAIL"), require = 0)
     private void afterglow$bindQuads(int slot, GpuBufferSlice slice, CallbackInfo ci) {
+        if (!TerrainData.vertexBufferHookSeen) {
+            TerrainData.vertexBufferHookSeen = true;
+        }
         if (afterglow$needsQuads && slot == 0) {
             try {
                 if (slice.offset() != 0) {
@@ -45,8 +49,9 @@ abstract class FrontendRenderPassMixin {
                 }
                 ((RenderPass) (Object) this).setUniform(VertexLayout.TEXEL_BUFFER, slice.buffer());
             } catch (RuntimeException e) {
-                AfterglowMod.packs().failDuringFrame("the terrain vertex buffer could not be read by the shader: "
-                    + e.getMessage(), e);
+                // The pack keeps running: its terrain programs are rebuilt without the quad fetch next frame.
+                afterglow$needsQuads = false;
+                TerrainData.disableQuadFetch("the terrain vertex buffer could not be read by the shader: " + e.getMessage());
             }
         }
     }

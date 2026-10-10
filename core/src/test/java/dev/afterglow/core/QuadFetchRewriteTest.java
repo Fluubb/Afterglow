@@ -50,10 +50,12 @@ class QuadFetchRewriteTest {
 
     @Test
     void packAttributeDeclarationsBecomePlainGlobalsOfTheSameType() throws Exception {
-        String b = body(vert(QUAD, FULL));
-        assertTrue(b.contains("vec4 mc_Entity;"), b);
-        assertTrue(b.contains("vec4 at_tangent;"), b);
-        assertTrue(b.contains("vec4 mc_midTexCoord;"), b);
+        Result r = vert(QUAD, FULL);
+        String b = body(r);
+        String header = r.source().substring(0, r.source().indexOf("#line 1\n"));
+        assertTrue(header.contains("vec4 mc_Entity;"), header);
+        assertTrue(header.contains("vec4 at_tangent;"), header);
+        assertTrue(header.contains("vec4 mc_midTexCoord;"), header);
         assertFalse(b.contains("in vec4 mc_Entity"));
         assertTrue(b.contains("void afterglow_main() {"), b);
         assertTrue(b.split("\n", -1)[7].contains("void afterglow_main()"), "line count must be preserved");
@@ -122,5 +124,21 @@ class QuadFetchRewriteTest {
         assertTrue(body(r).contains("vec4 at_tangent = vec4(0);"));
         assertTrue(body(r).contains("void main() {"));
         assertFalse(r.source().contains("afterglow_main"));
+    }
+
+    @Test
+    void tangentHandednessFollowsTheIrisConvention() {
+        // Iris: w is the sign of dot(bitangent, cross(tangent, normal)); packs rebuild the bitangent from that.
+        assertTrue(QUAD.quadFetchPrelude().contains("dot(cross(t, n), b) < 0.0 ? -1.0 : 1.0"));
+    }
+
+    @Test
+    void suppliedAttributesAreDeclaredOnceInTheHeader() throws Exception {
+        Result r = vert(QUAD, "#ifdef A\nattribute vec4 at_tangent;\n#else\nattribute vec4 at_tangent;\n#endif\nvoid main() { gl_Position = ftransform() + at_tangent; }\n");
+        String header = r.source().substring(0, r.source().indexOf("#line 1\n"));
+        assertEquals(1, header.split("vec4 at_tangent;", -1).length - 1, header);
+        assertFalse(body(r).contains("vec4 at_tangent"), body(r));
+        String wrapper = r.source().substring(r.source().lastIndexOf("void main()"));
+        assertEquals(1, wrapper.split("at_tangent = ", -1).length - 1, wrapper);
     }
 }
