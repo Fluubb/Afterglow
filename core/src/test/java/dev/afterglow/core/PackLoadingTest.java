@@ -39,15 +39,6 @@ class PackLoadingTest {
     }
 
     @Test
-    void packWithNoProgramsIsAnError() throws Exception {
-        write(tmp, "shaders/gbuffers_terrain.fsh", "void main() {}\n");
-        try (PackFiles files = PackFiles.open(tmp)) {
-            PackException e = assertThrows(PackException.class, () -> ShaderPackLoader.load("p", files));
-            assertTrue(e.getMessage().contains("no composite or final"));
-        }
-    }
-
-    @Test
     void loadsAZipWithAWrapperFolder() throws Exception {
         Path zip = tmp.resolve("pack.zip");
         try (FileSystem fs = FileSystems.newFileSystem(URI.create("jar:" + zip.toUri()), Map.of("create", "true"))) {
@@ -144,5 +135,56 @@ class PackLoadingTest {
         PackException e = assertThrows(PackException.class,
             () -> PackFiles.openNamed(tmp.resolve("shaderpacks"), "../outside"));
         assertTrue(e.getMessage().contains("inside shaderpacks"), e.getMessage());
+    }
+
+    @Test
+    void packWithNoProgramsIsAnError() throws Exception {
+        write(tmp, "shaders/shadow.fsh", "void main() {}\n");
+        try (PackFiles files = PackFiles.open(tmp)) {
+            PackException e = assertThrows(PackException.class, () -> ShaderPackLoader.load("p", files));
+            assertTrue(e.getMessage().contains("no composite, final or gbuffers"), e.getMessage());
+        }
+    }
+
+    @Test
+    void findsGbufferProgramsAlongsideCompositePrograms() throws Exception {
+        write(tmp, "shaders/final.fsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_terrain.vsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_terrain.fsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_water.vsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_water.fsh", "void main() {}\n");
+        try (PackFiles files = PackFiles.open(tmp)) {
+            ShaderPack pack = ShaderPackLoader.load("p", files);
+            assertEquals(List.of("final"), pack.programs().stream().map(ShaderPack.ProgramSource::name).toList());
+            assertEquals(List.of("gbuffers_terrain"),
+                pack.gbufferPrograms().stream().map(ShaderPack.ProgramSource::name).toList());
+            assertNotNull(pack.gbufferPrograms().get(0).vertex());
+        }
+    }
+
+    @Test
+    void aPackWithOnlyGbufferProgramsIsValid() throws Exception {
+        write(tmp, "shaders/gbuffers_basic.vsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_basic.fsh", "void main() {}\n");
+        try (PackFiles files = PackFiles.open(tmp)) {
+            ShaderPack pack = ShaderPackLoader.load("p", files);
+            assertTrue(pack.programs().isEmpty());
+            assertEquals(1, pack.gbufferPrograms().size());
+        }
+    }
+
+    @Test
+    void gbufferProgramMissingAStageIsAPackError() throws Exception {
+        write(tmp, "shaders/gbuffers_terrain.fsh", "void main() {}\n");
+        try (PackFiles files = PackFiles.open(tmp)) {
+            PackException e = assertThrows(PackException.class, () -> ShaderPackLoader.load("p", files));
+            assertTrue(e.getMessage().contains("gbuffers_terrain.vsh"), e.getMessage());
+        }
+        write(tmp, "shaders/gbuffers_terrain.vsh", "void main() {}\n");
+        java.nio.file.Files.delete(tmp.resolve("shaders/gbuffers_terrain.fsh"));
+        try (PackFiles files = PackFiles.open(tmp)) {
+            PackException e = assertThrows(PackException.class, () -> ShaderPackLoader.load("p", files));
+            assertTrue(e.getMessage().contains("gbuffers_terrain.fsh"), e.getMessage());
+        }
     }
 }

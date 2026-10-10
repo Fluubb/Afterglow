@@ -26,9 +26,25 @@ public final class ShaderPackLoader {
             ResolvedSource vertex = files.read(vertexPath).isPresent() ? IncludeResolver.resolve(files, vertexPath) : null;
             programs.add(new ShaderPack.ProgramSource(program, vertex, fragment));
         }
-        if (programs.isEmpty()) {
-            throw new PackException("pack has no composite or final programs", null, 0);
+        List<ShaderPack.ProgramSource> gbuffers = new ArrayList<>();
+        for (String program : ProgramSelector.GBUFFER_NAMES) {
+            String vertexPath = "shaders/" + program + ".vsh";
+            String fragmentPath = "shaders/" + program + ".fsh";
+            boolean hasVertex = files.read(vertexPath).isPresent();
+            boolean hasFragment = files.read(fragmentPath).isPresent();
+            if (!hasVertex && !hasFragment) {
+                continue;
+            }
+            if (!hasVertex || !hasFragment) {
+                throw new PackException("gbuffer programs need both stages; missing "
+                    + (hasVertex ? fragmentPath : vertexPath), null, 0);
+            }
+            gbuffers.add(new ShaderPack.ProgramSource(program, IncludeResolver.resolve(files, vertexPath),
+                IncludeResolver.resolve(files, fragmentPath)));
         }
-        return new ShaderPack(name, List.copyOf(programs));
+        if (programs.isEmpty() && gbuffers.isEmpty()) {
+            throw new PackException("pack has no composite, final or gbuffers programs Afterglow can run", null, 0);
+        }
+        return new ShaderPack(name, List.copyOf(programs), List.copyOf(gbuffers));
     }
 }
