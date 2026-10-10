@@ -1,0 +1,138 @@
+package dev.afterglow.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.afterglow.core.GlslRewriter.Result;
+import dev.afterglow.core.GlslRewriter.Stage;
+import dev.afterglow.core.GlslRewriter.Varyings;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class GbufferRewriteTest {
+    static final VertexLayout TERRAIN = VertexLayout.of(DrawKind.TERRAIN);
+    static final VertexLayout ENTITY = VertexLayout.of(DrawKind.ENTITY);
+
+    static Result vert(VertexLayout layout, String src) throws PackException {
+        return GlslRewriter.rewriteGbuffer(src, Stage.VERTEX, layout, new int[0], Varyings.NONE);
+    }
+
+    static Result frag(String src, int... outputLocations) throws PackException {
+        return GlslRewriter.rewriteGbuffer(src, Stage.FRAGMENT, TERRAIN, outputLocations, Varyings.NONE);
+    }
+
+    static String body(Result r) {
+        return r.source().substring(r.source().indexOf("#line 1\n") + "#line 1\n".length());
+    }
+
+    @Test
+    void terrainVertexReadsVanillaAttributesAndBlocks() throws Exception {
+        Result r = vert(TERRAIN, "void main() { gl_Position = ftransform(); }");
+        String s = r.source();
+        assertTrue(s.contains("#include <minecraft:terrainglobals.glsl>"));
+        assertTrue(s.contains("layout(location = 0) in vec3 Position;"));
+        assertTrue(s.contains("layout(location = 3) in ivec2 UV2;"));
+        assertTrue(s.contains("#ifdef MULTIDRAW_TERRAIN"));
+        assertTrue(s.contains("ChunkPosition - CameraBlockPos"));
+        assertTrue(body(r).contains("gl_Position = afterglow_ftransform();"));
+    }
+
+    @Test
+    void entityVertexHasARealNormalAndTerrainAConstantOne() throws Exception {
+        String src = "varying vec3 n;\nvoid main() { n = gl_NormalMatrix * gl_Normal; gl_Position = ftransform(); }";
+        Result e = vert(ENTITY, src);
+        assertTrue(e.source().contains("layout(location = 5) in vec3 Normal;"));
+        assertTrue(e.source().contains("#define afterglow_Normal Normal"));
+        assertTrue(body(e).contains("n = afterglow_NormalMatrix * afterglow_Normal;"));
+        Result t = vert(TERRAIN, src);
+        assertTrue(t.source().contains("#define afterglow_Normal vec3(0.0, 1.0, 0.0)"));
+        assertFalse(t.source().contains(" in vec3 Normal;"));
+    }
+
+    @Test
+    void legacyMatricesAndTexCoordsAreMapped() throws Exception {
+        Result r = vert(TERRAIN, "varying vec2 uv; varying vec2 lm;\nvoid main() {\n"
+            + "uv = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;\nlm = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;\n"
+            + "gl_Position = gl_ProjectionMatrix * gl_ModelViewMatrix * gl_Vertex; vec4 c = gl_Color; }");
+        String b = body(r);
+        assertTrue(b.contains("afterglow_TextureMatrix[0] * afterglow_MultiTexCoord0"));
+        assertTrue(b.contains("afterglow_TextureMatrix[1] * afterglow_MultiTexCoord1"));
+        assertTrue(b.contains("afterglow_Projection * afterglow_ModelView * afterglow_Vertex"));
+        assertTrue(b.contains("vec4 c = afterglow_Color;"));
+        assertTrue(r.source().contains("#define afterglow_ModelView ModelViewMat"));
+        assertTrue(r.source().contains("#define afterglow_Projection ProjMat"));
+    }
+
+    @Test
+    void attributesVanillaHasNoDataForReadAsZero() throws Exception {
+        Result r = vert(TERRAIN, "attribute vec4 mc_Entity;\nattribute vec4 at_tangent, mc_midTexCoord;\n"
+            + "void main() { float id = mc_Entity.x; gl_Position = ftransform(); }");
+        String b = body(r);
+        assertTrue(b.contains("vec4 mc_Entity = vec4(0);"), b);
+        assertTrue(b.contains("vec4 at_tangent = vec4(0);"), b);
+        assertTrue(b.contains("vec4 mc_midTexCoord = vec4(0);"), b);
+        assertFalse(b.contains("in vec4 mc_Entity"));
+        assertTrue(b.split("\n", -1)[2].contains("void main()"), "line count must be preserved");
+    }
+
+    @Test
+    void packSamplersAreRenamedToVanillaOnes() throws Exception {
+        Result r = frag("uniform sampler2D texture;\nuniform sampler2D lightmap;\nvarying vec2 uv;\n"
+            + "void main() { gl_FragData[0] = texture2D(texture, uv) * texture2D(lightmap, uv); }", 0);
+        String b = body(r);
+        assertTrue(b.contains("uniform sampler2D Sampler0;"), b);
+        assertTrue(b.contains("uniform sampler2D Sampler2;"), b);
+        assertTrue(b.contains("texture(Sampler0, uv) * texture(Sampler2, uv)"), b);
+        assertEquals(List.of("Sampler0", "Sampler2"), r.samplers());
+    }
+
+    @Test
+    void gtextureAndTexAreAlsoTheBlockAtlas() throws Exception {
+        assertTrue(body(frag("uniform sampler2D gtexture;\nvoid main() { gl_FragData[0] = texture2D(gtexture, vec2(0.0)); }", 0))
+            .contains("texture(Sampler0, vec2(0.0))"));
+        assertTrue(body(frag("uniform sampler2D tex;\nvoid main() { gl_FragData[0] = texture2D(tex, vec2(0.0)); }", 0))
+            .contains("texture(Sampler0, vec2(0.0))"));
+    }
+
+    @Test
+    void outputsGoToTheirAttachmentSlots() throws Exception {
+        // DRAWBUFFERS:02 with attachments {0,1,2}: gl_FragData[0] -> slot 0, gl_FragData[1] -> slot 2.
+        Result r = frag("void main() { gl_FragData[0] = vec4(1.0); gl_FragData[1] = vec4(0.5); }", 0, 2);
+        assertTrue(r.source().contains("layout(location = 0) out vec4 afterglow_out0;\n"));
+        assertTrue(r.source().contains("layout(location = 2) out vec4 afterglow_out1;\n"));
+    }
+
+    @Test
+    void outputPastTheDeclaredBuffersIsAPlainVariable() throws Exception {
+        Result r = frag("void main() { gl_FragData[0] = vec4(1.0); gl_FragData[3] = vec4(0.5); }", 0);
+        assertTrue(r.source().contains("\nvec4 afterglow_out3;\n"));
+    }
+
+    @Test
+    void fragmentMainIsWrappedWithVanillaAlphaCutout() throws Exception {
+        Result r = frag("void main() { gl_FragData[0] = vec4(1.0); }", 0);
+        assertTrue(body(r).contains("void afterglow_main() { afterglow_out0 = vec4(1.0); }"), body(r));
+        String tail = r.source().substring(r.source().lastIndexOf("void main()"));
+        assertTrue(tail.contains("afterglow_main();"));
+        assertTrue(tail.contains("#ifdef ALPHA_CUTOUT"));
+        assertTrue(tail.contains("if (afterglow_out0.a < ALPHA_CUTOUT) discard;"));
+    }
+
+    @Test
+    void varyingsStillGetMatchingLocations() throws Exception {
+        Result v = vert(ENTITY, "varying vec2 uv;\nvarying vec3 n;\nvoid main() { gl_Position = ftransform(); }");
+        Result f = GlslRewriter.rewriteGbuffer("varying vec3 n;\nvarying vec2 uv;\nvoid main() { gl_FragData[0] = vec4(n, uv.x); }",
+            Stage.FRAGMENT, ENTITY, new int[] {0}, v.varyings());
+        assertTrue(body(v).contains("layout(location = 0) out vec2 uv;"));
+        assertTrue(body(f).contains("layout(location = 1) in vec3 n;"));
+        assertTrue(body(f).contains("layout(location = 0) in vec2 uv;"));
+    }
+
+    @Test
+    void compositeRewritingIsUnchanged() throws Exception {
+        Result r = GlslRewriter.rewrite("uniform sampler2D colortex0;\nvoid main() { gl_FragColor = texture2D(colortex0, vec2(0.0)); }",
+            Stage.FRAGMENT, 1);
+        assertTrue(body(r).contains("void main()"));
+        assertFalse(r.source().contains("afterglow_main"));
+        assertEquals(List.of("colortex0"), r.samplers());
+    }
+}

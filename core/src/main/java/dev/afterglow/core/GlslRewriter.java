@@ -41,21 +41,30 @@ public final class GlslRewriter {
         Map.entry("texture2DLod", "textureLod"), Map.entry("texture2DProj", "textureProj"),
         Map.entry("texture2DGrad", "textureGrad"), Map.entry("texture2DGradARB", "textureGrad"),
         Map.entry("shadow2D", "afterglow_shadow2D"), Map.entry("gl_FragColor", "afterglow_out0"));
+    /** Legacy names for vanilla's block atlas and lightmap samplers, used by gbuffer programs. */
+    private static final Map<String, String> GBUFFER_SAMPLERS = Map.of(
+        "texture", "Sampler0", "gtexture", "Sampler0", "tex", "Sampler0", "lightmap", "Sampler2");
     private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in");
     private static final Map<String, String> VERTEX_ONLY = Map.ofEntries(
         Map.entry("varying", "out"), Map.entry("attribute", "in"),
         Map.entry("gl_VertexID", "gl_VertexIndex"), Map.entry("gl_InstanceID", "gl_InstanceIndex"),
         Map.entry("gl_Vertex", "afterglow_Vertex"), Map.entry("gl_MultiTexCoord0", "afterglow_MultiTexCoord0"),
         Map.entry("gl_Color", "afterglow_Color"), Map.entry("ftransform", "afterglow_ftransform"),
-        Map.entry("gl_ModelViewProjectionMatrix", "afterglow_MVP"), Map.entry("gl_ProjectionMatrix", "afterglow_MVP"),
-        Map.entry("gl_ModelViewMatrix", "afterglow_Identity"), Map.entry("gl_TextureMatrix", "afterglow_TextureMatrix"));
+        Map.entry("gl_ModelViewProjectionMatrix", "afterglow_MVP"), Map.entry("gl_ProjectionMatrix", "afterglow_Projection"),
+        Map.entry("gl_ModelViewMatrix", "afterglow_ModelView"), Map.entry("gl_NormalMatrix", "afterglow_NormalMatrix"),
+        Map.entry("gl_Normal", "afterglow_Normal"), Map.entry("gl_MultiTexCoord1", "afterglow_MultiTexCoord1"),
+        Map.entry("gl_TextureMatrix", "afterglow_TextureMatrix"));
 
     private static final String VERTEX_PRELUDE = """
         #define afterglow_UV vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2)
         #define afterglow_Vertex vec4(afterglow_UV, 0.0, 1.0)
         #define afterglow_MultiTexCoord0 vec4(afterglow_UV, 0.0, 1.0)
         #define afterglow_Color vec4(1.0)
-        #define afterglow_Identity mat4(1.0)
+        #define afterglow_ModelView mat4(1.0)
+        #define afterglow_Projection afterglow_MVP
+        #define afterglow_NormalMatrix mat3(1.0)
+        #define afterglow_Normal vec3(0.0, 0.0, 1.0)
+        #define afterglow_MultiTexCoord1 vec4(1.0)
         #define afterglow_MVP mat4(2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0)
         #define afterglow_ftransform() (afterglow_MVP * afterglow_Vertex)
         const mat4 afterglow_TextureMatrix[2] = mat4[2](mat4(1.0), mat4(1.0));
@@ -83,6 +92,21 @@ public final class GlslRewriter {
     /** upstream holds the locations the vertex stage chose; a fragment stage must reuse them by name. */
     public static Result rewrite(String source, Stage stage, int drawBufferCount, Varyings upstream)
             throws PackException {
+        int[] locations = new int[drawBufferCount];
+        for (int i = 0; i < drawBufferCount; i++) {
+            locations[i] = i;
+        }
+        return rewrite(source, stage, null, locations, upstream);
+    }
+
+    /** Rewrites a gbuffer program stage against vanilla's vertex data for one kind of draw. */
+    public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
+                                        Varyings upstream) throws PackException {
+        return rewrite(source, stage, layout, outputLocations, upstream);
+    }
+
+    private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
+                                  Varyings upstream) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
@@ -105,6 +129,18 @@ public final class GlslRewriter {
                     tokens.set(i, new Token(Kind.DIRECTIVE, renameDirective(t.text(), renames, stage, outputs)));
                 }
             } else if (t.kind() == Kind.IDENT) {
+                if (layout != null) {
+                    String alias = GBUFFER_SAMPLERS.get(t.text());
+                    // `texture` is also the modern sampling function: only rename it when it is not being called.
+                    if (alias != null && !(t.text().equals("texture") && nextIsPunct(tokens, i, "("))) {
+                        tokens.set(i, new Token(Kind.IDENT, alias));
+                        continue;
+                    }
+                    if (stage == Stage.FRAGMENT && t.text().equals("main") && nextIsPunct(tokens, i, "(")) {
+                        tokens.set(i, new Token(Kind.IDENT, "afterglow_main"));
+                        continue;
+                    }
+                }
                 if (stage == Stage.FRAGMENT && t.text().equals("gl_FragData")) {
                     i = replaceFragData(tokens, i, outputs);
                 } else if (renames.containsKey(t.text())) {
@@ -116,6 +152,9 @@ public final class GlslRewriter {
             }
         }
 
+        if (layout != null && stage == Stage.VERTEX) {
+            zeroAttributes(tokens);
+        }
         Varyings varyings = locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
 
         // 2. Count identifier uses, including inside directives.
@@ -173,11 +212,14 @@ public final class GlslRewriter {
             }
         }
         if (stage == Stage.VERTEX) {
-            header.append(VERTEX_PRELUDE);
+            header.append(layout == null ? VERTEX_PRELUDE : layout.vertexPrelude());
         } else {
+            if (layout != null) {
+                outputs.add(0);
+            }
             for (int output : outputs) {
-                if (output < drawBufferCount) {
-                    header.append("layout(location = ").append(output).append(") out vec4 afterglow_out")
+                if (output < outputLocations.length) {
+                    header.append("layout(location = ").append(outputLocations[output]).append(") out vec4 afterglow_out")
                         .append(output).append(";\n");
                 } else {
                     header.append("vec4 afterglow_out").append(output).append(";\n");
@@ -188,7 +230,11 @@ public final class GlslRewriter {
             header.append(SHADOW_HELPER);
         }
         header.append("#line 1\n");
-        return new Result(header + GlslLexer.join(tokens), List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings);
+        String body = GlslLexer.join(tokens);
+        if (layout != null && stage == Stage.FRAGMENT) {
+            body = body + layout.fragmentEpilogue();
+        }
+        return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings);
     }
 
     /**
@@ -309,6 +355,62 @@ public final class GlslRewriter {
         int columns = type.startsWith("mat") && type.length() >= 4 ? type.charAt(3) - '0' : 1;
         Matcher size = ARRAY_SIZE.matcher(arraySuffix);
         return columns * (size.matches() ? Math.max(1, Integer.parseInt(size.group(1))) : 1);
+    }
+
+    /** True when the next token that is not space or a comment is the given punctuation. */
+    private static boolean nextIsPunct(List<Token> tokens, int index, String text) {
+        for (int j = index + 1; j < tokens.size(); j++) {
+            Kind k = tokens.get(j).kind();
+            if (k != Kind.SPACE && k != Kind.COMMENT) {
+                return isPunct(tokens.get(j), text);
+            }
+        }
+        return false;
+    }
+
+    private static final Pattern ATTRIBUTE =
+        Pattern.compile("(?m)^([ \\t]*)(?:in|attribute)\\s+((?:lowp|mediump|highp)\\s+)?(\\w+)\\s+([^;{}()]+);");
+
+    /**
+     * The pack's own vertex inputs (mc_Entity, at_tangent, ...) have no data in vanilla's vertex formats.
+     * Each becomes a zero-initialised global so the program compiles and reads zero.
+     */
+    private static void zeroAttributes(List<Token> tokens) {
+        int braces = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                braces++;
+            } else if (isPunct(t, "}")) {
+                braces--;
+            }
+            if (braces != 0 || t.kind() != Kind.IDENT || !t.text().equals("in")) {
+                continue;
+            }
+            int end = i + 1;
+            while (end < tokens.size() && !isPunct(tokens.get(end), ";") && !isPunct(tokens.get(end), "{")
+                    && !isPunct(tokens.get(end), "(") && !isPunct(tokens.get(end), ")")) {
+                end++;
+            }
+            if (end >= tokens.size() || !isPunct(tokens.get(end), ";")) {
+                continue;
+            }
+            StringBuilder original = new StringBuilder();
+            for (int j = i; j <= end; j++) {
+                original.append(tokens.get(j).text());
+            }
+            Matcher m = ATTRIBUTE.matcher(original.toString().replaceAll("/\\*.*?\\*/|//[^\\n]*", " "));
+            if (!m.find()) {
+                continue;
+            }
+            String type = m.group(3);
+            StringBuilder replacement = new StringBuilder();
+            for (String name : m.group(4).split(",")) {
+                replacement.append(type).append(' ').append(name.trim()).append(" = ").append(type).append("(0); ");
+            }
+            tokens.subList(i, end + 1).clear();
+            tokens.add(i, new Token(Kind.SPACE, replacement.toString().stripTrailing() + blank(original.toString()).text()));
+        }
     }
 
     private static boolean isPunct(Token t, String text) {
