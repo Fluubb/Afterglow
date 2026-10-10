@@ -2,50 +2,113 @@ package dev.afterglow.core;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public final class ShaderPackLoader {
     private ShaderPackLoader() {}
 
     public static ShaderPack load(String name, PackFiles files) throws PackException, IOException {
+        return load(name, files, LoadContext.DEFAULT);
+    }
+
+    public static ShaderPack load(String name, PackFiles files, LoadContext context) throws PackException, IOException {
+        List<String> warnings = new ArrayList<>();
+
+        // 1. Options: discovered from the untouched sources, then applied to every file read after this.
+        files.setTransform(null);
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (String path : files.listFiles()) {
+            if (path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")) {
+                sources.put(path, files.read(path).orElse(""));
+            }
+        }
+        PackOptions options = PackOptions.discover(sources, files.read("shaders/shaders.properties").orElse(null));
+        PackOptions.Checked checked = options.check(context.optionOverrides());
+        warnings.addAll(checked.rejected());
+        Map<String, String> accepted = checked.accepted();
+        files.setTransform((path, text) ->
+            path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") ? options.apply(text, accepted) : text);
+
+        // 2. The folder for this dimension.
+        String folder = DimensionFolders.parse(files.read("shaders/dimension.properties").orElse(null))
+            .folderFor(context.dimension()).orElse("");
+
+        // 3. Programs, each from the dimension folder when it has that file.
         List<String> names = new ArrayList<>();
         names.add("composite");
         for (int i = 1; i <= 99; i++) {
             names.add("composite" + i);
         }
         names.add("final");
+        boolean usedFolder = false;
 
         List<ShaderPack.ProgramSource> programs = new ArrayList<>();
         for (String program : names) {
-            String fragmentPath = "shaders/" + program + ".fsh";
-            if (files.read(fragmentPath).isEmpty()) {
+            Optional<String> fragmentPath = locate(files, folder, program + ".fsh");
+            if (fragmentPath.isEmpty()) {
                 continue;
             }
-            ResolvedSource fragment = IncludeResolver.resolve(files, fragmentPath);
-            String vertexPath = "shaders/" + program + ".vsh";
-            ResolvedSource vertex = files.read(vertexPath).isPresent() ? IncludeResolver.resolve(files, vertexPath) : null;
-            programs.add(new ShaderPack.ProgramSource(program, vertex, fragment));
+            Optional<String> vertexPath = locate(files, folder, program + ".vsh");
+            usedFolder |= fragmentPath.get().startsWith("shaders/" + folder + "/") && !folder.isEmpty();
+            programs.add(new ShaderPack.ProgramSource(program,
+                vertexPath.isPresent() ? read(files, vertexPath.get(), context, warnings) : null,
+                read(files, fragmentPath.get(), context, warnings)));
         }
         List<ShaderPack.ProgramSource> gbuffers = new ArrayList<>();
         for (String program : ProgramSelector.GBUFFER_NAMES) {
-            String vertexPath = "shaders/" + program + ".vsh";
-            String fragmentPath = "shaders/" + program + ".fsh";
-            boolean hasVertex = files.read(vertexPath).isPresent();
-            boolean hasFragment = files.read(fragmentPath).isPresent();
-            if (!hasVertex && !hasFragment) {
+            Optional<String> vertexPath = locate(files, folder, program + ".vsh");
+            Optional<String> fragmentPath = locate(files, folder, program + ".fsh");
+            if (vertexPath.isEmpty() && fragmentPath.isEmpty()) {
                 continue;
             }
-            if (!hasVertex || !hasFragment) {
-                throw new PackException("gbuffer programs need both stages; missing "
-                    + (hasVertex ? fragmentPath : vertexPath), null, 0);
+            if (vertexPath.isEmpty() || fragmentPath.isEmpty()) {
+                throw new PackException("gbuffer programs need both stages; missing shaders/" + program
+                    + (vertexPath.isEmpty() ? ".vsh" : ".fsh"), null, 0);
             }
-            gbuffers.add(new ShaderPack.ProgramSource(program, IncludeResolver.resolve(files, vertexPath),
-                IncludeResolver.resolve(files, fragmentPath)));
+            usedFolder |= fragmentPath.get().startsWith("shaders/" + folder + "/") && !folder.isEmpty();
+            gbuffers.add(new ShaderPack.ProgramSource(program, read(files, vertexPath.get(), context, warnings),
+                read(files, fragmentPath.get(), context, warnings)));
         }
         if (programs.isEmpty() && gbuffers.isEmpty()) {
             throw new PackException("pack has no composite, final or gbuffers programs Afterglow can run", null, 0);
         }
-        return new ShaderPack(name, List.copyOf(programs), List.copyOf(gbuffers),
-            files.read("shaders/block.properties").orElse(""));
+
+        // 4. block.properties, with the options as its macros.
+        String blockProperties = files.read("shaders/block.properties").orElse("");
+        if (!blockProperties.isEmpty()) {
+            MacroTable macros = new MacroTable(context.macros());
+            options.macroValues(accepted).forEach(macros::define);
+            Preprocessor.Result result = Preprocessor.process(blockProperties, macros, "shaders/block.properties");
+            blockProperties = result.text();
+            warnings.addAll(result.warnings());
+        }
+
+        files.setTransform(null);
+        return new ShaderPack(name, List.copyOf(programs), List.copyOf(gbuffers), blockProperties, options,
+            Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings), usedFolder ? folder : "");
+    }
+
+    /** shaders/<folder>/<file> when it exists, else shaders/<file>, else nothing. */
+    private static Optional<String> locate(PackFiles files, String folder, String file) throws IOException {
+        if (!folder.isEmpty()) {
+            String inFolder = "shaders/" + folder + "/" + file;
+            if (files.read(inFolder).isPresent()) {
+                return Optional.of(inFolder);
+            }
+        }
+        String atRoot = "shaders/" + file;
+        return files.read(atRoot).isPresent() ? Optional.of(atRoot) : Optional.empty();
+    }
+
+    /** Includes expanded, then dead conditional branches blanked. Line origins are unchanged by the second step. */
+    private static ResolvedSource read(PackFiles files, String path, LoadContext context, List<String> warnings)
+            throws PackException, IOException {
+        ResolvedSource resolved = IncludeResolver.resolve(files, path);
+        Preprocessor.Result result = Preprocessor.process(resolved.text(), new MacroTable(context.macros()), path);
+        warnings.addAll(result.warnings());
+        return new ResolvedSource(result.text(), resolved.origins());
     }
 }

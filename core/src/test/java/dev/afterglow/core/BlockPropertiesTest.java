@@ -65,10 +65,11 @@ class BlockPropertiesTest {
     }
 
     @Test
-    void preprocessorLinesAreSkippedAndCounted() {
-        BlockProperties p = BlockProperties.parse("#ifdef WAVING\nblock.50=grass\n#else\nblock.51=grass\n#endif\n#define X 1\n");
-        assertEquals(4, p.skippedPreprocessorLines());
+    void preprocessorLinesThatReachTheParserAreReported() {
+        // The loader evaluates conditionals before parsing; anything left over is a warning, not silence.
+        BlockProperties p = BlockProperties.parse("#ifdef WAVING\nblock.50=grass\n#endif\n");
         assertEquals(50, id(p, "grass"));
+        assertEquals(2, p.warnings().size(), p.warnings().toString());
     }
 
     @Test

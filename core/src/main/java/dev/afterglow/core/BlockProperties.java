@@ -11,9 +11,9 @@ import java.util.regex.Pattern;
 public final class BlockProperties {
     /** IDs are stored in the 16 spare bits of the terrain lightmap coordinate. */
     public static final int MAX_ID = 65535;
-    public static final BlockProperties EMPTY = new BlockProperties(Map.of(), List.of(), 0);
+    public static final BlockProperties EMPTY = new BlockProperties(Map.of(), List.of());
 
-    private static final Pattern PREPROCESSOR =
+    private static final Pattern LEFTOVER_DIRECTIVE =
         Pattern.compile("^#\\s*(if|ifdef|ifndef|else|elif|endif|define|undef|include)\\b.*");
     private static final Pattern LINE = Pattern.compile("^([A-Za-z_.]+?)\\.([^.=\\s]+)\\s*=\\s*(.*)$");
     private static final Pattern NAME = Pattern.compile("[a-z0-9_.-]+");
@@ -23,18 +23,15 @@ public final class BlockProperties {
 
     private final Map<String, List<Entry>> byBlock;
     private final List<String> warnings;
-    private final int skippedPreprocessorLines;
 
-    private BlockProperties(Map<String, List<Entry>> byBlock, List<String> warnings, int skippedPreprocessorLines) {
+    private BlockProperties(Map<String, List<Entry>> byBlock, List<String> warnings) {
         this.byBlock = byBlock;
         this.warnings = warnings;
-        this.skippedPreprocessorLines = skippedPreprocessorLines;
     }
 
     public static BlockProperties parse(String text) {
         Map<String, List<Entry>> byBlock = new HashMap<>();
         List<String> warnings = new ArrayList<>();
-        int skipped = 0;
         String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             int lineNumber = i + 1;
@@ -47,11 +44,11 @@ public final class BlockProperties {
             if (line.isEmpty()) {
                 continue;
             }
-            if (PREPROCESSOR.matcher(line).matches()) {
-                skipped++;
+            if (line.startsWith("!") || (line.startsWith("#") && !LEFTOVER_DIRECTIVE.matcher(line).matches())) {
                 continue;
             }
-            if (line.startsWith("#") || line.startsWith("!")) {
+            if (line.startsWith("#")) {
+                warnings.add("block.properties:" + lineNumber + ": preprocessor line was not evaluated: " + line);
                 continue;
             }
             Matcher m = LINE.matcher(line);
@@ -80,7 +77,7 @@ public final class BlockProperties {
                 }
             }
         }
-        return new BlockProperties(byBlock, List.copyOf(warnings), skipped);
+        return new BlockProperties(byBlock, List.copyOf(warnings));
     }
 
     /** token is [namespace:]name[:property=value]... ; returns false when it is malformed. */
@@ -136,9 +133,5 @@ public final class BlockProperties {
 
     public List<String> warnings() {
         return warnings;
-    }
-
-    public int skippedPreprocessorLines() {
-        return skippedPreprocessorLines;
     }
 }

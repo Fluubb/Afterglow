@@ -10,11 +10,13 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
 public final class PackFiles implements AutoCloseable {
     private final Path root;
     private final Closeable owner;
+    private BiFunction<String, String, String> transform;
 
     private PackFiles(Path root, Closeable owner) {
         this.root = root.normalize();
@@ -79,7 +81,27 @@ public final class PackFiles implements AutoCloseable {
         if (text.startsWith("﻿")) {
             text = text.substring(1);
         }
-        return Optional.of(text.replace("\r\n", "\n").replace('\r', '\n'));
+        String normalised = text.replace("\r\n", "\n").replace('\r', '\n');
+        return Optional.of(transform == null ? normalised : transform.apply(path, normalised));
+    }
+
+    /** Every file under shaders/, as paths relative to the pack root with forward slashes, sorted. */
+    public List<String> listFiles() throws IOException {
+        Path shaders = root.resolve("shaders");
+        if (!Files.isDirectory(shaders)) {
+            return List.of();
+        }
+        try (Stream<Path> walk = Files.walk(shaders)) {
+            return walk.filter(Files::isRegularFile)
+                .map(p -> root.relativize(p).toString().replace('\\', '/'))
+                .sorted()
+                .toList();
+        }
+    }
+
+    /** Applied to the text of every file read from now on (path, text) -> text; null removes it. */
+    public void setTransform(BiFunction<String, String, String> transform) {
+        this.transform = transform;
     }
 
     @Override

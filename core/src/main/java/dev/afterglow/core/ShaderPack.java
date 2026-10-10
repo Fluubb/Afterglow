@@ -1,9 +1,15 @@
 package dev.afterglow.core;
 
 import java.util.List;
+import java.util.Map;
 
+/**
+ * A pack as read for one dimension: live code only, with the player's option overrides applied.
+ * macros are the standard macros the sources were evaluated with; the compiler hands them to the game too.
+ */
 public record ShaderPack(String name, List<ProgramSource> programs, List<ProgramSource> gbufferPrograms,
-                         String blockProperties) {
+                         String blockProperties, PackOptions options, Map<String, String> acceptedOverrides,
+                         Map<String, String> macros, List<String> warnings, String folder) {
     /** vertex is null when a composite or final program has no .vsh. Gbuffer programs always have both. */
     public record ProgramSource(String name, ResolvedSource vertex, ResolvedSource fragment) {}
 }

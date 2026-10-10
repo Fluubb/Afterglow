@@ -52,6 +52,7 @@ public final class PackCompiler {
         List<CompiledProgram> programs = new ArrayList<>();
         Map<Integer, BufferFormat> formats = new HashMap<>();
         Set<String> unknown = new LinkedHashSet<>();
+        String macros = macroDefines(pack.macros());
 
         for (ShaderPack.ProgramSource program : pack.programs()) {
             String fragmentFile = "shaders/" + program.name() + ".fsh";
@@ -70,26 +71,27 @@ public final class PackCompiler {
                 : rewrite(program.vertex(), Stage.VERTEX, 0, vertexFile, GlslRewriter.Varyings.NONE);
             GlslRewriter.Result fragment = rewrite(program.fragment(), Stage.FRAGMENT, drawBuffers.length, fragmentFile,
                 vertex == null ? GlslRewriter.DEFAULT_VARYINGS : vertex.varyings());
-            check(validator, fragment.source(), Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
+            String fragmentSource = withDefines(fragment.source(), macros);
+            check(validator, fragmentSource, Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
 
             String vertexSource = GlslRewriter.DEFAULT_VERTEX;
             Set<String> samplers = new LinkedHashSet<>(fragment.samplers());
             boolean usesBlock = fragment.usesUniformBlock();
             unknown.addAll(fragment.unknownUniforms());
             if (vertex != null) {
-                check(validator, vertex.source(), Stage.VERTEX, program.name(), program.vertex(), vertexFile);
-                vertexSource = vertex.source();
+                vertexSource = withDefines(vertex.source(), macros);
+                check(validator, vertexSource, Stage.VERTEX, program.name(), program.vertex(), vertexFile);
                 samplers.addAll(vertex.samplers());
                 usesBlock |= vertex.usesUniformBlock();
                 unknown.addAll(vertex.unknownUniforms());
             }
-            programs.add(new CompiledProgram(program.name(), vertexSource, fragment.source(), drawBuffers,
+            programs.add(new CompiledProgram(program.name(), vertexSource, fragmentSource, drawBuffers,
                 List.copyOf(samplers), usesBlock));
         }
         // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
         // nothing else to run, the gbuffer error is the pack's error.
         Gbuffers gbuffers;
-        List<String> warnings = new ArrayList<>();
+        List<String> warnings = new ArrayList<>(pack.warnings());
         String gbufferError = null;
         try {
             gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown, warnings);
@@ -142,6 +144,7 @@ public final class PackCompiler {
             targets.add(0);
         }
         int[] gbufferTargets = targets.stream().mapToInt(Integer::intValue).toArray();
+        String macros = macroDefines(pack.macros());
 
         List<GbufferProgram> gbufferPrograms = new ArrayList<>();
         boolean anyReadsBlockId = false;
@@ -170,6 +173,8 @@ public final class PackCompiler {
             } catch (PackException e) {
                 throw new PackException(e.getMessage(), fragmentFile, 0);
             }
+            String vertexSource = withDefines(vertex.source(), macros);
+            String fragmentSource = withDefines(fragment.source(), macros);
             Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
             samplers.addAll(fragment.samplers());
             for (String sampler : samplers) {
@@ -183,9 +188,9 @@ public final class PackCompiler {
                 ? List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n")
                 : List.of("#define ALPHA_CUTOUT 0.5\n");
             for (String defines : forms) {
-                check(validator, IncludeExpander.expand(withDefines(fragment.source(), defines), vanillaIncludes),
+                check(validator, IncludeExpander.expand(withDefines(fragmentSource, defines), vanillaIncludes),
                     Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
-                check(validator, IncludeExpander.expand(withDefines(vertex.source(), defines), vanillaIncludes),
+                check(validator, IncludeExpander.expand(withDefines(vertexSource, defines), vanillaIncludes),
                     Stage.VERTEX, program.name(), program.vertex(), vertexFile);
             }
             String quadFetchVertex = null;
@@ -201,12 +206,13 @@ public final class PackCompiler {
                     throw new PackException(e.getMessage(), vertexFile, 0);
                 }
                 if (fetch.usesQuadFetch()) {
+                    String fetchSource = withDefines(fetch.source(), macros);
                     try {
                         for (String defines : forms) {
-                            check(validator, IncludeExpander.expand(withDefines(fetch.source(), defines), vanillaIncludes),
+                            check(validator, IncludeExpander.expand(withDefines(fetchSource, defines), vanillaIncludes),
                                 Stage.VERTEX, program.name(), program.vertex(), vertexFile);
                         }
-                        quadFetchVertex = fetch.source();
+                        quadFetchVertex = fetchSource;
                     } catch (PackException e) {
                         // The program still runs with the constant normal and tangent it had before this variant existed.
                         warnings.add(program.name() + ": per-quad normals, tangents and mid-texture coordinates are off: "
@@ -217,11 +223,19 @@ public final class PackCompiler {
             anyReadsBlockId |= readsBlockId;
             unknown.addAll(vertex.unknownUniforms());
             unknown.addAll(fragment.unknownUniforms());
-            gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertex.source(), fragment.source(), drawBuffers,
+            gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertexSource, fragmentSource, drawBuffers,
                 List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
                 readsBlockId));
         }
         return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets, anyReadsBlockId);
+    }
+
+    /** The pack's standard macros as #define lines, in a stable order. */
+    static String macroDefines(Map<String, String> macros) {
+        StringBuilder sb = new StringBuilder();
+        macros.entrySet().stream().sorted(Map.Entry.comparingByKey())
+            .forEach(e -> sb.append("#define ").append(e.getKey()).append(e.getValue().isEmpty() ? "" : " " + e.getValue()).append('\n'));
+        return sb.toString();
     }
 
     /** Inserts #define lines after the #version line, the way the game applies a pipeline's shader defines. */
