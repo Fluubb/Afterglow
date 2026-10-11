@@ -9,13 +9,14 @@ import java.util.Map;
  * textures are the pack's own noise and stage textures from shaders.properties.
  * shadowProgram is the pack's shadow program, or null.
  * geometryStates are the blend and alphaTest lines of shaders.properties.
+ * settings are the clouds, sun and moon lines of shaders.properties.
  * macros are the standard macros the sources were evaluated with; the compiler hands them to the game too.
  */
 public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List<ProgramSource> programs,
                          List<ProgramSource> gbufferPrograms, String blockProperties, PackOptions options,
                          Map<String, String> acceptedOverrides, Map<String, String> macros, List<String> warnings,
                          String folder, PackTextures textures, ProgramSource shadowProgram,
-                         GeometryStates geometryStates) {
+                         GeometryStates geometryStates, PackSettings settings) {
     /** vertex is null when a composite or final program has no .vsh. Gbuffer programs always have both. */
     public record ProgramSource(String name, ResolvedSource vertex, ResolvedSource fragment) {}
 }

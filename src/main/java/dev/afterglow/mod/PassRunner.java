@@ -211,6 +211,10 @@ public final class PassRunner implements AutoCloseable {
         return all;
     }
 
+    dev.afterglow.core.PackSettings settings() {
+        return pack.settings();
+    }
+
     public boolean hasDeferred() {
         return !pack.deferredPrograms().isEmpty();
     }

@@ -363,6 +363,19 @@ public final class PackManager {
         return runner != null && config.enabled && runner.hasTranslucentStage();
     }
 
+    /** True while an enabled pack asks for the game's clouds to be left out. */
+    public boolean hidesClouds() {
+        return runner != null && config.enabled && runner.settings().cloudsOff();
+    }
+
+    public boolean hidesSun() {
+        return runner != null && config.enabled && runner.settings().sunOff();
+    }
+
+    public boolean hidesMoon() {
+        return runner != null && config.enabled && runner.settings().moonOff();
+    }
+
     /** Called where the main pass is split: the deferred programs when there are any, else only the depth capture. */
     public void beforeTranslucents() {
         if (wantsDeferred()) {

@@ -46,13 +46,14 @@ public final class PackCompiler {
      * shadowError is null unless the shadow program was skipped; it then says why.
      * gbufferTargets are the opaque stage's attachments and translucentTargets the translucent stage's
      * (empty when the pack has no translucent program). A GbufferProgram's blends has one entry per draw buffer.
+     * settings are passed through from the pack unchanged.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
                                List<GbufferProgram> gbufferPrograms, int[] gbufferTargets, String gbufferError,
                                BlockProperties blockProperties, List<String> warnings, PackTextures textures,
                                GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError,
-                               int[] translucentTargets) {}
+                               int[] translucentTargets, PackSettings settings) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -115,7 +116,7 @@ public final class PackCompiler {
         return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties,
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
-            gbuffers.translucentTargets());
+            gbuffers.translucentTargets(), pack.settings());
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
