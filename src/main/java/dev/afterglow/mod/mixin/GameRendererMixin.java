@@ -60,6 +60,9 @@ abstract class GameRendererMixin {
     @ModifyExpressionValue(method = "renderLevel", require = 0, at = @At(value = "INVOKE", ordinal = 0,
         target = "Lcom/mojang/blaze3d/vertex/PoseStack$Pose;pose()Lorg/joml/Matrix4f;"))
     private Matrix4f afterglow$viewBob(Matrix4f bob) {
+        if (ViewBob.TEST_ROLL != 0f) {
+            bob.rotateZ(ViewBob.TEST_ROLL);
+        }
         ViewBob.set(bob);
         return bob;
     }
