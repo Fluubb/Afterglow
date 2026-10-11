@@ -145,6 +145,13 @@ public final class PassRunner implements AutoCloseable {
     private GpuTextureView depthPreView;
     /** True from the deferred run to the end of the frame: depthPre then holds the scene without translucents. */
     private boolean depthPreValid;
+    /** depthCopy and depthPre with the hand's depth merged in: what depthtex0 and depthtex1 read once the hand is drawn. */
+    private GpuTexture depthWithHand;
+    private GpuTextureView depthWithHandView;
+    private GpuTexture depthPreWithHand;
+    private GpuTextureView depthPreWithHandView;
+    private boolean handDepthValid;
+    private CompiledRenderPipeline handDepthPipeline;
     private GpuTextureView noiseView;
     /** Stage name -> colour buffer -> the pack texture that programs of that stage read instead of the buffer. */
     private final Map<String, Map<Integer, GpuTextureView>> stageTextures = new HashMap<>();
@@ -275,6 +282,8 @@ public final class PassRunner implements AutoCloseable {
             List.of("InSampler"), List.of(), mainFormat);
         depthPipeline = buildPipeline("internal/depth", SCREEN_VERTEX, DEPTH_FRAGMENT,
             List.of("InSampler"), List.of("DepthConfig"), GpuFormat.R32_FLOAT);
+        handDepthPipeline = buildPipeline("internal/hand_depth", SCREEN_VERTEX, dev.afterglow.core.HandDepth.MERGE_FRAGMENT,
+            List.of("WorldSampler", "HandSampler"), List.of("DepthConfig"), GpuFormat.R32_FLOAT);
 
         for (CompiledProgram program : pack.deferredPrograms()) {
             deferredPipelines.add(buildProgramPipeline(program));
@@ -469,6 +478,7 @@ public final class PassRunner implements AutoCloseable {
     /** Called before the level is drawn: the buffers must exist before the main pass opens. */
     void beginFrame(CameraRenderState camera) {
         depthPreValid = false;
+        handDepthValid = false;
         buffersReady = ensureSize();
         if (!buffersReady) {
             currentState = null;
@@ -572,6 +582,10 @@ public final class PassRunner implements AutoCloseable {
         depthCopyView = device.createTextureView(depthCopy);
         depthPre = device.createTexture("afterglow depth before translucents", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
         depthPreView = device.createTextureView(depthPre);
+        depthWithHand = device.createTexture("afterglow depth with hand", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
+        depthWithHandView = device.createTextureView(depthWithHand);
+        depthPreWithHand = device.createTexture("afterglow depth before translucents with hand", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
+        depthPreWithHandView = device.createTextureView(depthPreWithHand);
         return true;
     }
 
@@ -594,6 +608,14 @@ public final class PassRunner implements AutoCloseable {
         closeQuietly(depthPre);
         depthPreView = null;
         depthPre = null;
+        closeQuietly(depthWithHandView);
+        closeQuietly(depthWithHand);
+        depthWithHandView = null;
+        depthWithHand = null;
+        closeQuietly(depthPreWithHandView);
+        closeQuietly(depthPreWithHand);
+        depthPreWithHandView = null;
+        depthPreWithHand = null;
         width = 0;
         height = 0;
     }
@@ -646,6 +668,35 @@ public final class PassRunner implements AutoCloseable {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         drawPass(encoder, "afterglow depth", depthPipeline, List.of(into), pass -> {
             pass.setUniform("InSampler", mainTarget.getDepthTextureView(), nearest);
+            pass.setUniform("DepthConfig", depthConfig);
+        });
+    }
+
+    /**
+     * Called at the end of the level when the game drew a hand this frame. The game cleared that pass's depth
+     * first, so every pixel the hand did not touch is at the far value.
+     */
+    void mergeHandDepth(CameraRenderState camera, GpuTextureView handDepth) {
+        if (currentState == null || !ensureSize()) {
+            return;
+        }
+        CommandEncoder encoder = device.createCommandEncoder();
+        DepthConvention convention = DepthConvention.detect(camera.projectionMatrix, device.getDeviceInfo().isZZeroToOne());
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer data = stack.malloc(16).order(ByteOrder.nativeOrder());
+            data.putFloat(0, convention.depthScale()).putFloat(4, convention.depthOffset()).putFloat(8, 0f).putFloat(12, 0f);
+            encoder.writeToBuffer(depthConfig.slice(), data);
+        }
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        mergeInto(encoder, depthCopyView, handDepth, depthWithHandView, nearest);
+        mergeInto(encoder, depthPreValid ? depthPreView : depthCopyView, handDepth, depthPreWithHandView, nearest);
+        handDepthValid = true;
+    }
+
+    private void mergeInto(CommandEncoder encoder, GpuTextureView world, GpuTextureView hand, GpuTextureView into, GpuSampler nearest) {
+        drawPass(encoder, "afterglow hand depth", handDepthPipeline, List.of(into), pass -> {
+            pass.setUniform("WorldSampler", world, nearest);
+            pass.setUniform("HandSampler", hand, nearest);
             pass.setUniform("DepthConfig", depthConfig);
         });
     }
@@ -816,9 +867,12 @@ public final class PassRunner implements AutoCloseable {
                 }
             } else if (buffer == SamplerNames.DEPTH) {
                 // In the deferred stage, the depth captured for it; a late deferred stage has none of its own.
-                pass.setUniform(sampler, deferred && depthPreValid ? depthPreView : depthCopyView, nearest);
+                // For the composites, with the hand once it has been drawn.
+                pass.setUniform(sampler, deferred ? (depthPreValid ? depthPreView : depthCopyView)
+                    : handDepthValid ? depthWithHandView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
-                pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
+                pass.setUniform(sampler, !deferred && handDepthValid ? depthPreWithHandView
+                    : depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.DEPTH_NO_HAND) {
                 pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {

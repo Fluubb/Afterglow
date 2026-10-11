@@ -183,6 +183,9 @@ public final class PackManager {
         }
         if (runner != null && config.enabled && depthCaptured) {
             try {
+                if (handDepth != null) {
+                    runner.mergeHandDepth(frameCamera, handDepth);
+                }
                 if (wantsDeferred()) {
                     // Neither transparency hook ran this frame: late is better than never. The first frame of a
                     // session always lands here, because the close redirect has not been seen yet; only a run of
