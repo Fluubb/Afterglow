@@ -10,13 +10,21 @@ public final class SamplerNames {
     public static final int DEPTH_NO_TRANSLUCENTS = -3;
     /** The pack's noise texture from shaders.properties. */
     public static final int NOISE = -4;
+    /** The shadow map: depth of everything that casts, depth of opaque casters only, and the two colour targets. */
+    public static final int SHADOW_DEPTH0 = -5;
+    public static final int SHADOW_DEPTH1 = -6;
+    public static final int SHADOW_COLOR0 = -7;
+    public static final int SHADOW_COLOR1 = -8;
 
     private static final Map<String, Integer> NAMES = Map.ofEntries(
         Map.entry("gcolor", 0), Map.entry("gdepth", 1), Map.entry("gnormal", 2), Map.entry("composite", 3),
         Map.entry("gaux1", 4), Map.entry("gaux2", 5), Map.entry("gaux3", 6), Map.entry("gaux4", 7),
         Map.entry("depthtex0", DEPTH), Map.entry("gdepthtex", DEPTH),
         Map.entry("depthtex1", DEPTH_NO_TRANSLUCENTS), Map.entry("depthtex2", DEPTH_NO_TRANSLUCENTS),
-        Map.entry("noisetex", NOISE));
+        Map.entry("noisetex", NOISE),
+        Map.entry("shadowtex0", SHADOW_DEPTH0), Map.entry("shadow", SHADOW_DEPTH0), Map.entry("watershadow", SHADOW_DEPTH0),
+        Map.entry("shadowtex1", SHADOW_DEPTH1),
+        Map.entry("shadowcolor", SHADOW_COLOR0), Map.entry("shadowcolor0", SHADOW_COLOR0), Map.entry("shadowcolor1", SHADOW_COLOR1));
 
     private SamplerNames() {}
 
@@ -26,5 +34,14 @@ public final class SamplerNames {
             return c >= '0' && c <= '7' ? c - '0' : UNSUPPORTED;
         }
         return NAMES.getOrDefault(name, UNSUPPORTED);
+    }
+
+    public static boolean isShadow(int slot) {
+        return slot <= SHADOW_DEPTH0 && slot >= SHADOW_COLOR1;
+    }
+
+    /** As resolve(name), knowing the program's other samplers: with watershadow present, shadow excludes translucents. */
+    public static int resolve(String name, java.util.Collection<String> programSamplers) {
+        return name.equals("shadow") && programSamplers.contains("watershadow") ? SHADOW_DEPTH1 : resolve(name);
     }
 }

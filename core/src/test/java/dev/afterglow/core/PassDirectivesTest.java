@@ -63,7 +63,7 @@ class PassDirectivesTest {
         assertEquals(SamplerNames.DEPTH_NO_TRANSLUCENTS, SamplerNames.resolve("depthtex1"));
         assertEquals(SamplerNames.DEPTH_NO_TRANSLUCENTS, SamplerNames.resolve("depthtex2"));
         assertEquals(SamplerNames.NOISE, SamplerNames.resolve("noisetex"));
-        assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("shadowtex0"));
+        assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("specular"));
         assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("colortex8"));
     }
 }

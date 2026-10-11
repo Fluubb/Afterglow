@@ -41,7 +41,8 @@ public final class GlslRewriter {
         Map.entry("texture2D", "texture"), Map.entry("texture3D", "texture"), Map.entry("textureCube", "texture"),
         Map.entry("texture2DLod", "textureLod"), Map.entry("texture2DProj", "textureProj"),
         Map.entry("texture2DGrad", "textureGrad"), Map.entry("texture2DGradARB", "textureGrad"),
-        Map.entry("shadow2D", "afterglow_shadow2D"), Map.entry("gl_FragColor", "afterglow_out0"),
+        Map.entry("shadow2D", "afterglow_shadow2D"), Map.entry("shadow2DLod", "afterglow_shadow2D"),
+        Map.entry("gl_FragColor", "afterglow_out0"),
         Map.entry("gl_Fog", "afterglow_Fog"));
     /** Legacy names for vanilla's block atlas and lightmap samplers, used by gbuffer programs. */
     private static final Map<String, String> GBUFFER_SAMPLERS = Map.of(
@@ -78,8 +79,34 @@ public final class GlslRewriter {
         #define afterglow_ftransform() (afterglow_MVP * afterglow_Vertex)
         const mat4 afterglow_TextureMatrix[2] = mat4[2](mat4(1.0), mat4(1.0));
         """;
-    private static final String SHADOW_HELPER =
-        "vec4 afterglow_shadow2D(sampler2DShadow s, vec3 c) { return vec4(texture(s, c)); }\n";
+    /**
+     * The game's samplers cannot compare depths, so a comparison sampler is an ordinary one and the comparison
+     * is done here: 1 where the reference is not behind the stored depth. With AFTERGLOW_SHADOW_LINEAR the four
+     * nearest results are blended, as a comparison sampler with linear filtering does.
+     */
+    private static final String SHADOW_HELPER = """
+        float afterglow_shadowTap(sampler2D s, ivec2 p, ivec2 hi, float ref) {
+            return step(ref, texelFetch(s, clamp(p, ivec2(0), hi), 0).r);
+        }
+        float afterglow_shadowCompare(sampler2D s, vec3 c) {
+            ivec2 size = textureSize(s, 0);
+            ivec2 hi = size - ivec2(1);
+        #ifdef AFTERGLOW_SHADOW_LINEAR
+            vec2 t = c.xy * vec2(size) - 0.5;
+            ivec2 b = ivec2(floor(t));
+            vec2 f = t - floor(t);
+            float top = mix(afterglow_shadowTap(s, b, hi, c.z), afterglow_shadowTap(s, b + ivec2(1, 0), hi, c.z), f.x);
+            float bottom = mix(afterglow_shadowTap(s, b + ivec2(0, 1), hi, c.z), afterglow_shadowTap(s, b + ivec2(1, 1), hi, c.z), f.x);
+            return mix(top, bottom, f.y);
+        #else
+            return afterglow_shadowTap(s, ivec2(floor(c.xy * vec2(size))), hi, c.z);
+        #endif
+        }
+        float afterglow_shadowCompare(sampler2D s, vec3 c, float lod) { return afterglow_shadowCompare(s, c); }
+        vec4 afterglow_shadow2D(sampler2D s, vec3 c) { return vec4(afterglow_shadowCompare(s, c)); }
+        vec4 afterglow_shadow2D(sampler2D s, vec3 c, float lod) { return vec4(afterglow_shadowCompare(s, c)); }
+        """;
+    private static final Set<String> COMPARING_CALLS = Set.of("texture", "textureLod");
 
     public static final String DEFAULT_VERTEX = "#version 330\n" + SEPARATE_OBJECTS + "\n" + VERTEX_PRELUDE + """
         layout(location = 0) out vec2 texcoord;
@@ -117,6 +144,8 @@ public final class GlslRewriter {
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                   Varyings upstream) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+        Set<String> comparisonUniforms = new LinkedHashSet<>();
+        Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
         Set<Integer> outputs = new TreeSet<>();
@@ -137,9 +166,13 @@ public final class GlslRewriter {
                     extensions.add(t.text().replace("\\\n", " "));
                     tokens.set(i, blank(t.text()));
                 } else {
-                    tokens.set(i, new Token(Kind.DIRECTIVE, renameDirective(t.text(), renames, stage, outputs)));
+                    tokens.set(i, new Token(Kind.DIRECTIVE, renameDirective(t.text(), renames, stage, outputs, comparisonSamplers)));
                 }
             } else if (t.kind() == Kind.IDENT) {
+                if (COMPARING_CALLS.contains(t.text()) && comparisonSamplers.contains(firstArgumentName(tokens, i))) {
+                    tokens.set(i, new Token(Kind.IDENT, "afterglow_shadowCompare"));
+                    continue;
+                }
                 if (layout != null) {
                     if (aliases == null) {
                         aliases = declaredSamplerAliases(tokens);
@@ -231,7 +264,7 @@ public final class GlslRewriter {
                     end++;
                 }
                 if (end < tokens.size() && isPunct(tokens.get(end), ";")) {
-                    rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown);
+                    rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms);
                 }
             }
         }
@@ -282,7 +315,7 @@ public final class GlslRewriter {
                 }
             }
         }
-        if (uses.containsKey("afterglow_shadow2D")) {
+        if (uses.containsKey("afterglow_shadow2D") || uses.containsKey("afterglow_shadowCompare")) {
             header.append(SHADOW_HELPER);
         }
         header.append("#line 1\n");
@@ -552,6 +585,65 @@ public final class GlslRewriter {
         }
     }
 
+    /**
+     * Turns every sampler2DShadow into sampler2D and returns the names declared with it. uniformNames receives
+     * the ones declared as uniforms: those must be shadow maps, which rewriteUniform checks when they are used.
+     */
+    private static Set<String> lowerComparisonSamplers(List<Token> tokens, Set<String> uniformNames) {
+        Set<String> names = new LinkedHashSet<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (t.kind() != Kind.IDENT || !t.text().equals("sampler2DShadow")) {
+                continue;
+            }
+            tokens.set(i, new Token(Kind.IDENT, "sampler2D"));
+            boolean uniform = false;
+            for (int j = i - 1; j >= 0; j--) {
+                Token p = tokens.get(j);
+                if (p.kind() == Kind.SPACE || p.kind() == Kind.COMMENT || (p.kind() == Kind.IDENT && PRECISION.contains(p.text()))) {
+                    continue;
+                }
+                uniform = p.kind() == Kind.IDENT && p.text().equals("uniform");
+                break;
+            }
+            // A uniform declaration may list several names; a parameter or local has one.
+            for (int j = i + 1; j < tokens.size(); j++) {
+                Token d = tokens.get(j);
+                if (d.kind() == Kind.SPACE || d.kind() == Kind.COMMENT) {
+                    continue;
+                }
+                if (d.kind() == Kind.IDENT) {
+                    names.add(d.text());
+                    if (uniform) {
+                        uniformNames.add(d.text());
+                    }
+                    if (!uniform) {
+                        break;
+                    }
+                } else if (!(uniform && isPunct(d, ","))) {
+                    break;
+                }
+            }
+        }
+        return names;
+    }
+
+    /** The first argument of the call whose name is tokens[i], when it is a single identifier; otherwise null. */
+    private static String firstArgumentName(List<Token> tokens, int i) {
+        int[] found = new int[2];
+        int count = 0;
+        for (int j = i + 1; j < tokens.size() && count < 2; j++) {
+            Kind k = tokens.get(j).kind();
+            if (k != Kind.SPACE && k != Kind.COMMENT) {
+                found[count++] = j;
+            }
+        }
+        if (count < 2 || !isPunct(tokens.get(found[0]), "(") || tokens.get(found[1]).kind() != Kind.IDENT) {
+            return null;
+        }
+        return tokens.get(found[1]).text();
+    }
+
     private static boolean isPunct(Token t, String text) {
         return t.kind() == Kind.PUNCT && t.text().equals(text);
     }
@@ -561,7 +653,12 @@ public final class GlslRewriter {
         return new Token(Kind.SPACE, "\n".repeat((int) removed.chars().filter(c -> c == '\n').count()));
     }
 
-    private static String renameDirective(String text, Map<String, String> renames, Stage stage, Set<Integer> outputs) {
+    private static String renameDirective(String text, Map<String, String> renames, Stage stage, Set<Integer> outputs,
+                                          Set<String> comparisonSamplers) {
+        for (String sampler : comparisonSamplers) {
+            text = text.replaceAll("\\b(?:texture|textureLod)(\\s*\\(\\s*)" + Pattern.quote(sampler) + "\\b",
+                "afterglow_shadowCompare$1" + Matcher.quoteReplacement(sampler));
+        }
         if (stage == Stage.FRAGMENT) {
             Matcher m = FRAG_DATA.matcher(text);
             StringBuilder sb = new StringBuilder();
@@ -618,7 +715,8 @@ public final class GlslRewriter {
 
     /** Rewrites the declaration tokens[start..end], where start is `uniform` and end is `;`. */
     private static void rewriteUniform(List<Token> tokens, int start, int end, Map<String, Integer> uses,
-                                       Set<String> samplers, Set<String> blockMembers, List<String> unknown)
+                                       Set<String> samplers, Set<String> blockMembers, List<String> unknown,
+                                       Set<String> comparisonUniforms)
             throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
@@ -676,6 +774,13 @@ public final class GlslRewriter {
                     // Every texture Afterglow can bind is 2D; binding one to another sampler type is undefined.
                     throw new PackException("sampler type " + type + " is not supported yet (" + String.join(", ", names)
                         + ")", null, 0);
+                }
+                for (String name : names) {
+                    int slot = SamplerNames.resolve(name);
+                    if (comparisonUniforms.contains(name) && slot != SamplerNames.SHADOW_DEPTH0 && slot != SamplerNames.SHADOW_DEPTH1) {
+                        throw new PackException("sampler type sampler2DShadow is not supported yet (" + name
+                            + "): only the shadow map can be compared against", null, 0);
+                    }
                 }
                 samplers.addAll(names);
                 return;

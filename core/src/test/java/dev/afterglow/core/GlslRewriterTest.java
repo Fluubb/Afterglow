@@ -259,8 +259,8 @@ class GlslRewriterTest {
         // Only 2D colour and depth textures exist in slice 1; binding one to a shadow or 3D sampler is undefined.
         for (String type : List.of("sampler2DShadow", "sampler3D", "samplerCube")) {
             PackException e = assertThrows(PackException.class,
-                () -> frag("uniform " + type + " shadowtex0;\nvoid main() { gl_FragColor = vec4(textureSize(shadowtex0, 0).x); }"));
-            assertTrue(e.getMessage().contains(type) && e.getMessage().contains("shadowtex0"), e.getMessage());
+                () -> frag("uniform " + type + " mystery;\nvoid main() { gl_FragColor = vec4(textureSize(mystery, 0).x); }"));
+            assertTrue(e.getMessage().contains(type) && e.getMessage().contains("mystery"), e.getMessage());
         }
     }
 
