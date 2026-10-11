@@ -46,6 +46,8 @@ public final class PackCompiler {
      * shadowError is null unless the shadow program was skipped; it then says why.
      * gbufferTargets are the opaque stage's attachments and translucentTargets the translucent stage's
      * (empty when the pack has no translucent program). A GbufferProgram's blends has one entry per draw buffer.
+     * skyTargets and handTargets are the attachments of the sky pass and the hand pass, empty when the pack has no
+     * program for them.
      * settings are passed through from the pack unchanged.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
@@ -53,7 +55,17 @@ public final class PackCompiler {
                                List<GbufferProgram> gbufferPrograms, int[] gbufferTargets, String gbufferError,
                                BlockProperties blockProperties, List<String> warnings, PackTextures textures,
                                GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError,
-                               int[] translucentTargets, PackSettings settings) {}
+                               int[] translucentTargets, int[] skyTargets, int[] handTargets, PackSettings settings) {
+        /** The attachments of one stage: colour buffer numbers in rising order, buffer 0 first when there are any. */
+        public int[] targets(PassStage stage) {
+            return switch (stage) {
+                case SKY -> skyTargets;
+                case OPAQUE -> gbufferTargets;
+                case TRANSLUCENT -> translucentTargets;
+                case HAND -> handTargets;
+            };
+        }
+    }
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -107,16 +119,17 @@ public final class PackCompiler {
             if (programs.isEmpty() && deferred.isEmpty()) {
                 throw e;
             }
-            gbuffers = new Gbuffers(List.of(), new int[0], false, new int[0]);
+            gbuffers = new Gbuffers(List.of(), emptyTargets(), false);
             gbufferError = e.getMessage();
         }
         boolean readsBlockId = gbuffers.readsBlockId() || (shadowProgram != null && shadowProgram.readsBlockId());
         BlockProperties blockProperties = readsBlockId && !pack.blockProperties().isEmpty()
             ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
         return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
-            List.copyOf(unknown), gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties,
+            List.copyOf(unknown), gbuffers.programs(), gbuffers.targets().get(PassStage.OPAQUE), gbufferError, blockProperties,
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
-            gbuffers.translucentTargets(), pack.settings());
+            gbuffers.targets().get(PassStage.TRANSLUCENT), gbuffers.targets().get(PassStage.SKY),
+            gbuffers.targets().get(PassStage.HAND), pack.settings());
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
@@ -201,7 +214,8 @@ public final class PackCompiler {
                 throw new PackException("sampler " + sampler + " reads the shadow map, which the shadow pass is writing",
                     fragmentFile, 0);
             }
-            if (slot == SamplerNames.UNSUPPORTED || slot == SamplerNames.DEPTH || slot == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
+            if (slot == SamplerNames.UNSUPPORTED || slot == SamplerNames.DEPTH || slot == SamplerNames.DEPTH_NO_TRANSLUCENTS
+                    || slot == SamplerNames.DEPTH_NO_HAND) {
                 String warning = "shadow samples " + sampler + ", which Afterglow does not provide there; it reads as black";
                 if (!warnings.contains(warning)) {
                     warnings.add(warning);
@@ -316,7 +330,15 @@ public final class PackCompiler {
         return programs;
     }
 
-    private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId, int[] translucentTargets) {}
+    private record Gbuffers(List<GbufferProgram> programs, Map<PassStage, int[]> targets, boolean readsBlockId) {}
+
+    private static Map<PassStage, int[]> emptyTargets() {
+        Map<PassStage, int[]> targets = new java.util.EnumMap<>(PassStage.class);
+        for (PassStage stage : PassStage.values()) {
+            targets.put(stage, new int[0]);
+        }
+        return targets;
+    }
 
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
                                             String macros, Map<Integer, BufferFormat> formats, Set<String> unknown,
@@ -327,8 +349,10 @@ public final class PackCompiler {
         pack.gbufferPrograms().forEach(p -> byName.put(p.name(), p));
         Map<DrawKind, ShaderPack.ProgramSource> selected = new LinkedHashMap<>();
         Map<String, PassDirectives> gbufferDirectives = new HashMap<>();
-        TreeSet<Integer> opaqueTargets = new TreeSet<>();
-        TreeSet<Integer> translucentTargets = new TreeSet<>();
+        Map<PassStage, TreeSet<Integer>> stageSets = new java.util.EnumMap<>(PassStage.class);
+        for (PassStage stage : PassStage.values()) {
+            stageSets.put(stage, new TreeSet<>());
+        }
         for (DrawKind kind : DrawKind.values()) {
             Optional<String> name = ProgramSelector.select(kind, byName.keySet());
             if (name.isEmpty()) {
@@ -346,18 +370,17 @@ public final class PackCompiler {
             gbufferDirectives.put(program.name(), directives);
             formats.putAll(directives.formats());
             for (int buffer : directives.drawBuffers()) {
-                (kind.translucent() ? translucentTargets : opaqueTargets).add(buffer);
+                stageSets.get(kind.stage()).add(buffer);
             }
         }
         // Buffer 0 is the game's own target: attached in every stage that has a program.
-        if (selected.keySet().stream().anyMatch(k -> !k.translucent())) {
-            opaqueTargets.add(0);
+        Map<PassStage, int[]> stageTargets = emptyTargets();
+        for (PassStage stage : PassStage.values()) {
+            if (selected.keySet().stream().anyMatch(k -> k.stage() == stage)) {
+                stageSets.get(stage).add(0);
+            }
+            stageTargets.put(stage, stageSets.get(stage).stream().mapToInt(Integer::intValue).toArray());
         }
-        if (selected.keySet().stream().anyMatch(DrawKind::translucent)) {
-            translucentTargets.add(0);
-        }
-        int[] gbufferTargets = opaqueTargets.stream().mapToInt(Integer::intValue).toArray();
-        int[] translucent = translucentTargets.stream().mapToInt(Integer::intValue).toArray();
 
         List<GbufferProgram> gbufferPrograms = new ArrayList<>();
         boolean anyReadsBlockId = false;
@@ -365,12 +388,12 @@ public final class PackCompiler {
             DrawKind kind = entry.getKey();
             ShaderPack.ProgramSource program = entry.getValue();
             VertexLayout layout = VertexLayout.of(kind);
-            // Each stage of the main pass has its own attachments: a program's slots and what it may sample follow its stage.
-            int[] stageTargets = kind.translucent() ? translucent : gbufferTargets;
+            // Each stage has its own attachments: a program's slots and what it may sample follow its stage.
+            int[] targets = stageTargets.get(kind.stage());
             int[] drawBuffers = gbufferDirectives.get(program.name()).drawBuffers();
             int[] slots = new int[drawBuffers.length];
             for (int i = 0; i < drawBuffers.length; i++) {
-                slots[i] = java.util.Arrays.binarySearch(stageTargets, drawBuffers[i]);
+                slots[i] = java.util.Arrays.binarySearch(targets, drawBuffers[i]);
             }
             String vertexFile = "shaders/" + program.name() + ".vsh";
             String fragmentFile = "shaders/" + program.name() + ".fsh";
@@ -399,12 +422,13 @@ public final class PackCompiler {
                 }
                 // Anything attached to the open pass cannot be read in it: its targets and its depth.
                 int slot = SamplerNames.resolve(sampler);
-                if (slot >= 0 && java.util.Arrays.binarySearch(stageTargets, slot) >= 0) {
+                if (slot >= 0 && java.util.Arrays.binarySearch(targets, slot) >= 0) {
                     throw new PackException("sampler " + sampler + " reads colour buffer " + slot
                         + ", which the gbuffer pass is writing", fragmentFile, 0);
                 }
-                // The translucent stage may read the depth captured before it; nothing may read the depth being written.
-                if (slot == SamplerNames.DEPTH || (slot == SamplerNames.DEPTH_NO_TRANSLUCENTS && !kind.translucent())) {
+                // A stage after the opaque one may read the depth captured before it; nothing may read the depth being written.
+                boolean captured = slot == SamplerNames.DEPTH_NO_TRANSLUCENTS || slot == SamplerNames.DEPTH_NO_HAND;
+                if (slot == SamplerNames.DEPTH || (captured && !kind.stage().afterOpaque())) {
                     throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
                         fragmentFile, 0);
                 }
@@ -413,6 +437,16 @@ public final class PackCompiler {
                     if (!warnings.contains(warning)) {
                         warnings.add(warning);
                     }
+                }
+            }
+            if (kind.isSky()) {
+                // The sky's pipelines bind no lightmap, and only the sun and moon have a texture.
+                String missing = samplers.contains("Sampler2") ? "the lightmap"
+                    : kind != DrawKind.SKY_TEXTURED && samplers.contains("Sampler0") ? "a texture" : null;
+                if (missing != null) {
+                    warnings.add(program.name() + " is not used for " + kind.description() + ": it samples " + missing
+                        + ", which that part of the sky is drawn without");
+                    continue;
                 }
             }
             warnAboutShadowSamplers(program.name(), samplers, shadowPass, warnings);
@@ -460,7 +494,7 @@ public final class PackCompiler {
                 List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
                 readsBlockId, blends));
         }
-        return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets, anyReadsBlockId, translucent);
+        return new Gbuffers(List.copyOf(gbufferPrograms), stageTargets, anyReadsBlockId);
     }
 
     /** The pack's standard macros as #define lines, in a stable order. */

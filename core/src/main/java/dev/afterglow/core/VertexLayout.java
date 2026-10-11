@@ -25,10 +25,13 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         return !atlasEpilogue.isEmpty();
     }
 
-    /** Lightmap coordinates arrive as 0..240 integers; legacy packs expect this matrix to scale them to 0..1. */
-    private static final String SHARED = """
+    private static final String ATTRIBUTES = """
         #define afterglow_Color Color
         #define afterglow_MultiTexCoord0 vec4(UV0, 0.0, 1.0)
+        """;
+
+    /** Lightmap coordinates arrive as 0..240 integers; legacy packs expect this matrix to scale them to 0..1. */
+    private static final String MATRICES = """
         #define afterglow_ModelView ModelViewMat
         #define afterglow_Projection ProjMat
         #define afterglow_MVP (ProjMat * ModelViewMat)
@@ -37,6 +40,8 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         const mat4 afterglow_TextureMatrix[2] = mat4[2](mat4(1.0),
             mat4(1.0 / 256.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 256.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0 / 32.0, 1.0 / 32.0, 0.0, 1.0));
         """;
+
+    private static final String SHARED = ATTRIBUTES + MATRICES;
 
     private static final String TERRAIN = """
         #include <minecraft:globals.glsl>
@@ -74,6 +79,36 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         #define afterglow_Normal Normal
         #define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)
         """ + SHARED;
+
+    /**
+     * The sky is drawn with position-only vertices: its colour (the sky colour, the brightness of the stars, the
+     * tint of the sun) is the game's colour modulator, and it is fully sky-lit.
+     */
+    private static final String SKY = """
+        #include <minecraft:dynamictransforms.glsl>
+        #include <minecraft:projection.glsl>
+        layout(location = 0) in vec3 Position;
+        #define afterglow_Vertex vec4(Position, 1.0)
+        #define afterglow_Normal vec3(0.0, 1.0, 0.0)
+        #define afterglow_MultiTexCoord1 vec4(240.0, 240.0, 0.0, 1.0)
+        """;
+
+    private static final String SKY_BASIC = SKY + """
+        #define afterglow_Color ColorModulator
+        #define afterglow_MultiTexCoord0 vec4(0.0, 0.0, 0.0, 1.0)
+        """ + MATRICES;
+
+    private static final String SKY_SUNRISE = SKY + """
+        layout(location = 1) in vec4 Color;
+        #define afterglow_Color (Color * ColorModulator)
+        #define afterglow_MultiTexCoord0 vec4(0.0, 0.0, 0.0, 1.0)
+        """ + MATRICES;
+
+    private static final String SKY_TEXTURED = SKY + """
+        layout(location = 1) in vec2 UV0;
+        #define afterglow_Color ColorModulator
+        #define afterglow_MultiTexCoord0 vec4(UV0, 0.0, 1.0)
+        """ + MATRICES;
 
     /** Terrain without the quad fetch: what slice 2 provided. */
     private static final String TERRAIN_CONSTANTS = """
@@ -174,9 +209,16 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         """;
 
     public static VertexLayout of(DrawKind kind) {
-        return kind.isTerrain()
-            ? new VertexLayout(kind, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE, "")
-            : new VertexLayout(kind, ENTITY, "", "", "", EPILOGUE, "");
+        if (kind.isTerrain()) {
+            return new VertexLayout(kind, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE, "");
+        }
+        String prelude = switch (kind) {
+            case SKY_BASIC -> SKY_BASIC;
+            case SKY_SUNRISE -> SKY_SUNRISE;
+            case SKY_TEXTURED -> SKY_TEXTURED;
+            default -> ENTITY;
+        };
+        return new VertexLayout(kind, prelude, "", "", "", EPILOGUE, "");
     }
 
     /** Terrain with per-quad normal, tangent and mid-texture coordinate. Needs the texel buffer bound. */

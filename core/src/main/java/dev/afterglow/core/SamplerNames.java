@@ -3,10 +3,13 @@ package dev.afterglow.core;
 import java.util.Map;
 
 public final class SamplerNames {
-    /** The scene's depth at the end of the level. */
+    /** The scene's depth at the end of the level, with the hand once it is drawn. */
     public static final int DEPTH = -1;
     public static final int UNSUPPORTED = -2;
-    /** The scene's depth before translucent geometry, when a deferred stage captured it; otherwise as DEPTH. */
+    /**
+     * The scene's depth before translucent geometry, when a deferred stage captured it; otherwise as DEPTH.
+     * With the hand once it is drawn: what depthtex1 reads.
+     */
     public static final int DEPTH_NO_TRANSLUCENTS = -3;
     /** The pack's noise texture from shaders.properties. */
     public static final int NOISE = -4;
@@ -15,12 +18,14 @@ public final class SamplerNames {
     public static final int SHADOW_DEPTH1 = -6;
     public static final int SHADOW_COLOR0 = -7;
     public static final int SHADOW_COLOR1 = -8;
+    /** The scene's depth before translucent geometry and without the hand: what depthtex2 reads. */
+    public static final int DEPTH_NO_HAND = -9;
 
     private static final Map<String, Integer> NAMES = Map.ofEntries(
         Map.entry("gcolor", 0), Map.entry("gdepth", 1), Map.entry("gnormal", 2), Map.entry("composite", 3),
         Map.entry("gaux1", 4), Map.entry("gaux2", 5), Map.entry("gaux3", 6), Map.entry("gaux4", 7),
         Map.entry("depthtex0", DEPTH), Map.entry("gdepthtex", DEPTH),
-        Map.entry("depthtex1", DEPTH_NO_TRANSLUCENTS), Map.entry("depthtex2", DEPTH_NO_TRANSLUCENTS),
+        Map.entry("depthtex1", DEPTH_NO_TRANSLUCENTS), Map.entry("depthtex2", DEPTH_NO_HAND),
         Map.entry("noisetex", NOISE),
         Map.entry("shadowtex0", SHADOW_DEPTH0), Map.entry("shadow", SHADOW_DEPTH0), Map.entry("watershadow", SHADOW_DEPTH0),
         Map.entry("shadowtex1", SHADOW_DEPTH1),

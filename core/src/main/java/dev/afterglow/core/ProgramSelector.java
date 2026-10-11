@@ -7,7 +7,8 @@ import java.util.Set;
 public final class ProgramSelector {
     /** Every gbuffer program name this slice can load. */
     public static final List<String> GBUFFER_NAMES = List.of(
-        "gbuffers_terrain", "gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic", "gbuffers_water");
+        "gbuffers_terrain", "gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic", "gbuffers_water",
+        "gbuffers_skybasic", "gbuffers_skytextured", "gbuffers_hand");
 
     private static final List<String> SHARED = List.of("gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
 
@@ -19,10 +20,19 @@ public final class ProgramSelector {
             case TERRAIN -> "gbuffers_terrain";
             case ENTITY -> "gbuffers_entities";
             case TRANSLUCENT_TERRAIN -> "gbuffers_water";
+            case SKY_BASIC, SKY_SUNRISE -> "gbuffers_skybasic";
+            case SKY_TEXTURED -> "gbuffers_skytextured";
+            case HAND -> "gbuffers_hand";
         };
         if (available.contains(specific)) {
             return Optional.of(specific);
         }
-        return SHARED.stream().filter(available::contains).findFirst();
+        // The sky is unlit: its fallbacks skip the lit program, and an untextured draw can only use the basic one.
+        List<String> fallbacks = switch (kind) {
+            case SKY_BASIC, SKY_SUNRISE -> List.of("gbuffers_basic");
+            case SKY_TEXTURED -> List.of("gbuffers_textured", "gbuffers_basic");
+            default -> SHARED;
+        };
+        return fallbacks.stream().filter(available::contains).findFirst();
     }
 }
