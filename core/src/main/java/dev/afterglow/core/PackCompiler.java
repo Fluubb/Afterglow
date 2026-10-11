@@ -32,7 +32,11 @@ public final class PackCompiler {
      */
     public record GbufferProgram(DrawKind kind, String programName, String vertexSource, String fragmentSource,
                                  int[] drawBuffers, List<String> samplers, boolean usesUniformBlock,
-                                 String quadFetchVertexSource, boolean readsBlockId) {}
+                                 String quadFetchVertexSource, boolean readsBlockId,
+                                 List<GeometryStates.Blend> blends) {}
+
+    /** Not a blend setting: the program keeps the blend state of the game's pipeline. Compared by identity. */
+    public static final GeometryStates.Blend KEEP_BLEND = new GeometryStates.Blend(false, "", "", "", "");
 
     /**
      * deferredPrograms run after opaque geometry, programs at the end of the level.
@@ -40,12 +44,15 @@ public final class PackCompiler {
      * gbufferError is null unless the pack's gbuffer programs were skipped; it then says why.
      * shadowProgram is null when the pack has no shadow pass; its draw buffers name shadow colour targets.
      * shadowError is null unless the shadow program was skipped; it then says why.
+     * gbufferTargets are the opaque stage's attachments and translucentTargets the translucent stage's
+     * (empty when the pack has no translucent program). A GbufferProgram's blends has one entry per draw buffer.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
                                List<GbufferProgram> gbufferPrograms, int[] gbufferTargets, String gbufferError,
                                BlockProperties blockProperties, List<String> warnings, PackTextures textures,
-                               GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError) {}
+                               GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError,
+                               int[] translucentTargets) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -79,7 +86,7 @@ public final class PackCompiler {
         String shadowError = null;
         if (pack.shadowProgram() != null) {
             try {
-                shadowProgram = compileShadow(pack.shadowProgram(), validator, vanillaIncludes, macros, unknown, warnings);
+                shadowProgram = compileShadow(pack, validator, vanillaIncludes, macros, unknown, warnings);
             } catch (PackException e) {
                 shadowError = e.getMessage();
             }
@@ -99,7 +106,7 @@ public final class PackCompiler {
             if (programs.isEmpty() && deferred.isEmpty()) {
                 throw e;
             }
-            gbuffers = new Gbuffers(List.of(), new int[0], false);
+            gbuffers = new Gbuffers(List.of(), new int[0], false, new int[0]);
             gbufferError = e.getMessage();
         }
         boolean readsBlockId = gbuffers.readsBlockId() || (shadowProgram != null && shadowProgram.readsBlockId());
@@ -107,7 +114,8 @@ public final class PackCompiler {
             ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
         return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties,
-            List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError);
+            List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
+            gbuffers.translucentTargets());
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
@@ -144,9 +152,10 @@ public final class PackCompiler {
     }
 
     /** The shadow program: terrain drawn into the shadow map's two colour targets. */
-    private static GbufferProgram compileShadow(ShaderPack.ProgramSource program, Validator validator,
+    private static GbufferProgram compileShadow(ShaderPack pack, Validator validator,
                                                 Map<String, String> vanillaIncludes, String macros, Set<String> unknown,
                                                 List<String> warnings) throws PackException {
+        ShaderPack.ProgramSource program = pack.shadowProgram();
         String vertexFile = "shaders/shadow.vsh";
         String fragmentFile = "shaders/shadow.fsh";
         PassDirectives directives;
@@ -178,7 +187,8 @@ public final class PackCompiler {
             throw new PackException(e.getMessage(), fragmentFile, 0);
         }
         String vertexSource = withDefines(vertex.source(), macros);
-        String fragmentSource = withDefines(fragment.source(), macros);
+        String fragmentSource = withAlphaTest(withDefines(fragment.source(), macros), pack.geometryStates(), "shadow");
+        List<GeometryStates.Blend> blends = blendsOf(pack.geometryStates(), "shadow", drawBuffers, warnings);
         Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
         samplers.addAll(fragment.samplers());
         for (String sampler : samplers) {
@@ -229,8 +239,37 @@ public final class PackCompiler {
         unknown.addAll(fragment.unknownUniforms());
         return new GbufferProgram(DrawKind.TERRAIN, "shadow", vertexSource, fragmentSource, drawBuffers,
             List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
-            vertex.source().contains("mc_Entity = "));
+            vertex.source().contains("mc_Entity = "), blends);
     }
+
+    /** One blend setting per draw buffer of a geometry program; a line for a buffer it does not write is reported. */
+    private static List<GeometryStates.Blend> blendsOf(GeometryStates states, String program, int[] drawBuffers,
+                                                       List<String> warnings) {
+        List<GeometryStates.Blend> blends = new ArrayList<>();
+        for (int buffer : drawBuffers) {
+            blends.add(states.blendFor(program, buffer).orElse(KEEP_BLEND));
+        }
+        for (int buffer : new TreeSet<>(states.bufferBlend().getOrDefault(program, Map.of()).keySet())) {
+            if (java.util.Arrays.stream(drawBuffers).noneMatch(b -> b == buffer)) {
+                String warning = "blend." + program + " names colour buffer " + buffer + ", which the program does not write; ignored";
+                if (!warnings.contains(warning)) {
+                    warnings.add(warning);
+                }
+            }
+        }
+        return List.copyOf(blends);
+    }
+
+    /** The pack's alphaTest setting for a program, as the define its generated fragment main reads. */
+    private static String withAlphaTest(String fragmentSource, GeometryStates states, String program) {
+        Optional<GeometryStates.AlphaTest> alphaTest = states.alphaTestFor(program);
+        if (alphaTest.isEmpty()) {
+            return fragmentSource;
+        }
+        return withDefines(fragmentSource, alphaTest.get().off() ? "#define AFTERGLOW_NO_ALPHA_TEST\n"
+            : "#define AFTERGLOW_ALPHA_TEST " + alphaTest.get().greaterThan() + "\n");
+    }
+
 
     /** Full-screen programs of one stage, rewritten and validated in order. */
     private static List<CompiledProgram> compilePost(List<ShaderPack.ProgramSource> sources, Validator validator,
@@ -276,7 +315,7 @@ public final class PackCompiler {
         return programs;
     }
 
-    private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId) {}
+    private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId, int[] translucentTargets) {}
 
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
                                             String macros, Map<Integer, BufferFormat> formats, Set<String> unknown,
@@ -287,7 +326,8 @@ public final class PackCompiler {
         pack.gbufferPrograms().forEach(p -> byName.put(p.name(), p));
         Map<DrawKind, ShaderPack.ProgramSource> selected = new LinkedHashMap<>();
         Map<String, PassDirectives> gbufferDirectives = new HashMap<>();
-        TreeSet<Integer> targets = new TreeSet<>();
+        TreeSet<Integer> opaqueTargets = new TreeSet<>();
+        TreeSet<Integer> translucentTargets = new TreeSet<>();
         for (DrawKind kind : DrawKind.values()) {
             Optional<String> name = ProgramSelector.select(kind, byName.keySet());
             if (name.isEmpty()) {
@@ -305,13 +345,18 @@ public final class PackCompiler {
             gbufferDirectives.put(program.name(), directives);
             formats.putAll(directives.formats());
             for (int buffer : directives.drawBuffers()) {
-                targets.add(buffer);
+                (kind.translucent() ? translucentTargets : opaqueTargets).add(buffer);
             }
         }
-        if (!selected.isEmpty()) {
-            targets.add(0);
+        // Buffer 0 is the game's own target: attached in every stage that has a program.
+        if (selected.keySet().stream().anyMatch(k -> !k.translucent())) {
+            opaqueTargets.add(0);
         }
-        int[] gbufferTargets = targets.stream().mapToInt(Integer::intValue).toArray();
+        if (selected.keySet().stream().anyMatch(DrawKind::translucent)) {
+            translucentTargets.add(0);
+        }
+        int[] gbufferTargets = opaqueTargets.stream().mapToInt(Integer::intValue).toArray();
+        int[] translucent = translucentTargets.stream().mapToInt(Integer::intValue).toArray();
 
         List<GbufferProgram> gbufferPrograms = new ArrayList<>();
         boolean anyReadsBlockId = false;
@@ -319,10 +364,12 @@ public final class PackCompiler {
             DrawKind kind = entry.getKey();
             ShaderPack.ProgramSource program = entry.getValue();
             VertexLayout layout = VertexLayout.of(kind);
+            // Each stage of the main pass has its own attachments: a program's slots and what it may sample follow its stage.
+            int[] stageTargets = kind.translucent() ? translucent : gbufferTargets;
             int[] drawBuffers = gbufferDirectives.get(program.name()).drawBuffers();
             int[] slots = new int[drawBuffers.length];
             for (int i = 0; i < drawBuffers.length; i++) {
-                slots[i] = java.util.Arrays.binarySearch(gbufferTargets, drawBuffers[i]);
+                slots[i] = java.util.Arrays.binarySearch(stageTargets, drawBuffers[i]);
             }
             String vertexFile = "shaders/" + program.name() + ".vsh";
             String fragmentFile = "shaders/" + program.name() + ".fsh";
@@ -341,7 +388,8 @@ public final class PackCompiler {
                 throw new PackException(e.getMessage(), fragmentFile, 0);
             }
             String vertexSource = withDefines(vertex.source(), macros);
-            String fragmentSource = withDefines(fragment.source(), macros);
+            String fragmentSource = withAlphaTest(withDefines(fragment.source(), macros), pack.geometryStates(), program.name());
+            List<GeometryStates.Blend> blends = blendsOf(pack.geometryStates(), program.name(), drawBuffers, warnings);
             Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
             samplers.addAll(fragment.samplers());
             for (String sampler : samplers) {
@@ -350,11 +398,12 @@ public final class PackCompiler {
                 }
                 // Anything attached to the open pass cannot be read in it: its targets and its depth.
                 int slot = SamplerNames.resolve(sampler);
-                if (slot >= 0 && java.util.Arrays.binarySearch(gbufferTargets, slot) >= 0) {
+                if (slot >= 0 && java.util.Arrays.binarySearch(stageTargets, slot) >= 0) {
                     throw new PackException("sampler " + sampler + " reads colour buffer " + slot
                         + ", which the gbuffer pass is writing", fragmentFile, 0);
                 }
-                if (slot == SamplerNames.DEPTH || slot == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
+                // The translucent stage may read the depth captured before it; nothing may read the depth being written.
+                if (slot == SamplerNames.DEPTH || (slot == SamplerNames.DEPTH_NO_TRANSLUCENTS && !kind.translucent())) {
                     throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
                         fragmentFile, 0);
                 }
@@ -367,7 +416,7 @@ public final class PackCompiler {
             }
             warnAboutShadowSamplers(program.name(), samplers, shadowPass, warnings);
             // Validate the forms vanilla compiles: terrain with and without multi-draw, both with a cutout.
-            List<String> forms = kind == DrawKind.TERRAIN
+            List<String> forms = kind.isTerrain()
                 ? List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n")
                 : List.of("#define ALPHA_CUTOUT 0.5\n");
             for (String defines : forms) {
@@ -378,13 +427,13 @@ public final class PackCompiler {
             }
             String quadFetchVertex = null;
             boolean readsBlockId = false;
-            if (kind == DrawKind.TERRAIN) {
+            if (kind.isTerrain()) {
                 // The generated main assigns mc_Entity exactly when the pack declares that attribute.
                 readsBlockId = vertex.source().contains("mc_Entity = ");
                 GlslRewriter.Result fetch;
                 try {
                     fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX,
-                        VertexLayout.terrainQuadFetch(), new int[0], GlslRewriter.Varyings.NONE);
+                        VertexLayout.terrainQuadFetch(kind), new int[0], GlslRewriter.Varyings.NONE);
                 } catch (PackException e) {
                     throw new PackException(e.getMessage(), vertexFile, 0);
                 }
@@ -408,9 +457,9 @@ public final class PackCompiler {
             unknown.addAll(fragment.unknownUniforms());
             gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertexSource, fragmentSource, drawBuffers,
                 List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
-                readsBlockId));
+                readsBlockId, blends));
         }
-        return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets, anyReadsBlockId);
+        return new Gbuffers(List.copyOf(gbufferPrograms), gbufferTargets, anyReadsBlockId, translucent);
     }
 
     /** The pack's standard macros as #define lines, in a stable order. */

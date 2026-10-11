@@ -164,21 +164,30 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         void main() {
             AFTERGLOW_SET_FRAGCOORD
             afterglow_main();
-        #ifdef ALPHA_CUTOUT
+        #ifndef AFTERGLOW_NO_ALPHA_TEST
+        #ifdef AFTERGLOW_ALPHA_TEST
+            if (!(afterglow_out0.a > AFTERGLOW_ALPHA_TEST)) discard;
+        #elif defined(ALPHA_CUTOUT)
             if (afterglow_out0.a < ALPHA_CUTOUT) discard;
+        #endif
         #endif
         }
         """;
 
     public static VertexLayout of(DrawKind kind) {
-        return kind == DrawKind.TERRAIN
+        return kind.isTerrain()
             ? new VertexLayout(kind, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE, "")
             : new VertexLayout(kind, ENTITY, "", "", "", EPILOGUE, "");
     }
 
     /** Terrain with per-quad normal, tangent and mid-texture coordinate. Needs the texel buffer bound. */
     public static VertexLayout terrainQuadFetch() {
-        return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
+        return terrainQuadFetch(DrawKind.TERRAIN);
+    }
+
+    /** The same for either terrain kind. */
+    public static VertexLayout terrainQuadFetch(DrawKind kind) {
+        return new VertexLayout(kind, TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
             TERRAIN_ATLAS_EPILOGUE, EPILOGUE, "");
     }
 

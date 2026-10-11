@@ -113,7 +113,7 @@ class GbufferRewriteTest {
         assertTrue(body(r).contains("void afterglow_main() { afterglow_out0 = vec4(1.0); }"), body(r));
         String tail = r.source().substring(r.source().lastIndexOf("void main()"));
         assertTrue(tail.contains("afterglow_main();"));
-        assertTrue(tail.contains("#ifdef ALPHA_CUTOUT"));
+        assertTrue(tail.contains("#elif defined(ALPHA_CUTOUT)"));
         assertTrue(tail.contains("if (afterglow_out0.a < ALPHA_CUTOUT) discard;"));
     }
 

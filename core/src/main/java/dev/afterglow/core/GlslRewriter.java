@@ -220,7 +220,7 @@ public final class GlslRewriter {
                         tokens.set(i, new Token(Kind.IDENT, alias));
                         continue;
                     }
-                    boolean wrapsMain = stage == Stage.FRAGMENT || layout.kind() == DrawKind.TERRAIN;
+                    boolean wrapsMain = stage == Stage.FRAGMENT || layout.kind().isTerrain();
                     if (wrapsMain && t.text().equals("main") && nextIsPunct(tokens, i, "(")) {
                         tokens.set(i, new Token(Kind.IDENT, "afterglow_main"));
                         continue;
@@ -355,7 +355,7 @@ public final class GlslRewriter {
         String body = GlslLexer.join(tokens);
         if (layout != null && stage == Stage.FRAGMENT) {
             body = body + (atlasCalls > 0 ? layout.atlasEpilogue() : "") + layout.fragmentEpilogue();
-        } else if (layout != null && layout.kind() == DrawKind.TERRAIN) {
+        } else if (layout != null && layout.kind().isTerrain()) {
             StringBuilder wrapper = new StringBuilder("\nvoid main() {\n");
             if (fetch && usesNormal) {
                 wrapper.append("    afterglow_NormalValue = afterglow_quadNormal();\n");
@@ -566,7 +566,7 @@ public final class GlslRewriter {
      * packInputs receives {type, name} for each input the generated main must assign.
      */
     private static void declareAttributes(List<Token> tokens, VertexLayout layout, List<String[]> packInputs) {
-        boolean terrain = layout.kind() == DrawKind.TERRAIN;
+        boolean terrain = layout.kind().isTerrain();
         int braces = 0;
         for (int i = 0; i < tokens.size(); i++) {
             Token t = tokens.get(i);

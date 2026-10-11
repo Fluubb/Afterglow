@@ -83,7 +83,7 @@ class GbufferCompileTest {
         try (PackFiles files = PackFiles.open(tmp)) {
             CompiledPack pack = PackCompiler.compile(ShaderPackLoader.load("p", files), validator, VanillaStandIns.INCLUDES);
             assertArrayEquals(new int[] {0, 3}, pack.gbufferTargets());
-            assertEquals(2, pack.gbufferPrograms().size(), "basic serves terrain and entities");
+            assertEquals(3, pack.gbufferPrograms().size(), "basic serves terrain, entities and translucent terrain");
             assertTrue(pack.gbufferPrograms().get(0).fragmentSource().contains("layout(location = 1) out vec4 afterglow_out1;"));
         }
     }
