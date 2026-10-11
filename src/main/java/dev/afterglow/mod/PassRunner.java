@@ -336,10 +336,16 @@ public final class PassRunner implements AutoCloseable {
 
     /** Called just before the game opens its main pass. */
     void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
-        if (shadowPass != null && currentState != null) {
+        if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
             shadowPass.render(level, encoder, currentState);
         }
     }
+
+    /**
+     * -Dafterglow.noShadowPass=true: the shadow map is never drawn and reads as fully lit. For comparing a pack
+     * with and without its shadows, and for a machine the shadow pass is too slow on.
+     */
+    private static final boolean NO_SHADOW_PASS = Boolean.getBoolean("afterglow.noShadowPass");
 
     /** Copies a depth texture as it is into a colour texture a later pass can sample while the first is attached. */
     void copyShadowDepth(CommandEncoder encoder, GpuTextureView from, GpuTextureView to) {
@@ -621,7 +627,18 @@ public final class PassRunner implements AutoCloseable {
     /** The composites and final, at the end of the level. */
     void run() {
         runStage(pack.programs(), programPipelines, "composite", false);
+        if (SHOW_SHADOW_MAP != null && shadowPass != null && shadowPass.drawn()) {
+            blit(device.createCommandEncoder(), shadowPass.view(SamplerNames.resolve(SHOW_SHADOW_MAP)), blitToMain,
+                mainTarget.getColorTextureView());
+        }
     }
+
+    /**
+     * -Dafterglow.showShadowMap=shadowtex0 (or shadowtex1, shadowcolor0, shadowcolor1): the whole screen shows that
+     * shadow texture instead of the frame. For finding out why a pack's shadows look wrong.
+     */
+    private static final String SHOW_SHADOW_MAP = SamplerNames.isShadow(
+        SamplerNames.resolve(System.getProperty("afterglow.showShadowMap", ""))) ? System.getProperty("afterglow.showShadowMap") : null;
 
     /**
      * The deferred programs. Normally called when opaque geometry is complete and translucent geometry not yet

@@ -148,6 +148,10 @@ public final class GlslRewriter {
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
+        if (layout != null && stage == Stage.FRAGMENT) {
+            // Geometry is drawn into the game's depth buffer, whose convention may not be the one packs expect.
+            renames.put("gl_FragCoord", "afterglow_FragCoord");
+        }
         Set<Integer> outputs = new TreeSet<>();
         int atlasCalls = 0;
         Map<String, String> aliases = null;
@@ -272,6 +276,8 @@ public final class GlslRewriter {
         for (String member : blockMembers) {
             usesBlock |= uses.getOrDefault(member, 0) >= 2;
         }
+        boolean usesFragCoord = uses.containsKey("afterglow_FragCoord");
+        usesBlock |= usesFragCoord && !layout.ownDepth();
         boolean usesFog = uses.containsKey("afterglow_Fog");
         usesBlock |= usesFog;
 
@@ -305,6 +311,16 @@ public final class GlslRewriter {
             if (layout != null) {
                 outputs.add(0);
                 header.append(layout.fragmentPrelude());
+                // The generated main runs this before the pack's code.
+                if (!usesFragCoord) {
+                    header.append("#define AFTERGLOW_SET_FRAGCOORD\n");
+                } else if (layout.ownDepth()) {
+                    header.append("vec4 afterglow_FragCoord;\n#define AFTERGLOW_SET_FRAGCOORD afterglow_FragCoord = gl_FragCoord;\n");
+                } else {
+                    header.append("vec4 afterglow_FragCoord;\n#define AFTERGLOW_SET_FRAGCOORD afterglow_FragCoord = vec4(gl_FragCoord.xy, ")
+                        .append("gl_FragCoord.z * ").append(UniformLayout.MEMBER_PREFIX).append("afterglowDepthScale + ")
+                        .append(UniformLayout.MEMBER_PREFIX).append("afterglowDepthOffset, gl_FragCoord.w);\n");
+                }
             }
             for (int output : outputs) {
                 if (output < outputLocations.length) {

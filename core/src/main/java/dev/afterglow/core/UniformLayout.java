@@ -96,6 +96,9 @@ public final class UniformLayout {
         add("shadowModelViewInverse", Type.MAT4, FrameState::shadowModelViewInverse);
         add("shadowProjection", Type.MAT4, FrameState::shadowProjection);
         add("shadowProjectionInverse", Type.MAT4, FrameState::shadowProjectionInverse);
+        // Not pack uniforms: what the rewriter converts gl_FragCoord.z with in geometry programs.
+        add("afterglowDepthScale", Type.FLOAT, FrameState::afterglowDepthScale);
+        add("afterglowDepthOffset", Type.FLOAT, FrameState::afterglowDepthOffset);
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {

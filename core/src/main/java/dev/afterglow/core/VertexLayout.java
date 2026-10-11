@@ -15,6 +15,11 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         return !quadFetchPrelude.isEmpty();
     }
 
+    /** True for the shadow layouts: that pass stores depth in the legacy convention, so gl_FragCoord.z needs no conversion. */
+    public boolean ownDepth() {
+        return !vertexEpilogue.isEmpty();
+    }
+
     /** True when atlas lookups must go through vanilla's nearest-texel function, as vanilla's own shader does. */
     public boolean atlasNearest() {
         return !atlasEpilogue.isEmpty();
@@ -157,6 +162,7 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
     private static final String EPILOGUE = """
 
         void main() {
+            AFTERGLOW_SET_FRAGCOORD
             afterglow_main();
         #ifdef ALPHA_CUTOUT
             if (afterglow_out0.a < ALPHA_CUTOUT) discard;

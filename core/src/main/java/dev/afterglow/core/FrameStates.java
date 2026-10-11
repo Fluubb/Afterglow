@@ -56,7 +56,8 @@ public final class FrameStates {
             previous == null ? caveTarget : ease(previous.caveLight(), caveTarget, dt, 6f, 12f),
             previous == null ? dt : ease(previous.frameTimeSmooth(), dt, dt, 5f, 5f),
             shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
-            shadowMatrices.projection(), shadowMatrices.projectionInverse());
+            shadowMatrices.projection(), shadowMatrices.projectionInverse(),
+            convention.depthScale(), convention.depthOffset());
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */

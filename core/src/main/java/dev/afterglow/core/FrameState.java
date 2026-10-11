@@ -7,7 +7,9 @@ import org.joml.Vector2ic;
 import org.joml.Vector3fc;
 
 /**
- * Everything the uniform block is written from. eyeBrightnessSmoothExact and caveLight are eased values kept
+ * Everything the uniform block is written from. afterglowDepthScale and afterglowDepthOffset turn the depth the
+ * game stores into the depth packs expect (0 near, 1 far); they are not pack uniforms.
+ * eyeBrightnessSmoothExact and caveLight are eased values kept
  * unrounded so that easing does not stall; rainFactor, eyeBrightnessM, eyeBrightnessM2, caveLight and
  * frameTimeSmooth are custom uniforms of Complementary Reimagined, provided by name (see FrameStates).
  */
@@ -24,7 +26,8 @@ public record FrameState(
     float fogStart, float fogEnd, float screenBrightness, float cloudHeight,
     Vector2ic eyeBrightness, Vector2fc eyeBrightnessSmoothExact,
     float rainFactor, float eyeBrightnessM, float eyeBrightnessM2, float caveLight, float frameTimeSmooth,
-    Matrix4fc shadowModelView, Matrix4fc shadowModelViewInverse, Matrix4fc shadowProjection, Matrix4fc shadowProjectionInverse) {
+    Matrix4fc shadowModelView, Matrix4fc shadowModelViewInverse, Matrix4fc shadowProjection, Matrix4fc shadowProjectionInverse,
+    float afterglowDepthScale, float afterglowDepthOffset) {
 
     /** gl_Fog.scale: 1 / (end - start), and 0 when there is no distance between them. */
     public float fogScale() {

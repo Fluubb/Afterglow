@@ -16,7 +16,7 @@ class UniformLayoutTest {
         Matrix4f m = new Matrix4f().translation(7, 8, 9);
         return new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
             64f, 0.25f, new Vector3f(10, 20, 30), v, v, v, v, v, v, v, m, m, m, m, m, m,
-            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m);
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f);
     }
 
     @Test
@@ -36,7 +36,8 @@ class UniformLayoutTest {
         assertEquals(640, l.offsetOf("eyeBrightness"), "ivec2 aligns to 8");
         assertEquals(648, l.offsetOf("eyeBrightnessSmooth"));
         assertEquals(656, l.offsetOf("shadowModelView"));
-        assertEquals(912, l.size());
+        assertEquals(912, l.offsetOf("afterglowDepthScale"));
+        assertEquals(928, l.size());
     }
 
     @Test
