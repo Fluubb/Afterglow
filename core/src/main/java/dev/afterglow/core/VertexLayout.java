@@ -20,6 +20,11 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         return !vertexEpilogue.isEmpty();
     }
 
+    /** True when gl_ModelViewMatrix, gl_ProjectionMatrix and gl_NormalMatrix read the view bobbing from the uniform block. */
+    public boolean viewBob() {
+        return kind != DrawKind.HAND && !ownDepth();
+    }
+
     /** True when atlas lookups must go through vanilla's nearest-texel function, as vanilla's own shader does. */
     public boolean atlasNearest() {
         return !atlasEpilogue.isEmpty();
@@ -31,19 +36,32 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         """;
 
     /** Lightmap coordinates arrive as 0..240 integers; legacy packs expect this matrix to scale them to 0..1. */
-    private static final String MATRICES = """
-        #define afterglow_ModelView ModelViewMat
-        #define afterglow_Projection ProjMat
-        #define afterglow_MVP (ProjMat * ModelViewMat)
-        #define afterglow_NormalMatrix mat3(ModelViewMat)
+    private static final String TEXTURE_MATRIX = """
         #define afterglow_ftransform() (afterglow_MVP * afterglow_Vertex)
         const mat4 afterglow_TextureMatrix[2] = mat4[2](mat4(1.0),
             mat4(1.0 / 256.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 256.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0 / 32.0, 1.0 / 32.0, 0.0, 1.0));
         """;
 
-    private static final String SHARED = ATTRIBUTES + MATRICES;
+    /**
+     * The level is drawn with the view bobbing in the game's projection. Packs expect it in the view, where
+     * gbufferModelView has it, so it is moved across: the product, and so the position on screen, is unchanged.
+     */
+    private static final String MATRICES = """
+        #define afterglow_ModelView (%1$safterglowViewBob * ModelViewMat)
+        #define afterglow_Projection (ProjMat * %1$safterglowViewBobInverse)
+        #define afterglow_MVP (ProjMat * ModelViewMat)
+        #define afterglow_NormalMatrix mat3(afterglow_ModelView)
+        """.formatted(UniformLayout.MEMBER_PREFIX) + TEXTURE_MATRIX;
 
-    private static final String TERRAIN = """
+    /** The shadow pass and the hand are drawn with matrices of their own, which have no bobbing to move. */
+    private static final String PASS_MATRICES = """
+        #define afterglow_ModelView ModelViewMat
+        #define afterglow_Projection ProjMat
+        #define afterglow_MVP (ProjMat * ModelViewMat)
+        #define afterglow_NormalMatrix mat3(ModelViewMat)
+        """ + TEXTURE_MATRIX;
+
+    private static final String TERRAIN_INPUTS = """
         #include <minecraft:globals.glsl>
         #include <minecraft:projection.glsl>
         #include <minecraft:terrainglobals.glsl>
@@ -64,9 +82,12 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
             int id = ((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 255) << 8);
             return vec4(id == 0 ? -1.0 : float(id), 0.0, 0.0, 0.0);
         }
-        """ + SHARED;
+        """ + ATTRIBUTES;
 
-    private static final String ENTITY = """
+    private static final String TERRAIN = TERRAIN_INPUTS + MATRICES;
+    private static final String SHADOW_TERRAIN = TERRAIN_INPUTS + PASS_MATRICES;
+
+    private static final String ENTITY_INPUTS = """
         #include <minecraft:dynamictransforms.glsl>
         #include <minecraft:projection.glsl>
         layout(location = 0) in vec3 Position;
@@ -78,7 +99,10 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         #define afterglow_Vertex vec4(Position, 1.0)
         #define afterglow_Normal Normal
         #define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)
-        """ + SHARED;
+        """ + ATTRIBUTES;
+
+    private static final String ENTITY = ENTITY_INPUTS + MATRICES;
+    private static final String HAND = ENTITY_INPUTS + PASS_MATRICES;
 
     /**
      * The sky is drawn with position-only vertices: its colour (the sky colour, the brightness of the stars, the
@@ -235,6 +259,7 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
             case SKY_SUNRISE -> SKY_SUNRISE;
             case SKY_TEXTURED -> SKY_TEXTURED;
             case PARTICLE, TRANSLUCENT_PARTICLE, WEATHER -> PARTICLE;
+            case HAND -> HAND;
             default -> ENTITY;
         };
         return new VertexLayout(kind, prelude, "", "", "", EPILOGUE, "");
@@ -263,12 +288,12 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
 
     /** Terrain drawn into the shadow map. */
     public static VertexLayout shadow() {
-        return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE,
+        return new VertexLayout(DrawKind.TERRAIN, SHADOW_TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE,
             TERRAIN_ATLAS_EPILOGUE, EPILOGUE, SHADOW_CLIP);
     }
 
     public static VertexLayout shadowQuadFetch() {
-        return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
+        return new VertexLayout(DrawKind.TERRAIN, SHADOW_TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
             TERRAIN_ATLAS_EPILOGUE, EPILOGUE, SHADOW_CLIP);
     }
 }

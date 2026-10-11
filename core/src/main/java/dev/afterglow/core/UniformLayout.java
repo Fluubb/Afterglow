@@ -102,6 +102,9 @@ public final class UniformLayout {
         // What the rewriter converts a clip z the pack assigns itself with. Appended, in the block's padding.
         add("afterglowClipScale", Type.FLOAT, FrameState::afterglowClipScale);
         add("afterglowClipOffset", Type.FLOAT, FrameState::afterglowClipOffset);
+        // What moves the view bobbing from the game's projection into gl_ModelViewMatrix in geometry programs.
+        add("afterglowViewBob", Type.MAT4, FrameState::afterglowViewBob);
+        add("afterglowViewBobInverse", Type.MAT4, FrameState::afterglowViewBobInverse);
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {

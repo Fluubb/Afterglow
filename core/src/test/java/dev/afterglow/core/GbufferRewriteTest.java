@@ -58,8 +58,29 @@ class GbufferRewriteTest {
         assertTrue(b.contains("afterglow_TextureMatrix[1] * afterglow_MultiTexCoord1"));
         assertTrue(b.contains("afterglow_Projection * afterglow_ModelView * afterglow_Vertex"));
         assertTrue(b.contains("vec4 c = afterglow_Color;"));
-        assertTrue(r.source().contains("#define afterglow_ModelView ModelViewMat"));
-        assertTrue(r.source().contains("#define afterglow_Projection ProjMat"));
+        assertTrue(r.source().contains("#define afterglow_ModelView (afterglow_u_afterglowViewBob * ModelViewMat)"));
+        assertTrue(r.source().contains("#define afterglow_Projection (ProjMat * afterglow_u_afterglowViewBobInverse)"));
+        assertTrue(r.usesUniformBlock(), "the view bobbing is read from the uniform block");
+    }
+
+    @Test
+    void viewBobbingIsMovedOnlyWhereTheLevelsProjectionIsUsed() throws Exception {
+        String source = "void main() { gl_Position = gl_ProjectionMatrix * (gl_ModelViewMatrix * gl_Vertex); }";
+        for (VertexLayout plain : new VertexLayout[] {VertexLayout.of(DrawKind.HAND), VertexLayout.shadow(), VertexLayout.shadowQuadFetch()}) {
+            Result r = vert(plain, source);
+            assertTrue(r.source().contains("#define afterglow_ModelView ModelViewMat"), r.source());
+            assertTrue(r.source().contains("#define afterglow_Projection ProjMat"), r.source());
+            assertFalse(r.usesUniformBlock());
+        }
+        for (DrawKind kind : DrawKind.values()) {
+            if (kind != DrawKind.HAND) {
+                Result r = vert(VertexLayout.of(kind), source);
+                assertTrue(r.source().contains("afterglow_u_afterglowViewBob * ModelViewMat"), kind + ": " + r.source());
+                assertTrue(r.usesUniformBlock(), kind.toString());
+            }
+        }
+        assertFalse(vert(TERRAIN, "void main() { gl_Position = ftransform(); }").usesUniformBlock(),
+            "ftransform needs neither matrix on its own");
     }
 
     @Test

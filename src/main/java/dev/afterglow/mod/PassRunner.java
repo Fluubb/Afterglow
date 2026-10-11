@@ -730,7 +730,7 @@ public final class PassRunner implements AutoCloseable {
             (float) ((now - startNanos) / 1.0e9 % 3600.0),
             fogStart, fogEnd, fogColor, blockLight, skyLight, brightness,
             // The vanilla overworld cloud level. The game keeps the real one in a render state this code cannot reach.
-            192f, pack.shadow());
+            192f, pack.shadow(), new Matrix4f(ViewBob.current()));
         lastFrameNanos = now;
         return inputs;
     }

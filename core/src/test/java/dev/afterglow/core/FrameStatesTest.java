@@ -121,6 +121,28 @@ class FrameStatesTest {
     }
 
     @Test
+    void viewBobbingIsPartOfTheViewNotTheProjection() {
+        Matrix4f vanilla = new Matrix4f().setPerspective(FOV, ASPECT, 256f, 0.05f, true);
+        Matrix4f rotation = new Matrix4f().rotateY(1f);
+        Matrix4f bob = new Matrix4f().translate(0.03f, -0.02f, 0f).rotateZ(0.01f).rotateX(0.02f);
+        FrameState s = FrameStates.compute(new FrameInputs(1920, 1080, vanilla, true, rotation, new Vector3f(), 256f, 30000L,
+            0f, 0, 1, 0.016f, 2f, 8f, 136f, null, 32, 240, 0.75f, 192f, null, bob), null);
+        assertMatrixEquals(LEGACY, new Matrix4f(s.gbufferProjection()));
+        assertMatrixEquals(new Matrix4f(bob).mul(rotation), new Matrix4f(s.gbufferModelView()));
+        assertMatrixEquals(new Matrix4f(), new Matrix4f(s.afterglowViewBob()).mul(s.afterglowViewBobInverse()));
+        // A point lands on the same pixel through the pack's matrices as through the ones the game draws with.
+        Vector4f world = new Vector4f(3, -2, 10, 1);
+        Vector4f drawn = new Matrix4f(vanilla).mul(bob).mul(rotation).transform(new Vector4f(world));
+        Vector4f pack = new Matrix4f(s.gbufferProjection()).mul(s.gbufferModelView()).transform(new Vector4f(world));
+        assertEquals(drawn.x / drawn.w, pack.x / pack.w, 1e-4f);
+        assertEquals(drawn.y / drawn.w, pack.y / pack.w, 1e-4f);
+        // The sun is in the same view space as everything else.
+        FrameState still = FrameStates.compute(inputs(new Vector3f(), 1), null);
+        assertNotEquals(still.upPosition(), s.upPosition());
+        assertEquals(new Matrix4f(bob).mul(rotation).transformDirection(new Vector3f(0, 100, 0)), s.upPosition());
+    }
+
+    @Test
     void carriesThePreviousFrameForward() {
         FrameState first = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null);
         FrameState second = FrameStates.compute(inputs(new Vector3f(5, 64, 3), 8), first);

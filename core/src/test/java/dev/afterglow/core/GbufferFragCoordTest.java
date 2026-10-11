@@ -172,7 +172,7 @@ class GbufferFragCoordTest {
         // The legacy near plane (z = -w) is the game's 1 when depth is reversed.
         assertEquals(1f * w, (-w - w * state.afterglowClipOffset()) / state.afterglowClipScale(), 0f);
         assertTrue(UniformLayout.STANDARD.has("afterglowClipScale") && UniformLayout.STANDARD.has("afterglowClipOffset"));
-        assertEquals(928, UniformLayout.STANDARD.size(), "the two floats fit in the block's padding");
+        assertEquals(928, UniformLayout.STANDARD.offsetOf("afterglowViewBob"), "the two floats fit in the block's padding");
         // OpenGL's own convention, -1 to 1 and not reversed: the conversion is the identity.
         Matrix4f legacy = new Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 256f, false);
         FrameState plain = FrameStates.compute(new FrameInputs(1920, 1080, legacy, false, new Matrix4f(), new Vector3f(),

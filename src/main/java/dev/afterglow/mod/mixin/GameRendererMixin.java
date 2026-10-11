@@ -1,5 +1,6 @@
 package dev.afterglow.mod.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -11,6 +12,8 @@ import java.util.function.Supplier;
 import org.joml.Vector4fc;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import dev.afterglow.mod.PackManager;
+import dev.afterglow.mod.ViewBob;
+import org.joml.Matrix4f;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -47,6 +50,18 @@ abstract class GameRendererMixin {
     @Inject(method = "renderItemInHand", at = @At("RETURN"), require = 0)
     private void afterglow$handPassDone(CallbackInfo ci) {
         GbufferPass.close();
+    }
+
+    /**
+     * The game multiplies view bobbing and the hurt tilt into the projection it draws the level with; this is that
+     * matrix. require = 0: if a game update moves it, packs see an unbobbed view and what they rebuild from depth
+     * slides against the world while walking.
+     */
+    @ModifyExpressionValue(method = "renderLevel", require = 0, at = @At(value = "INVOKE", ordinal = 0,
+        target = "Lcom/mojang/blaze3d/vertex/PoseStack$Pose;pose()Lorg/joml/Matrix4f;"))
+    private Matrix4f afterglow$viewBob(Matrix4f bob) {
+        ViewBob.set(bob);
+        return bob;
     }
 
     @Inject(method = "renderLevel", at = @At("TAIL"))

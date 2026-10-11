@@ -11,7 +11,10 @@ public final class FrameStates {
     public static FrameState compute(FrameInputs in, FrameState previous) {
         DepthConvention convention = DepthConvention.detect(in.vanillaProjection(), in.zZeroToOne());
         Matrix4f projection = convention.toLegacyProjection(in.vanillaProjection(), new Matrix4f());
-        Matrix4f modelView = new Matrix4f(in.viewRotation());
+        // The game draws the level with projection * bob * rotation. Packs expect a plain projection, so the bob is
+        // part of the view here, as in OptiFine and Iris: what a pack rebuilds from depth then matches what was drawn.
+        Matrix4f viewBob = new Matrix4f(in.viewBob());
+        Matrix4f modelView = viewBob.mul(in.viewRotation(), new Matrix4f());
         Vector3f camera = new Vector3f(in.cameraPosition());
 
         float angle = Celestial.celestialAngle(in.dayTime());
@@ -57,7 +60,8 @@ public final class FrameStates {
             previous == null ? dt : ease(previous.frameTimeSmooth(), dt, dt, 5f, 5f),
             shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
             shadowMatrices.projection(), shadowMatrices.projectionInverse(),
-            convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset());
+            convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset(),
+            viewBob, viewBob.invert(new Matrix4f()));
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */

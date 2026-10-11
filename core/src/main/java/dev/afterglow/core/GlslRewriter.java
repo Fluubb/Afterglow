@@ -350,6 +350,9 @@ public final class GlslRewriter {
         boolean usesFragCoord = uses.containsKey("afterglow_FragCoord");
         usesBlock |= usesFragCoord && !layout.ownDepth();
         usesBlock |= convertsClipZ;
+        usesBlock |= layout != null && stage == Stage.VERTEX && layout.viewBob()
+            && (uses.containsKey("afterglow_ModelView") || uses.containsKey("afterglow_Projection")
+                || uses.containsKey("afterglow_NormalMatrix"));
         boolean usesFog = uses.containsKey("afterglow_Fog");
         usesBlock |= usesFog;
 
