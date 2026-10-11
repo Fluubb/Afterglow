@@ -3,10 +3,14 @@ package dev.afterglow.mod;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import dev.afterglow.core.DrawKind;
 import dev.afterglow.core.PassStage;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.renderer.RenderPipelines;
 
 /**
@@ -15,6 +19,13 @@ import net.minecraft.client.renderer.RenderPipelines;
  */
 public final class VanillaMapping {
     private static final Map<PassStage, Map<RenderPipeline, DrawKind>> KINDS = new EnumMap<>(PassStage.class);
+
+    /**
+     * Shader flags of entity pipelines that a pack's program has no counterpart for: the dissolve of a dying
+     * dragon, emissive layers and eyes, the enchantment glint, and a scrolling texture (wind, energy swirls).
+     * Declared before the static block that reads it.
+     */
+    private static final Set<String> SPECIAL_DEFINES = Set.of("DISSOLVE", "EMISSIVE", "GLINT", "APPLY_TEXTURE_MATRIX");
 
     static {
         for (PassStage stage : PassStage.values()) {
@@ -36,15 +47,51 @@ public final class VanillaMapping {
         register(RenderPipelines.STARS, DrawKind.SKY_BASIC);
         register(RenderPipelines.SUNRISE_SUNSET, DrawKind.SKY_SUNRISE);
         register(RenderPipelines.CELESTIAL, DrawKind.SKY_TEXTURED);
-        // In the hand's pass the arm and what it holds are the pack's hand program's, whatever the pipeline,
-        // as long as the vertices are the entity format that program is compiled for.
-        for (RenderPipeline pipeline : List.of(RenderPipelines.ENTITY_SOLID, RenderPipelines.ENTITY_CUTOUT,
-                RenderPipelines.ENTITY_CUTOUT_CULL, RenderPipelines.ENTITY_TRANSLUCENT, RenderPipelines.ENTITY_TRANSLUCENT_CULL,
-                RenderPipelines.ITEM_CUTOUT, RenderPipelines.ITEM_TRANSLUCENT)) {
-            if (pipeline.getVertexFormatBindings().equals(RenderPipelines.ENTITY_SOLID.getVertexFormatBindings())) {
+        // Opaque particles are drawn with solid features, translucent ones and the weather after translucent terrain.
+        register(RenderPipelines.OPAQUE_PARTICLE, DrawKind.PARTICLE);
+        register(RenderPipelines.TRANSLUCENT_PARTICLE, DrawKind.TRANSLUCENT_PARTICLE);
+        register(RenderPipelines.WEATHER, DrawKind.WEATHER);
+        // In the hand's pass the arm and what it holds are the pack's hand program's, whatever the pipeline; after
+        // the deferred programs, what blends is the pack's translucent entity program's. Pipelines whose shader does
+        // more than draw a lit texture keep the game's.
+        List<String> hand = new ArrayList<>();
+        List<String> translucent = new ArrayList<>();
+        for (RenderPipeline pipeline : allPipelines()) {
+            if (plainEntity(pipeline)) {
                 register(pipeline, DrawKind.HAND);
+                hand.add(pipeline.getLocation().getPath());
+                if (pipeline.getColorTargetStates().get(0).blendFunction().isPresent()) {
+                    register(pipeline, DrawKind.TRANSLUCENT_ENTITY);
+                    translucent.add(pipeline.getLocation().getPath());
+                }
             }
         }
+        AfterglowMod.LOGGER.debug("Entity pipelines the hand program draws: {}; the translucent entity program: {}", hand, translucent);
+    }
+
+    private static List<RenderPipeline> allPipelines() {
+        List<RenderPipeline> all = new ArrayList<>();
+        for (Field field : RenderPipelines.class.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers()) && field.getType() == RenderPipeline.class) {
+                try {
+                    all.add((RenderPipeline) field.get(null));
+                } catch (IllegalAccessException | RuntimeException e) {
+                    // Not readable: the game draws it.
+                }
+            }
+        }
+        return all;
+    }
+
+    /** An entity-format pipeline that only draws a lit texture: the shaders of the solid entity or the item pipeline. */
+    static boolean plainEntity(RenderPipeline pipeline) {
+        if (!pipeline.getVertexFormatBindings().equals(RenderPipelines.ENTITY_SOLID.getVertexFormatBindings())
+                || pipeline.getColorTargetStates().size() != 1) {
+            return false;
+        }
+        boolean shaders = pipeline.getShaders().equals(RenderPipelines.ENTITY_SOLID.getShaders())
+            || pipeline.getShaders().equals(RenderPipelines.ITEM_CUTOUT.getShaders());
+        return shaders && pipeline.getShaderDefines().flags().stream().noneMatch(SPECIAL_DEFINES::contains);
     }
 
     private VanillaMapping() {}

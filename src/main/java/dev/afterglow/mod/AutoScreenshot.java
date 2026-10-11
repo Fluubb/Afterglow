@@ -62,10 +62,15 @@ final class AutoScreenshot {
                     default -> net.minecraft.client.CameraType.FIRST_PERSON;
                 });
             }
-            // -Dafterglow.screenshotCommand="time set midnight" runs a command as the player; the world must allow cheats.
+            // -Dafterglow.screenshotCommand="time set midnight" runs a command as the player; the world must allow
+            // cheats. Several commands are separated by semicolons.
             String command = System.getProperty("afterglow.screenshotCommand");
             if (command != null && Minecraft.getInstance().player != null) {
-                Minecraft.getInstance().player.connection.sendCommand(command);
+                for (String part : command.split(";")) {
+                    if (!part.isBlank()) {
+                        Minecraft.getInstance().player.connection.sendCommand(part.trim());
+                    }
+                }
             }
         }
         String name = System.getProperty("afterglow.screenshotName", "shot");
