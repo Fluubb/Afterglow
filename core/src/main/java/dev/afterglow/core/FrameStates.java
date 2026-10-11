@@ -16,7 +16,9 @@ public final class FrameStates {
 
         float angle = Celestial.celestialAngle(in.dayTime());
         float sunAngle = Celestial.sunAngle(angle);
-        Vector3f sun = Celestial.sunDirection(modelView, angle, new Vector3f());
+        ShadowSettings shadow = in.shadow() == null ? ShadowSettings.DEFAULT : in.shadow();
+        ShadowMatrices shadowMatrices = ShadowMatrices.compute(angle, shadow, camera);
+        Vector3f sun = Celestial.sunDirection(modelView, angle, shadow.sunPathRotation(), new Vector3f());
         Vector3f moon = new Vector3f(sun).negate();
         Vector3f up = modelView.transformDirection(new Vector3f(0, 100, 0));
         float daylight = Math.clamp((float) Math.cos(angle * Math.PI * 2) * 2f + 0.5f, 0f, 1f);
@@ -52,7 +54,9 @@ public final class FrameStates {
             previous == null ? sky : ease(previous.eyeBrightnessM(), sky, dt, 5f, 5f),
             previous == null ? skyFull : ease(previous.eyeBrightnessM2(), skyFull, dt, 2f, 2f),
             previous == null ? caveTarget : ease(previous.caveLight(), caveTarget, dt, 6f, 12f),
-            previous == null ? dt : ease(previous.frameTimeSmooth(), dt, dt, 5f, 5f));
+            previous == null ? dt : ease(previous.frameTimeSmooth(), dt, dt, 5f, 5f),
+            shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
+            shadowMatrices.projection(), shadowMatrices.projectionInverse());
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */

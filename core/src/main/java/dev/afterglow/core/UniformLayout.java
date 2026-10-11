@@ -91,6 +91,11 @@ public final class UniformLayout {
         add("framemod600", Type.FLOAT, state -> (float) (state.frameCounter() % 600));
         add("eyeBrightness", Type.IVEC2, FrameState::eyeBrightness);
         add("eyeBrightnessSmooth", Type.IVEC2, FrameState::eyeBrightnessSmooth);
+        // Slice 7. Appended, so no earlier member moves.
+        add("shadowModelView", Type.MAT4, FrameState::shadowModelView);
+        add("shadowModelViewInverse", Type.MAT4, FrameState::shadowModelViewInverse);
+        add("shadowProjection", Type.MAT4, FrameState::shadowProjection);
+        add("shadowProjectionInverse", Type.MAT4, FrameState::shadowProjectionInverse);
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {

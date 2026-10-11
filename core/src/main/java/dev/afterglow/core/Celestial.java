@@ -22,8 +22,14 @@ public final class Celestial {
 
     /** View-space direction to the sun, length 100. */
     public static Vector3f sunDirection(Matrix4fc modelView, float celestialAngle, Vector3f dest) {
+        return sunDirection(modelView, celestialAngle, 0f, dest);
+    }
+
+    /** As above, with the sun's path tilted by the pack's sunPathRotation, in degrees. */
+    public static Vector3f sunDirection(Matrix4fc modelView, float celestialAngle, float sunPathRotation, Vector3f dest) {
         return new Matrix4f(modelView)
             .rotateY((float) Math.toRadians(-90))
+            .rotateZ((float) Math.toRadians(sunPathRotation))
             .rotateX(celestialAngle * (float) (Math.PI * 2))
             .transformDirection(dest.set(0, 100, 0));
     }

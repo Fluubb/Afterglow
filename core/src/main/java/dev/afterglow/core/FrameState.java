@@ -23,7 +23,8 @@ public record FrameState(
     Matrix4fc gbufferProjection, Matrix4fc gbufferProjectionInverse, Matrix4fc gbufferPreviousProjection,
     float fogStart, float fogEnd, float screenBrightness, float cloudHeight,
     Vector2ic eyeBrightness, Vector2fc eyeBrightnessSmoothExact,
-    float rainFactor, float eyeBrightnessM, float eyeBrightnessM2, float caveLight, float frameTimeSmooth) {
+    float rainFactor, float eyeBrightnessM, float eyeBrightnessM2, float caveLight, float frameTimeSmooth,
+    Matrix4fc shadowModelView, Matrix4fc shadowModelViewInverse, Matrix4fc shadowProjection, Matrix4fc shadowProjectionInverse) {
 
     /** gl_Fog.scale: 1 / (end - start), and 0 when there is no distance between them. */
     public float fogScale() {

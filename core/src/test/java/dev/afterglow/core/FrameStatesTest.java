@@ -93,7 +93,7 @@ class FrameStatesTest {
     static FrameInputs inputs(Vector3f camera, int frame, float frameTime, int skyLight, Vector3f fogColor) {
         Matrix4f vanilla = new Matrix4f().setPerspective(FOV, ASPECT, 256f, 0.05f, true);
         return new FrameInputs(1920, 1080, vanilla, true, new Matrix4f().rotateY(1f), camera, 256f, 30000L, 0.5f, 0,
-            frame, frameTime, 2f, 8f, 136f, fogColor, 32, skyLight, 0.75f, 192f);
+            frame, frameTime, 2f, 8f, 136f, fogColor, 32, skyLight, 0.75f, 192f, null);
     }
 
     @Test
@@ -182,5 +182,25 @@ class FrameStatesTest {
         assertTrue(new Vector3f(real.fogColor()).equals(new Vector3f(0.1f, 0.2f, 0.3f), 1e-6f));
         assertFalse(new Vector3f(approximated.fogColor()).equals(new Vector3f(0.1f, 0.2f, 0.3f), 1e-3f));
         assertTrue(new Vector3f(real.skyColor()).equals(new Vector3f(approximated.skyColor()), 1e-6f), "skyColor is not changed");
+    }
+
+    @Test
+    void sunPathRotationTiltsTheSunSideways() {
+        Vector3f noon = Celestial.sunDirection(new Matrix4f(), 0f, -40f, new Vector3f());
+        // Tilted about the east-west axis the sun travels along: noon is no longer straight up.
+        assertEquals(100f * (float) Math.cos(Math.toRadians(40)), noon.y, 1e-2f);
+        assertEquals(100f, noon.length(), 1e-2f);
+        assertTrue(Math.abs(noon.z) > 60f, noon.toString());
+    }
+
+    @Test
+    void frameStateCarriesTheShadowMatrices() {
+        FrameState s = FrameStates.compute(inputs(new Vector3f(1, 64, 1), 0), null);
+        ShadowMatrices expected = ShadowMatrices.compute(Celestial.celestialAngle(30000L), ShadowSettings.DEFAULT,
+            new Vector3f(1, 64, 1));
+        assertMatrixEquals(expected.modelView(), new Matrix4f(s.shadowModelView()));
+        assertMatrixEquals(expected.projection(), new Matrix4f(s.shadowProjection()));
+        assertMatrixEquals(expected.modelViewInverse(), new Matrix4f(s.shadowModelViewInverse()));
+        assertMatrixEquals(expected.projectionInverse(), new Matrix4f(s.shadowProjectionInverse()));
     }
 }
