@@ -156,8 +156,10 @@ public final class PackManager {
             }
         }
         depthCaptured = false;
-        if (AutoScreenshot.ENABLED) {
-            autoScreenshot.frame(gameDir);
+        if (AutoScreenshot.ENABLED && autoScreenshot.frame(gameDir)) {
+            // For the comparison picture only: off in memory, not written to the config file.
+            config.enabled = false;
+            BlockIds.clear();
         }
         showPendingMessage();
     }

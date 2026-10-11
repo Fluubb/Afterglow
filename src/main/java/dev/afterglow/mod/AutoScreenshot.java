@@ -5,18 +5,23 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 
 /**
- * Optional screenshot taken by the game itself, for checking a pack without a person at the keyboard or a
+ * Optional screenshots taken by the game itself, for checking a pack without a person at the keyboard or a
  * visible window. -Dafterglow.screenshotAfter=SECONDS saves screenshots/afterglow-auto-NAME.png that many
  * seconds after the first level frame; NAME comes from -Dafterglow.screenshotName (default "shot").
+ * With -Dafterglow.screenshotCompare=true the pack is then switched off for the rest of the session and
+ * afterglow-auto-NAME-off.png is saved two seconds later: the same view with and without the pack.
  */
 final class AutoScreenshot {
     private static final double AFTER_SECONDS = parse(System.getProperty("afterglow.screenshotAfter"));
     static final boolean ENABLED = AFTER_SECONDS > 0;
+    private static final boolean COMPARE = Boolean.getBoolean("afterglow.screenshotCompare");
+    private static final double COMPARE_DELAY_SECONDS = 2;
     /** The picture is a quarter of the window in each direction: enough to judge, small enough to read back. */
     private static final int DOWNSCALE = 4;
 
     private long firstFrameNanos;
-    private boolean taken;
+    private long firstShotNanos;
+    private int taken;
 
     private static double parse(String value) {
         try {
@@ -26,22 +31,44 @@ final class AutoScreenshot {
         }
     }
 
-    /** Called once per level frame, after the pack's programs have run. */
-    void frame(Path gameDir) {
-        if (taken) {
-            return;
+    /**
+     * Called once per level frame, after the pack's programs have run. Returns true on the one frame after which
+     * the caller should switch the pack off for the comparison picture.
+     */
+    boolean frame(Path gameDir) {
+        if (taken == 2 || (taken == 1 && !COMPARE)) {
+            return false;
         }
         long now = System.nanoTime();
         if (firstFrameNanos == 0) {
             firstFrameNanos = now;
+            // -Dafterglow.screenshotPitch=DEGREES turns the player's head first (negative looks up), to get sky
+            // or ground into the picture when nobody is there to move the mouse.
+            String pitch = System.getProperty("afterglow.screenshotPitch");
+            if (pitch != null && Minecraft.getInstance().player != null) {
+                Minecraft.getInstance().player.setXRot((float) parse(pitch));
+            }
         }
-        if ((now - firstFrameNanos) / 1.0e9 < AFTER_SECONDS) {
-            return;
+        String name = System.getProperty("afterglow.screenshotName", "shot");
+        if (taken == 0) {
+            if ((now - firstFrameNanos) / 1.0e9 < AFTER_SECONDS) {
+                return false;
+            }
+            taken = 1;
+            firstShotNanos = now;
+            grab(gameDir, "afterglow-auto-" + name + ".png");
+            return COMPARE;
         }
-        taken = true;
-        String name = "afterglow-auto-" + System.getProperty("afterglow.screenshotName", "shot") + ".png";
+        if ((now - firstShotNanos) / 1.0e9 >= COMPARE_DELAY_SECONDS) {
+            taken = 2;
+            grab(gameDir, "afterglow-auto-" + name + "-off.png");
+        }
+        return false;
+    }
+
+    private static void grab(Path gameDir, String file) {
         try {
-            Screenshot.grab(gameDir.toFile(), name, Minecraft.getInstance().gameRenderer.mainRenderTarget(), DOWNSCALE,
+            Screenshot.grab(gameDir.toFile(), file, Minecraft.getInstance().gameRenderer.mainRenderTarget(), DOWNSCALE,
                 message -> AfterglowMod.LOGGER.info("Automatic screenshot: {}", message.getString()));
         } catch (RuntimeException e) {
             AfterglowMod.LOGGER.warn("Automatic screenshot failed", e);
