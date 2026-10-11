@@ -14,9 +14,9 @@ public final class ProgramSelector {
 
     private ProgramSelector() {}
 
-    /** The pack program that draws this kind, or empty when vanilla's shaders should be used. */
-    public static Optional<String> select(DrawKind kind, Set<String> available) {
-        String specific = switch (kind) {
+    /** The program written for this kind and nothing else; the shared programs are what a pack falls back on. */
+    public static String specific(DrawKind kind) {
+        return switch (kind) {
             case TERRAIN -> "gbuffers_terrain";
             case ENTITY -> "gbuffers_entities";
             case TRANSLUCENT_TERRAIN -> "gbuffers_water";
@@ -24,6 +24,11 @@ public final class ProgramSelector {
             case SKY_TEXTURED -> "gbuffers_skytextured";
             case HAND -> "gbuffers_hand";
         };
+    }
+
+    /** The pack program that draws this kind, or empty when vanilla's shaders should be used. */
+    public static Optional<String> select(DrawKind kind, Set<String> available) {
+        String specific = specific(kind);
         if (available.contains(specific)) {
             return Optional.of(specific);
         }

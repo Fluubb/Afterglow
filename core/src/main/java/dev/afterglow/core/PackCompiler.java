@@ -340,10 +340,52 @@ public final class PackCompiler {
         return targets;
     }
 
+    /** One kind cannot be drawn by the program selected for it; the game draws that kind and the pack goes on. */
+    private static final class KindUnusable extends Exception {
+        final DrawKind kind;
+        final String warning;
+
+        KindUnusable(DrawKind kind, String warning) {
+            this.kind = kind;
+            this.warning = warning;
+        }
+    }
+
+    /**
+     * A program a pack wrote for one kind must work, or the pack's gbuffer programs are skipped. A shared program
+     * that only now also serves the sky or the hand, and cannot, is simply not used for it: that kind is left out
+     * and the rest compiled again, since a stage's attachments depend on which kinds it has.
+     */
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
                                             String macros, Map<Integer, BufferFormat> formats, Set<String> unknown,
                                             List<String> warnings, boolean shadowPass)
             throws PackException {
+        Set<DrawKind> leftToTheGame = java.util.EnumSet.noneOf(DrawKind.class);
+        List<String> kindWarnings = new ArrayList<>();
+        while (true) {
+            Map<Integer, BufferFormat> attemptFormats = new HashMap<>(formats);
+            Set<String> attemptUnknown = new LinkedHashSet<>(unknown);
+            List<String> attemptWarnings = new ArrayList<>(warnings);
+            try {
+                Gbuffers gbuffers = compileGbufferKinds(pack, validator, vanillaIncludes, macros, attemptFormats,
+                    attemptUnknown, attemptWarnings, shadowPass, leftToTheGame);
+                formats.putAll(attemptFormats);
+                unknown.addAll(attemptUnknown);
+                warnings.clear();
+                warnings.addAll(attemptWarnings);
+                warnings.addAll(kindWarnings);
+                return gbuffers;
+            } catch (KindUnusable e) {
+                leftToTheGame.add(e.kind);
+                kindWarnings.add(e.warning);
+            }
+        }
+    }
+
+    private static Gbuffers compileGbufferKinds(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
+                                                String macros, Map<Integer, BufferFormat> formats, Set<String> unknown,
+                                                List<String> warnings, boolean shadowPass, Set<DrawKind> leftToTheGame)
+            throws PackException, KindUnusable {
         // Gbuffer programs: first decide the pass's attachments, then rewrite each program for each kind.
         Map<String, ShaderPack.ProgramSource> byName = new LinkedHashMap<>();
         pack.gbufferPrograms().forEach(p -> byName.put(p.name(), p));
@@ -354,7 +396,7 @@ public final class PackCompiler {
             stageSets.put(stage, new TreeSet<>());
         }
         for (DrawKind kind : DrawKind.values()) {
-            Optional<String> name = ProgramSelector.select(kind, byName.keySet());
+            Optional<String> name = leftToTheGame.contains(kind) ? Optional.empty() : ProgramSelector.select(kind, byName.keySet());
             if (name.isEmpty()) {
                 continue;
             }
@@ -387,112 +429,119 @@ public final class PackCompiler {
         for (Map.Entry<DrawKind, ShaderPack.ProgramSource> entry : selected.entrySet()) {
             DrawKind kind = entry.getKey();
             ShaderPack.ProgramSource program = entry.getValue();
-            VertexLayout layout = VertexLayout.of(kind);
-            // Each stage has its own attachments: a program's slots and what it may sample follow its stage.
-            int[] targets = stageTargets.get(kind.stage());
-            int[] drawBuffers = gbufferDirectives.get(program.name()).drawBuffers();
-            int[] slots = new int[drawBuffers.length];
-            for (int i = 0; i < drawBuffers.length; i++) {
-                slots[i] = java.util.Arrays.binarySearch(targets, drawBuffers[i]);
-            }
-            String vertexFile = "shaders/" + program.name() + ".vsh";
-            String fragmentFile = "shaders/" + program.name() + ".fsh";
-            GlslRewriter.Result vertex;
-            GlslRewriter.Result fragment;
             try {
-                vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, layout, new int[0],
-                    GlslRewriter.Varyings.NONE);
-            } catch (PackException e) {
-                throw new PackException(e.getMessage(), vertexFile, 0);
-            }
-            try {
-                fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, layout, slots,
-                    vertex.varyings());
-            } catch (PackException e) {
-                throw new PackException(e.getMessage(), fragmentFile, 0);
-            }
-            String vertexSource = withDefines(vertex.source(), macros);
-            String fragmentSource = withAlphaTest(withDefines(fragment.source(), macros), pack.geometryStates(), program.name());
-            List<GeometryStates.Blend> blends = blendsOf(pack.geometryStates(), program.name(), drawBuffers, warnings);
-            Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
-            samplers.addAll(fragment.samplers());
-            for (String sampler : samplers) {
-                if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
-                    continue;
+                VertexLayout layout = VertexLayout.of(kind);
+                // Each stage has its own attachments: a program's slots and what it may sample follow its stage.
+                int[] targets = stageTargets.get(kind.stage());
+                int[] drawBuffers = gbufferDirectives.get(program.name()).drawBuffers();
+                int[] slots = new int[drawBuffers.length];
+                for (int i = 0; i < drawBuffers.length; i++) {
+                    slots[i] = java.util.Arrays.binarySearch(targets, drawBuffers[i]);
                 }
-                // Anything attached to the open pass cannot be read in it: its targets and its depth.
-                int slot = SamplerNames.resolve(sampler);
-                if (slot >= 0 && java.util.Arrays.binarySearch(targets, slot) >= 0) {
-                    throw new PackException("sampler " + sampler + " reads colour buffer " + slot
-                        + ", which the gbuffer pass is writing", fragmentFile, 0);
-                }
-                // A stage after the opaque one may read the depth captured before it; nothing may read the depth being written.
-                boolean captured = slot == SamplerNames.DEPTH_NO_TRANSLUCENTS || slot == SamplerNames.DEPTH_NO_HAND;
-                if (slot == SamplerNames.DEPTH || (captured && !kind.stage().afterOpaque())) {
-                    throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
-                        fragmentFile, 0);
-                }
-                if (slot == SamplerNames.UNSUPPORTED) {
-                    String warning = program.name() + " samples " + sampler + ", which Afterglow does not provide; it reads as black";
-                    if (!warnings.contains(warning)) {
-                        warnings.add(warning);
-                    }
-                }
-            }
-            if (kind.isSky()) {
-                // The sky's pipelines bind no lightmap, and only the sun and moon have a texture.
-                String missing = samplers.contains("Sampler2") ? "the lightmap"
-                    : kind != DrawKind.SKY_TEXTURED && samplers.contains("Sampler0") ? "a texture" : null;
-                if (missing != null) {
-                    warnings.add(program.name() + " is not used for " + kind.description() + ": it samples " + missing
-                        + ", which that part of the sky is drawn without");
-                    continue;
-                }
-            }
-            warnAboutShadowSamplers(program.name(), samplers, shadowPass, warnings);
-            // Validate the forms vanilla compiles: terrain with and without multi-draw, both with a cutout.
-            List<String> forms = kind.isTerrain()
-                ? List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n")
-                : List.of("#define ALPHA_CUTOUT 0.5\n");
-            for (String defines : forms) {
-                check(validator, IncludeExpander.expand(withDefines(fragmentSource, defines), vanillaIncludes),
-                    Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
-                check(validator, IncludeExpander.expand(withDefines(vertexSource, defines), vanillaIncludes),
-                    Stage.VERTEX, program.name(), program.vertex(), vertexFile);
-            }
-            String quadFetchVertex = null;
-            boolean readsBlockId = false;
-            if (kind.isTerrain()) {
-                // The generated main assigns mc_Entity exactly when the pack declares that attribute.
-                readsBlockId = vertex.source().contains("mc_Entity = ");
-                GlslRewriter.Result fetch;
+                String vertexFile = "shaders/" + program.name() + ".vsh";
+                String fragmentFile = "shaders/" + program.name() + ".fsh";
+                GlslRewriter.Result vertex;
+                GlslRewriter.Result fragment;
                 try {
-                    fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX,
-                        VertexLayout.terrainQuadFetch(kind), new int[0], GlslRewriter.Varyings.NONE);
+                    vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, layout, new int[0],
+                        GlslRewriter.Varyings.NONE);
                 } catch (PackException e) {
                     throw new PackException(e.getMessage(), vertexFile, 0);
                 }
-                if (fetch.usesQuadFetch()) {
-                    String fetchSource = withDefines(fetch.source(), macros);
-                    try {
-                        for (String defines : forms) {
-                            check(validator, IncludeExpander.expand(withDefines(fetchSource, defines), vanillaIncludes),
-                                Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+                try {
+                    fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, layout, slots,
+                        vertex.varyings());
+                } catch (PackException e) {
+                    throw new PackException(e.getMessage(), fragmentFile, 0);
+                }
+                String vertexSource = withDefines(vertex.source(), macros);
+                String fragmentSource = withAlphaTest(withDefines(fragment.source(), macros), pack.geometryStates(), program.name());
+                List<GeometryStates.Blend> blends = blendsOf(pack.geometryStates(), program.name(), drawBuffers, warnings);
+                Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
+                samplers.addAll(fragment.samplers());
+                for (String sampler : samplers) {
+                    if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+                        continue;
+                    }
+                    // Anything attached to the open pass cannot be read in it: its targets and its depth.
+                    int slot = SamplerNames.resolve(sampler);
+                    if (slot >= 0 && java.util.Arrays.binarySearch(targets, slot) >= 0) {
+                        throw new PackException("sampler " + sampler + " reads colour buffer " + slot
+                            + ", which the gbuffer pass is writing", fragmentFile, 0);
+                    }
+                    // A stage after the opaque one may read the depth captured before it; nothing may read the depth being written.
+                    boolean captured = slot == SamplerNames.DEPTH_NO_TRANSLUCENTS || slot == SamplerNames.DEPTH_NO_HAND;
+                    if (slot == SamplerNames.DEPTH || (captured && !kind.stage().afterOpaque())) {
+                        throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
+                            fragmentFile, 0);
+                    }
+                    if (slot == SamplerNames.UNSUPPORTED) {
+                        String warning = program.name() + " samples " + sampler + ", which Afterglow does not provide; it reads as black";
+                        if (!warnings.contains(warning)) {
+                            warnings.add(warning);
                         }
-                        quadFetchVertex = fetchSource;
-                    } catch (PackException e) {
-                        // The program still runs with the constant normal and tangent it had before this variant existed.
-                        warnings.add(program.name() + ": per-quad normals, tangents and mid-texture coordinates are off: "
-                            + e.getMessage());
                     }
                 }
+                if (kind.isSky()) {
+                    // The sky's pipelines bind no lightmap, and only the sun and moon have a texture.
+                    String missing = samplers.contains("Sampler2") ? "the lightmap"
+                        : kind != DrawKind.SKY_TEXTURED && samplers.contains("Sampler0") ? "a texture" : null;
+                    if (missing != null) {
+                        throw new KindUnusable(kind, program.name() + " is not used for " + kind.description() + ": it samples "
+                            + missing + ", which that part of the sky is drawn without");
+                    }
+                }
+                warnAboutShadowSamplers(program.name(), samplers, shadowPass, warnings);
+                // Validate the forms vanilla compiles: terrain with and without multi-draw, both with a cutout.
+                List<String> forms = kind.isTerrain()
+                    ? List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n")
+                    : List.of("#define ALPHA_CUTOUT 0.5\n");
+                for (String defines : forms) {
+                    check(validator, IncludeExpander.expand(withDefines(fragmentSource, defines), vanillaIncludes),
+                        Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
+                    check(validator, IncludeExpander.expand(withDefines(vertexSource, defines), vanillaIncludes),
+                        Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+                }
+                String quadFetchVertex = null;
+                boolean readsBlockId = false;
+                if (kind.isTerrain()) {
+                    // The generated main assigns mc_Entity exactly when the pack declares that attribute.
+                    readsBlockId = vertex.source().contains("mc_Entity = ");
+                    GlslRewriter.Result fetch;
+                    try {
+                        fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX,
+                            VertexLayout.terrainQuadFetch(kind), new int[0], GlslRewriter.Varyings.NONE);
+                    } catch (PackException e) {
+                        throw new PackException(e.getMessage(), vertexFile, 0);
+                    }
+                    if (fetch.usesQuadFetch()) {
+                        String fetchSource = withDefines(fetch.source(), macros);
+                        try {
+                            for (String defines : forms) {
+                                check(validator, IncludeExpander.expand(withDefines(fetchSource, defines), vanillaIncludes),
+                                    Stage.VERTEX, program.name(), program.vertex(), vertexFile);
+                            }
+                            quadFetchVertex = fetchSource;
+                        } catch (PackException e) {
+                            // The program still runs with the constant normal and tangent it had before this variant existed.
+                            warnings.add(program.name() + ": per-quad normals, tangents and mid-texture coordinates are off: "
+                                + e.getMessage());
+                        }
+                    }
+                }
+                anyReadsBlockId |= readsBlockId;
+                unknown.addAll(vertex.unknownUniforms());
+                unknown.addAll(fragment.unknownUniforms());
+                gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertexSource, fragmentSource, drawBuffers,
+                    List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
+                    readsBlockId, blends));
+            } catch (PackException e) {
+                boolean shared = !program.name().equals(ProgramSelector.specific(kind));
+                if (shared && (kind.isSky() || kind == DrawKind.HAND)) {
+                    throw new KindUnusable(kind, program.name() + " is not used for " + kind.description() + ": " + e.getMessage());
+                }
+                throw e;
             }
-            anyReadsBlockId |= readsBlockId;
-            unknown.addAll(vertex.unknownUniforms());
-            unknown.addAll(fragment.unknownUniforms());
-            gbufferPrograms.add(new GbufferProgram(kind, program.name(), vertexSource, fragmentSource, drawBuffers,
-                List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
-                readsBlockId, blends));
         }
         return new Gbuffers(List.copyOf(gbufferPrograms), stageTargets, anyReadsBlockId);
     }

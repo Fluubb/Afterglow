@@ -152,6 +152,37 @@ class SkyHandStageTest {
         assertTrue(of(pack, DrawKind.TERRAIN).isPresent());
         assertTrue(pack.warnings().stream().anyMatch(w -> w.contains("gbuffers_textured is not used for the sun and moon")),
             pack.warnings().toString());
+        assertArrayEquals(new int[0], pack.skyTargets(), "a stage with no usable program has no attachments");
+    }
+
+    @Test
+    void aSharedProgramThatCannotDrawTheSkyOrHandLeavesThemToTheGame(@TempDir Path tmp) throws Exception {
+        // Before the sky and hand kinds existed this pack loaded: gbuffers_textured was not selected for anything.
+        program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
+        program(tmp, "gbuffers_entities", GbufferSamplersTest.fragment("0"));
+        program(tmp, "gbuffers_water", GbufferSamplersTest.fragment("0"));
+        program(tmp, "gbuffers_textured", GbufferSamplersTest.fragment("03", "depthtex0"));
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertEquals(List.of(DrawKind.TERRAIN, DrawKind.ENTITY, DrawKind.TRANSLUCENT_TERRAIN),
+            pack.gbufferPrograms().stream().map(GbufferProgram::kind).toList());
+        assertArrayEquals(new int[0], pack.skyTargets());
+        assertArrayEquals(new int[0], pack.handTargets());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.startsWith("gbuffers_textured is not used for the hand: ")
+            && w.contains("reads the depth buffer")), pack.warnings().toString());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.startsWith("gbuffers_textured is not used for the sun and moon: ")),
+            pack.warnings().toString());
+    }
+
+    @Test
+    void aHandProgramOfItsOwnThatDoesNotCompileStillFollowsTheGbufferRule(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
+        program(tmp, "gbuffers_hand", GbufferSamplersTest.fragment("0", "depthtex0"));
+        Files.writeString(tmp.resolve("shaders/final.fsh"),
+            "uniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n");
+        CompiledPack pack = compile(tmp);
+        assertNotNull(pack.gbufferError());
+        assertTrue(pack.gbufferPrograms().isEmpty());
     }
 
     @Test

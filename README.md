@@ -4,7 +4,7 @@ Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan render
 backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
 Status: slice 9. A pack's `gbuffers_skybasic` and `gbuffers_skytextured` programs draw the sky, the stars, the sunrise,
-the sun and the moon, in the game's sky pass, and its `gbuffers_hand` program draws the hand and what it holds, in the
+the sun and the moon, in the game's sky pass (the sunrise has not been in a picture yet), and its `gbuffers_hand` program draws the hand and what it holds, in the
 game's hand pass. The hand's depth then reaches the pack's later programs in the range packs recognise a hand by
 (0.4375 to 0.5625, in `depthtex0` and `depthtex1`; `depthtex2` stays without the hand). `clouds=off`, `sun=false` and
 `moon=false` in `shaders.properties` are honoured: the game's clouds, sun or moon are left out while the pack is on
@@ -117,13 +117,14 @@ One published pack has been tried so far. It runs in part.
   shadows cast by terrain. Water is the pack's: clear at the shore, reflecting the hills and the sky further out, with a
   visible surface pattern. There is one set of clouds, the pack's own (blocky by the pack's design, with soft lit
   edges): the pack sets `clouds=off` and vanilla's are no longer drawn on top of them. The hand is lit by the pack,
-  warm in sunlight and dim at night, and is no longer fogged, reflected over or tinted under water as if it were
-  the world behind it. At noon the pack's round sun and its glare are overhead with no vanilla square; at midnight
+  warm in sunlight and dim at night, empty or holding a block, an enchanted sword or a map item, and above water it no longer takes the water's
+  reflections and fog as if it were the world behind it. It has not been looked at under water since. At noon the pack's round sun and its glare are overhead with no vanilla square; at midnight
   the pack's stars are there. The moon was behind a cloud in the one night picture looking up, so the pack's moon
-  has not been seen. Sky grading and tone mapping are there as before. Under water the pack's fog and light
-  shafts are there, and a cow, a hostile mob and the player in third person are lit by the pack's entity program (from
-  the user's screenshots and one taken by the game). Checked from screenshots, around midday and at midnight,
-  standing by a lake; the hand has been seen empty and holding a block, but not in motion.
+  has not been seen. Sky grading and tone mapping are there as before. In the user's screenshots
+  taken before this slice, the pack's fog and light shafts are there under water, small particles there show as
+  dark squares, and a cow and another mob are lit by the pack's entity program; in one the game saved, so is the
+  player in third person. Checked from screenshots, around midday and at midnight, standing by a lake; a sunrise
+  and the hand in motion have not been looked at.
 - Load time: 2.3 to 2.4 seconds from opening the zip to the programs being ready (2,274 and 2,423 ms), over the
   budget of two seconds; a copy of the pack without its sky and hand programs took 2.0 (1,994 ms) in the same
   sitting. The game then compiles pipeline variants, which freezes the first frame: 102 for each stage of the main
@@ -159,8 +160,7 @@ What still differs from the pack on Iris:
   available: Afterglow has colour buffers 0 to 7.
 - Weather, block entities, translucent entities, glint, beacon beams and lines are drawn by the game: the pack
   has separate programs for them that Afterglow does not load. Things drawn by the game sit in a picture the pack
-  then tone-maps as if it had lit them, so they can look flatter or brighter than the pack intends. Small
-  particles under water show as dark squares.
+  then tone-maps as if it had lit them, so they can look flatter or brighter than the pack intends.
 - The hand is drawn after the pack's deferred programs and after translucent terrain, where Iris draws it before
   them: what the deferred programs add to solid things (ambient occlusion, reflections on a held item) does not
   reach the hand. Its depth is put in the hand's range afterwards, for the composite programs; inside
