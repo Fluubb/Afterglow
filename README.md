@@ -76,16 +76,18 @@ One published pack has been tried so far. It runs in part.
 
 - How to run it: set `"pack"` to the zip and add `"options": {"SHADOW_QUALITY": "-1"}` to `config/afterglow.json`.
   With the pack's default (shadows on) it stops at its shadow samplers, because Afterglow has no shadow pass.
-- Result: it loads with no errors and runs every program Afterglow can load: `gbuffers_basic`, `gbuffers_terrain`,
-  `gbuffers_textured` and `gbuffers_entities` in the game's main pass, then `deferred1`, `composite`, `composite1`,
-  `composite3` to `composite7` and `final`.
-- What is on screen: terrain and entities lit by the pack (warm sunlight on lit faces, darker shaded sides and
-  caves), the pack's volumetric clouds, sun glare, sky grading and tone mapping. Water, the hand, the sky itself
-  and vanilla's flat clouds are still drawn by the game. Checked from screenshots the game saved itself, with
-  the pack on and off from the same view; nobody has looked at it in motion yet.
+- Result: it loads with no errors. `gbuffers_terrain` and `gbuffers_entities` run in the game's main pass, then
+  `deferred1`, `composite`, `composite1`, `composite3` to `composite7` and `final`. The pack's `gbuffers_basic` and
+  `gbuffers_textured` also compile but are not used: Afterglow has two kinds of draw, terrain and entities, and
+  the pack's specific programs take both.
+- What is on screen: terrain lit by the pack (warm sunlight on lit faces, darker shaded sides and caves), the
+  pack's volumetric clouds, sun glare, sky grading and tone mapping. Entities go through the pack's program too,
+  but none has been in a picture yet. Water, the hand, the sky itself and vanilla's flat clouds are still drawn
+  by the game. Checked from screenshots the game saved itself, with the pack on and off from the same view;
+  nobody has looked at it in motion yet.
 - Load time: 1,505 ms from opening the zip to the programs being ready, against a budget of two seconds. The game
-  then takes about 4.7 seconds to compile the 102 pipeline variants for the gbuffer programs, which freezes the
-  first frame.
+  then compiles 102 pipeline variants for the gbuffer programs, which freezes the first frame: 1.2 seconds in
+  one run and 4.7 in another.
 - Frame time: 5.9 ms with the pack against about 1.0 ms without, at 3440x1440 on the development machine.
 
 What still differs from the pack on Iris:

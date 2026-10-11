@@ -25,7 +25,8 @@ class GbufferTexturesPackTest {
             assertEquals(1, compiled.gbufferPrograms().size());
             GbufferProgram terrain = compiled.gbufferPrograms().get(0);
             assertEquals(DrawKind.TERRAIN, terrain.kind());
-            assertEquals(Set.of("Sampler0", "noisetex", "colortex4"), Set.copyOf(terrain.samplers()));
+            assertEquals(Set.of("Sampler0", "noisetex", "colortex4", "colortex5"), Set.copyOf(terrain.samplers()));
+            assertEquals(2, compiled.programs().size(), "composite fills colortex5 for the next frame, final shows the result");
             assertArrayEquals(new int[] {0}, compiled.gbufferTargets());
         }
     }
