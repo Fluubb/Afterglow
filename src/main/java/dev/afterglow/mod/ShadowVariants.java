@@ -1,0 +1,146 @@
+package dev.afterglow.mod;
+
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+import dev.afterglow.core.PackCompiler;
+import dev.afterglow.core.PackCompiler.GbufferProgram;
+import dev.afterglow.core.PackException;
+import dev.afterglow.core.UniformLayout;
+import dev.afterglow.core.VertexLayout;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
+
+/** The terrain pipelines as the shadow pass needs them: the pack's shadow program, two colour targets, own depth test. */
+final class ShadowVariants implements VariantSource, AutoCloseable {
+    /** Nearer to the light wins, whatever depth convention the game's own passes use. */
+    private static final DepthStencilState DEPTH = new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true);
+
+    private final GbufferProgram program;
+    private final GpuFormat[] formats;
+    private final int generation;
+    private final boolean zZeroToOne;
+    private final Map<RenderPipeline, CompiledRenderPipeline> byOriginal = new IdentityHashMap<>();
+    private final Set<CompiledRenderPipeline> quads = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    ShadowVariants(GbufferProgram program, GpuFormat color0, GpuFormat color1, int generation, boolean zZeroToOne) {
+        this.program = program;
+        this.formats = new GpuFormat[] {color0, color1};
+        this.generation = generation;
+        this.zZeroToOne = zZeroToOne;
+    }
+
+    /** Compiles every variant up front. A failure is the shadow pass's, not the pack's: the caller decides. */
+    void warm() throws PackException {
+        String defines = zZeroToOne ? "#define AFTERGLOW_Z_ZERO_TO_ONE\n" : "";
+        PipelineVariants.PackSource source = new PipelineVariants.PackSource(PipelineVariants.vanillaSource());
+        Identifier plain = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/shadow");
+        source.put(plain, PackCompiler.withDefines(program.vertexSource(), defines), program.fragmentSource());
+        Identifier fetch = null;
+        if (program.quadFetchVertexSource() != null && TerrainData.quadFetchAvailable()) {
+            fetch = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/shadow_quads");
+            source.put(fetch, PackCompiler.withDefines(program.quadFetchVertexSource(), defines), program.fragmentSource());
+        }
+        ColorTargetState[] states = new ColorTargetState[2];
+        for (int slot = 0; slot < 2; slot++) {
+            boolean written = false;
+            for (int buffer : program.drawBuffers()) {
+                written |= buffer == slot;
+            }
+            // Slot 0 always exists in the rewritten fragment stage; an unwritten slot keeps what it was cleared to.
+            states[slot] = new ColorTargetState(Optional.empty(), formats[slot],
+                written ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE);
+        }
+        for (RenderPipeline original : List.of(RenderPipelines.SOLID_TERRAIN, RenderPipelines.SOLID_TERRAIN_MULTIDRAW,
+                RenderPipelines.CUTOUT_TERRAIN, RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW,
+                RenderPipelines.TRANSLUCENT_TERRAIN, RenderPipelines.TRANSLUCENT_TERRAIN_MULTIDRAW)) {
+            // As for gbuffer programs: only the opaque multi-draw pipelines bind one whole vertex buffer per group.
+            boolean useFetch = fetch != null
+                && (original == RenderPipelines.SOLID_TERRAIN_MULTIDRAW || original == RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW);
+            CompiledRenderPipeline compiled = null;
+            if (useFetch) {
+                try {
+                    compiled = compile(original, fetch, states, true, source);
+                    quads.add(compiled);
+                } catch (PackException e) {
+                    TerrainData.logOnce("Shadow pass: per-quad terrain values are off: " + e.getMessage());
+                    fetch = null;
+                }
+            }
+            if (compiled == null) {
+                compiled = compile(original, plain, states, false, source);
+            }
+            byOriginal.put(original, compiled);
+        }
+    }
+
+    private CompiledRenderPipeline compile(RenderPipeline original, Identifier id, ColorTargetState[] states, boolean withQuads,
+                                           PipelineVariants.PackSource source) throws PackException {
+        Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
+        shaders.put(ShaderType.VERTEX, id);
+        shaders.put(ShaderType.FRAGMENT, id);
+        List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
+        BindGroupLayout.Builder extra = BindGroupLayout.builder();
+        if (program.usesUniformBlock()) {
+            extra.withUniform(UniformLayout.BLOCK_NAME, UniformType.UNIFORM_BUFFER);
+        }
+        if (withQuads) {
+            extra.withUniform(VertexLayout.TEXEL_BUFFER, UniformType.TEXEL_BUFFER, GpuFormat.R32_FLOAT);
+        }
+        List<String> extraSamplers = PipelineVariants.extraSamplers(program);
+        for (String sampler : extraSamplers) {
+            extra.withUniform(sampler, UniformType.COMBINED_IMAGE_SAMPLER);
+        }
+        if (program.usesUniformBlock() || withQuads || !extraSamplers.isEmpty()) {
+            layouts.add(extra.build());
+        }
+        // No face culling: a caster's back faces are what stop light from leaking under thin geometry.
+        return PipelineVariants.compile(new PipelineVariants.Variant(original, shaders, layouts, states, DEPTH, false),
+            source, "shadow for " + original.getLocation());
+    }
+
+    @Override
+    public CompiledRenderPipeline get(RenderPipeline original) {
+        return byOriginal.get(original);
+    }
+
+    @Override
+    public boolean needsQuads(CompiledRenderPipeline pipeline) {
+        return quads.contains(pipeline);
+    }
+
+    @Override
+    public boolean needsUniforms(CompiledRenderPipeline pipeline) {
+        return program.usesUniformBlock() && byOriginal.containsValue(pipeline);
+    }
+
+    @Override
+    public GbufferProgram extraSamplerProgram(CompiledRenderPipeline pipeline) {
+        return !PipelineVariants.extraSamplers(program).isEmpty() && byOriginal.containsValue(pipeline) ? program : null;
+    }
+
+    @Override
+    public void close() {
+        for (CompiledRenderPipeline compiled : byOriginal.values()) {
+            if (!compiled.isClosed()) {
+                compiled.close();
+            }
+        }
+        byOriginal.clear();
+        quads.clear();
+    }
+}

@@ -105,6 +105,21 @@ public final class PackManager {
         return runner != null && config.enabled && runner.hasGbuffers() && runner.buffersReady() ? runner : null;
     }
 
+    private boolean shadowHookWarned;
+
+    /** Called from the hook that opens the game's main pass, before that pass exists. Never throws. */
+    public void beforeMainPass(net.minecraft.client.renderer.LevelRenderer level,
+                               com.mojang.renderpearl.api.commands.CommandEncoder encoder) {
+        if (runner == null || !config.enabled || !runner.buffersReady() || !runner.hasShadows()) {
+            return;
+        }
+        try {
+            runner.renderShadows(level, encoder);
+        } catch (RuntimeException e) {
+            failDuringFrame("stopped while drawing its shadow pass", e);
+        }
+    }
+
     public void mainPassRedirected() {
         redirectSeen = true;
     }
@@ -125,6 +140,10 @@ public final class PackManager {
         if (runner != null && runner.hasGbuffers() && !redirectSeen && !redirectWarned) {
             redirectWarned = true;
             AfterglowMod.LOGGER.warn("The main pass hook did not run; gbuffer programs are skipped and the pack runs as post-processing only");
+        }
+        if (runner != null && runner.hasShadows() && !redirectSeen && !shadowHookWarned) {
+            shadowHookWarned = true;
+            AfterglowMod.LOGGER.warn("The main pass hook did not run; the pack runs without its shadow pass and reads the shadow map as fully lit");
         }
         depthCaptured = false;
         if (runner != null && config.enabled) {
@@ -265,6 +284,11 @@ public final class PackManager {
                 AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", config.pack, compiled.gbufferError());
                 pendingMessage = "loaded " + config.pack + " without its gbuffer programs: " + compiled.gbufferError()
                     + " (see the log)";
+            }
+            String shadowProblem = compiled.shadowError() != null ? compiled.shadowError() : runner.shadowFailure();
+            if (shadowProblem != null) {
+                AfterglowMod.LOGGER.warn("Pack {} runs without its shadow pass: {}", config.pack, shadowProblem);
+                pendingMessage = "loaded " + config.pack + " without its shadow pass: " + shadowProblem + " (see the log)";
             }
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             // LinkageError: the shader validator's native library could not be loaded.

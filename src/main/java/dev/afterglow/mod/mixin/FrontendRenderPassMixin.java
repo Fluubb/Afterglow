@@ -10,6 +10,8 @@ import dev.afterglow.core.VertexLayout;
 import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.GbufferPass;
 import dev.afterglow.mod.PassRunner;
+import dev.afterglow.mod.ShadowPass;
+import dev.afterglow.mod.VariantSource;
 import dev.afterglow.mod.TerrainData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,16 +28,18 @@ abstract class FrontendRenderPassMixin {
     /** Vanilla binds its own uniforms after choosing a pipeline; it knows nothing of the pack's block. */
     @Inject(method = "setPipeline", at = @At("TAIL"))
     private void afterglow$bindPackUniforms(CompiledRenderPipeline pipeline, CallbackInfo ci) {
-        PassRunner runner = GbufferPass.active;
-        afterglow$needsQuads = runner != null && runner.variants().needsQuads(pipeline);
-        if (runner != null && runner.variants().needsUniforms(pipeline)) {
+        ShadowPass shadow = ShadowPass.active;
+        PassRunner runner = shadow != null ? shadow.runner() : GbufferPass.active;
+        VariantSource source = shadow != null ? shadow.variants() : runner != null ? runner.variants() : null;
+        afterglow$needsQuads = source != null && source.needsQuads(pipeline);
+        if (source != null && source.needsUniforms(pipeline)) {
             try {
                 ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
             } catch (RuntimeException e) {
                 AfterglowMod.packs().failDuringFrame("the pack's uniforms could not be bound: " + e.getMessage(), e);
             }
         }
-        GbufferProgram textured = runner == null ? null : runner.variants().extraSamplerProgram(pipeline);
+        GbufferProgram textured = source == null ? null : source.extraSamplerProgram(pipeline);
         if (textured != null) {
             try {
                 runner.bindGbufferSamplers((RenderPass) (Object) this, textured);

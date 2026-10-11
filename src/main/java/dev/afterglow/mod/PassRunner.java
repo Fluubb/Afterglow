@@ -150,6 +150,11 @@ public final class PassRunner implements AutoCloseable {
     private final Map<String, Map<Integer, GpuTextureView>> stageTextures = new HashMap<>();
     private final List<AutoCloseable> packTextureResources = new ArrayList<>();
     private final List<CompiledRenderPipeline> deferredPipelines = new ArrayList<>();
+    private ShadowPass shadowPass;
+    private String shadowFailure;
+    private GpuTexture white;
+    private GpuTextureView whiteView;
+    private static final Vector4f ONE = new Vector4f(1f, 1f, 1f, 1f);
     private GpuTexture black;
     private GpuTextureView blackView;
     private GpuBuffer depthConfig;
@@ -240,6 +245,9 @@ public final class PassRunner implements AutoCloseable {
         black = device.createTexture("afterglow black", TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
         blackView = device.createTextureView(black);
         device.createCommandEncoder().clearColorTexture(black, ZERO);
+        white = device.createTexture("afterglow white", TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
+        whiteView = device.createTextureView(white);
+        device.createCommandEncoder().clearColorTexture(white, ONE);
         depthConfig = device.createBuffer(() -> "afterglow depth config",
             GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16L);
         uniforms = device.createBuffer(() -> "afterglow uniforms",
@@ -259,6 +267,14 @@ public final class PassRunner implements AutoCloseable {
             programPipelines.add(buildProgramPipeline(program));
         }
         uploadPackTextures();
+        if (pack.shadowProgram() != null) {
+            try {
+                shadowPass = new ShadowPass(this, device, pack.shadowProgram(), pack.shadow(), generation);
+            } catch (PackException | RuntimeException e) {
+                // The pack still runs; what it reads from the shadow map is "fully lit".
+                shadowFailure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+        }
         variants = new PipelineVariants(pack, generation, formats);
         if (hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat) {
             AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target; "
@@ -312,6 +328,44 @@ public final class PassRunner implements AutoCloseable {
             AfterglowMod.LOGGER.warn("Pack texture {} could not be read; it reads as black", source.path(), e);
             return null;
         }
+    }
+
+    public boolean hasShadows() {
+        return shadowPass != null;
+    }
+
+    /** Called just before the game opens its main pass. */
+    void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
+        if (shadowPass != null && currentState != null) {
+            shadowPass.render(level, encoder, currentState);
+        }
+    }
+
+    /** Copies a depth texture as it is into a colour texture a later pass can sample while the first is attached. */
+    void copyShadowDepth(CommandEncoder encoder, GpuTextureView from, GpuTextureView to) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer data = stack.malloc(16).order(ByteOrder.nativeOrder());
+            data.putFloat(0, 1f).putFloat(4, 0f).putFloat(8, 0f).putFloat(12, 0f);
+            encoder.writeToBuffer(depthConfig.slice(), data);
+        }
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        drawPass(encoder, "afterglow shadow depth", depthPipeline, List.of(to), pass -> {
+            pass.setUniform("InSampler", from, nearest);
+            pass.setUniform("DepthConfig", depthConfig);
+        });
+    }
+
+    /** What a shadow sampler reads: the map, or "nothing in the way" when there is no map to read. */
+    private GpuTextureView shadowView(int slot) {
+        if (shadowPass != null && shadowPass.drawn()) {
+            return shadowPass.view(slot);
+        }
+        return slot == SamplerNames.SHADOW_DEPTH0 || slot == SamplerNames.SHADOW_DEPTH1 ? whiteView : blackView;
+    }
+
+    /** Why the pack's shadow pass could not be set up, or null. */
+    String shadowFailure() {
+        return shadowFailure;
     }
 
     public boolean hasGbuffers() {
@@ -545,7 +599,7 @@ public final class PassRunner implements AutoCloseable {
             (float) ((now - startNanos) / 1.0e9 % 3600.0),
             fogStart, fogEnd, fogColor, blockLight, skyLight, brightness,
             // The vanilla overworld cloud level. The game keeps the real one in a render state this code cannot reach.
-            192f, null);
+            192f, pack.shadow());
         lastFrameNanos = now;
         return inputs;
     }
@@ -651,7 +705,7 @@ public final class PassRunner implements AutoCloseable {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
         for (String sampler : program.samplers()) {
-            int buffer = SamplerNames.resolve(sampler);
+            int buffer = SamplerNames.resolve(sampler, program.samplers());
             if (buffer >= 0) {
                 GpuTextureView override = overrides.get(buffer);
                 if (override != null) {
@@ -666,6 +720,10 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
+            } else if (SamplerNames.isShadow(buffer)) {
+                // Depth is compared texel by texel in the shader; colour is filtered.
+                boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
+                pass.setUniform(sampler, shadowView(buffer), isDepth ? nearest : linear);
             } else {
                 pass.setUniform(sampler, blackView, nearest);
             }
@@ -685,7 +743,7 @@ public final class PassRunner implements AutoCloseable {
             if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
                 continue;
             }
-            int buffer = SamplerNames.resolve(sampler);
+            int buffer = SamplerNames.resolve(sampler, program.samplers());
             GpuTextureView override = buffer >= 0 ? overrides.get(buffer) : null;
             if (override != null) {
                 pass.setUniform(sampler, override, repeat);
@@ -693,6 +751,10 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, frontView[buffer], linear);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
+            } else if (SamplerNames.isShadow(buffer)) {
+                // Depth is compared texel by texel in the shader; colour is filtered.
+                boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
+                pass.setUniform(sampler, shadowView(buffer), isDepth ? nearest : linear);
             } else {
                 pass.setUniform(sampler, blackView, nearest);
             }
@@ -712,6 +774,10 @@ public final class PassRunner implements AutoCloseable {
     public void close() {
         GbufferPass.forget(this);
         closeSizedTextures();
+        if (shadowPass != null) {
+            shadowPass.close();
+            shadowPass = null;
+        }
         if (variants != null) {
             variants.close();
         }
@@ -723,6 +789,8 @@ public final class PassRunner implements AutoCloseable {
         stageTextures.clear();
         noiseView = null;
         deferredPipelines.clear();
+        closeQuietly(whiteView);
+        closeQuietly(white);
         closeQuietly(blackView);
         closeQuietly(black);
         closeQuietly(depthConfig);

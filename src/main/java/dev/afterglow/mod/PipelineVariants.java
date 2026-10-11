@@ -34,7 +34,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 /** Builds and serves the variant of each pipeline that is valid inside the gbuffer pass. */
-public final class PipelineVariants implements AutoCloseable {
+public final class PipelineVariants implements VariantSource, AutoCloseable {
     /** A pipeline identical to another except for its colour targets (and, in Task 5, its shaders). */
     static final class Variant extends RenderPipeline {
         Variant(RenderPipeline o, java.util.Map<com.mojang.renderpearl.api.pipeline.ShaderType, net.minecraft.resources.Identifier> shaders,
@@ -43,10 +43,19 @@ public final class PipelineVariants implements AutoCloseable {
                 o.getPolygonMode(), o.isCull(), o.getVertexFormatBindings().toArray(VertexFormat[]::new),
                 o.getPrimitiveTopology(), o.pushConstantSize(), o.getSortKey());
         }
+
+        /** As above, with its own depth test and culling: for a pass that does not share the game's depth buffer. */
+        Variant(RenderPipeline o, java.util.Map<com.mojang.renderpearl.api.pipeline.ShaderType, net.minecraft.resources.Identifier> shaders,
+                java.util.Collection<com.mojang.renderpearl.api.pipeline.BindGroupLayout> layouts, ColorTargetState[] targets,
+                com.mojang.renderpearl.api.pipeline.DepthStencilState depth, boolean cull) {
+            super(o.getLocation(), shaders, o.getShaderDefines(), layouts, targets, depth,
+                o.getPolygonMode(), cull, o.getVertexFormatBindings().toArray(VertexFormat[]::new),
+                o.getPrimitiveTopology(), o.pushConstantSize(), o.getSortKey());
+        }
     }
 
     /** Pack sources for the mod's identifiers; vanilla's source for everything else, including #include files. */
-    private static final class PackSource implements ShaderSource {
+    static final class PackSource implements ShaderSource {
         private final Map<String, String> byKey = new HashMap<>();
         private final ShaderSource vanilla;
 
@@ -130,6 +139,7 @@ public final class PipelineVariants implements AutoCloseable {
     }
 
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
+    @Override
     public CompiledRenderPipeline get(RenderPipeline original) {
         Object hit = cache.get(original);
         if (hit == null) {
@@ -151,11 +161,13 @@ public final class PipelineVariants implements AutoCloseable {
         return hit == NONE ? null : (CompiledRenderPipeline) hit;
     }
 
+    @Override
     public boolean needsQuads(CompiledRenderPipeline pipeline) {
         return needsQuads.contains(pipeline);
     }
 
     /** The program whose extra samplers must be bound when this pipeline is chosen, or null. */
+    @Override
     public GbufferProgram extraSamplerProgram(CompiledRenderPipeline pipeline) {
         return extraSamplerPrograms.get(pipeline);
     }
@@ -171,6 +183,7 @@ public final class PipelineVariants implements AutoCloseable {
         return extras;
     }
 
+    @Override
     public boolean needsUniforms(CompiledRenderPipeline pipeline) {
         return needsUniforms.contains(pipeline);
     }

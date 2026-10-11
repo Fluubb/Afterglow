@@ -45,6 +45,7 @@ abstract class LevelRendererMixin {
         target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
     private RenderPass afterglow$openMainPass(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
                                               Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
+        AfterglowMod.packs().beforeMainPass((LevelRenderer) (Object) this, encoder);
         AfterglowMod.packs().mainPassRedirected();
         return GbufferPass.open(encoder, label, color, clear, depth, depthClear);
     }
