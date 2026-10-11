@@ -48,6 +48,8 @@ public final class ShaderPackLoader {
         }
         ProgramSwitches switches = ProgramSwitches.parse(processedProperties);
         warnings.addAll(switches.warnings());
+        GeometryStates geometryStates = GeometryStates.parse(processedProperties);
+        warnings.addAll(geometryStates.warnings());
 
         // 3. Programs, each from the dimension folder when it has that file.
         boolean[] usedFolder = {false};
@@ -110,7 +112,7 @@ public final class ShaderPackLoader {
         files.setTransform(null);
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
-            usedFolder[0] ? folder : "", textures, shadow);
+            usedFolder[0] ? folder : "", textures, shadow, geometryStates);
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */
