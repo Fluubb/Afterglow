@@ -42,8 +42,8 @@ public record ShadowSettings(int resolution, float distance, float sunPathRotati
         if (declared != null && number(declared, "shadowMapResolution", warnings).isPresent()) {
             float value = number(declared, "shadowMapResolution", warnings).get();
             resolution = (int) value;
-            if (value != resolution || resolution <= 0 || resolution > 8192 || Integer.bitCount(resolution) != 1) {
-                throw new PackException("shadowMapResolution " + declared + " is not a power of two up to 8192", null, 0);
+            if (value != resolution || resolution <= 0 || resolution > 8192) {
+                throw new PackException("shadowMapResolution " + declared + " is not a whole number from 1 to 8192", null, 0);
             }
         }
         return new ShadowSettings(resolution,

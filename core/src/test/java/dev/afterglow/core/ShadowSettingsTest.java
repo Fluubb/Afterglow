@@ -72,7 +72,7 @@ class ShadowSettingsTest {
 
     @Test
     void aBadResolutionIsAPackError() {
-        for (String value : List.of("0", "-1024", "1000", "16384")) {
+        for (String value : List.of("0", "-1024", "16384")) {
             PackException e = assertThrows(PackException.class,
                 () -> parse(new ArrayList<>(), "const int shadowMapResolution = " + value + ";\n"));
             assertTrue(e.getMessage().contains("shadowMapResolution") && e.getMessage().contains(value), e.getMessage());
@@ -121,6 +121,15 @@ class ShadowSettingsTest {
         List<String> warnings = new ArrayList<>();
         ShadowSettings s = parse(warnings, "const float sunPathRotation = -40.0 /* tilt */;");
         assertEquals(-40f, s.sunPathRotation());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void aResolutionNeedNotBeAPowerOfTwo() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        assertEquals(1536, parse(warnings, "const int shadowMapResolution = 1536;").resolution());
+        assertEquals(3072, parse(warnings, "const int shadowMapResolution = 3072;").resolution());
+        assertEquals(8192, parse(warnings, "const int shadowMapResolution = 8192;").resolution());
         assertTrue(warnings.isEmpty(), warnings.toString());
     }
 }

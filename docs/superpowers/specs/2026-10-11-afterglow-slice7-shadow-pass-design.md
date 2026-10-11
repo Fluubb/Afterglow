@@ -150,7 +150,8 @@ with the user before anything else is built.
 - A failure while the shadow pass is drawn stops the pack after the frame (`failDuringFrame`). The game's
   section list and projection are restored in every case, and the game draws its frame.
 - If the new hook is absent after a game update, the pack runs without a shadow pass, with one warning.
-- A `shadowMapResolution` that is not a positive power of two up to 8192 is a pack error.
+- A `shadowMapResolution` that is not a whole number from 1 to 8192 is a pack error. (First written as "a
+  positive power of two"; relaxed after review at the user's word, since nothing needs a power of two.)
 - The existing rules hold: a failing pack never crashes the game.
 
 ## Testing
