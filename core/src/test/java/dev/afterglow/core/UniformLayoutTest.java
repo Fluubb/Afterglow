@@ -35,8 +35,8 @@ class UniformLayoutTest {
         assertEquals(632, l.offsetOf("framemod600"));
         assertEquals(640, l.offsetOf("eyeBrightness"), "ivec2 aligns to 8");
         assertEquals(648, l.offsetOf("eyeBrightnessSmooth"));
-        assertEquals(672, l.offsetOf("shadowModelView"));
-        assertEquals(928, l.size());
+        assertEquals(656, l.offsetOf("shadowModelView"));
+        assertEquals(912, l.size());
     }
 
     @Test
