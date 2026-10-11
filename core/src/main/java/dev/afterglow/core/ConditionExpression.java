@@ -8,7 +8,8 @@ import java.util.List;
  * the value cannot be known: the caller must then leave the conditional alone.
  */
 public final class ConditionExpression {
-    private static final int MAX_DEPTH = 32;
+    /** A macro whose text names macros that name macros ... is given up on after this many replacements. */
+    private static final int MAX_EXPANSIONS = 256;
 
     /** Thrown internally for "cannot evaluate"; never escapes evaluate(). */
     private static final class Unknown extends RuntimeException {
@@ -19,36 +20,28 @@ public final class ConditionExpression {
 
     private final List<String> tokens;
     private final MacroTable macros;
-    private final int depth;
     private int pos;
+    private int expansions;
 
-    private ConditionExpression(List<String> tokens, MacroTable macros, int depth) {
+    private ConditionExpression(List<String> tokens, MacroTable macros) {
         this.tokens = tokens;
         this.macros = macros;
-        this.depth = depth;
     }
 
     public static Long evaluate(String expression, MacroTable macros) {
         try {
-            return evaluate(expression, macros, 0);
+            ConditionExpression parser = new ConditionExpression(tokenize(expression), macros);
+            if (parser.tokens.isEmpty()) {
+                throw new Unknown();
+            }
+            long value = parser.ternary(true);
+            if (parser.pos != parser.tokens.size()) {
+                throw new Unknown();
+            }
+            return value;
         } catch (Unknown e) {
             return null;
         }
-    }
-
-    private static long evaluate(String expression, MacroTable macros, int depth) {
-        if (depth > MAX_DEPTH) {
-            throw new Unknown();
-        }
-        ConditionExpression parser = new ConditionExpression(tokenize(expression), macros, depth);
-        if (parser.tokens.isEmpty()) {
-            throw new Unknown();
-        }
-        long value = parser.ternary(true);
-        if (parser.pos != parser.tokens.size()) {
-            throw new Unknown();
-        }
-        return value;
     }
 
     private static List<String> tokenize(String s) {
@@ -309,7 +302,15 @@ public final class ConditionExpression {
         if (!live) {
             return 0;
         }
-        return evaluate(text, macros, depth + 1);
+        // As in C, the macro's text replaces its name in the token list, so "2 + 1" joins the precedence of
+        // whatever surrounds it. Parsing resumes at unary level: the text may start with a sign.
+        if (++expansions > MAX_EXPANSIONS) {
+            throw new Unknown();
+        }
+        tokens.remove(pos - 1);
+        tokens.addAll(pos - 1, tokenize(text));
+        pos--;
+        return unary(live);
     }
 
     private static boolean isIdentifier(String token) {

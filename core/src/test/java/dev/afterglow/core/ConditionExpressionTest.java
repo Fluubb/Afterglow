@@ -139,4 +139,27 @@ class ConditionExpressionTest {
         assertFalse(m.isUnknown("C"), "a known undefine settles it");
         assertEquals(Map.of("B", "3"), m.defined());
     }
+
+    @Test
+    void macroValuesAreSplicedAsTokensNotAsValues() {
+        MacroTable m = new MacroTable(Map.of("N", "2 + 1", "P", "(2 + 1)", "NEG", "-1", "EMPTY", ""));
+        // C replaces N by its text: 2 + 1 * 2 is 4, not 6.
+        assertTrueExpr("N * 2 == 4", m);
+        assertTrueExpr("P * 2 == 6", m);
+        assertEquals(5L, eval("N + N - 1", m));
+        assertEquals(-2L, eval("2 * NEG", m));
+        assertEquals(1L, eval("EMPTY + 1", m), "an empty macro leaves a unary plus");
+        assertEquals(0L, eval("0 && N", m));
+    }
+
+    @Test
+    void runawayExpansionIsUnevaluableNotSlow() {
+        MacroTable m = new MacroTable();
+        m.define("A0", "1");
+        for (int i = 1; i <= 30; i++) {
+            m.define("A" + i, "A" + (i - 1) + " + A" + (i - 1));
+        }
+        // Preemptive: without the expansion limit this takes 2^30 evaluations, and must not hang the suite.
+        assertNull(assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> eval("A30", m)));
+    }
 }
