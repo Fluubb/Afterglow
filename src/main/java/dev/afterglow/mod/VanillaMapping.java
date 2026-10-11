@@ -18,6 +18,8 @@ public final class VanillaMapping {
         register(RenderPipelines.SOLID_TERRAIN_MULTIDRAW, DrawKind.TERRAIN);
         register(RenderPipelines.CUTOUT_TERRAIN, DrawKind.TERRAIN);
         register(RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW, DrawKind.TERRAIN);
+        register(RenderPipelines.TRANSLUCENT_TERRAIN, DrawKind.TRANSLUCENT_TERRAIN);
+        register(RenderPipelines.TRANSLUCENT_TERRAIN_MULTIDRAW, DrawKind.TRANSLUCENT_TERRAIN);
         register(RenderPipelines.ENTITY_SOLID, DrawKind.ENTITY);
         register(RenderPipelines.ENTITY_SOLID_Z_OFFSET_FORWARD, DrawKind.ENTITY);
         register(RenderPipelines.ENTITY_CUTOUT_CULL, DrawKind.ENTITY);

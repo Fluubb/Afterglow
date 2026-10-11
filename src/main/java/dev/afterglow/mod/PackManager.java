@@ -106,6 +106,8 @@ public final class PackManager {
     }
 
     private boolean shadowHookWarned;
+    private boolean classicHookSeen;
+    private boolean classicHookWarned;
 
     /** Called from the hook that opens the game's main pass, before that pass exists. Never throws. */
     public void beforeMainPass(net.minecraft.client.renderer.LevelRenderer level,
@@ -140,6 +142,10 @@ public final class PackManager {
         if (runner != null && runner.hasGbuffers() && !redirectSeen && !redirectWarned) {
             redirectWarned = true;
             AfterglowMod.LOGGER.warn("The main pass hook did not run; gbuffer programs are skipped and the pack runs as post-processing only");
+        }
+        if (runner != null && config.enabled && runner.hasTranslucentStage() && !classicHookSeen && !classicHookWarned) {
+            classicHookWarned = true;
+            AfterglowMod.LOGGER.warn("The transparency hook did not run; translucent terrain is drawn by the game and the pack's water program is not used");
         }
         if (runner != null && runner.hasShadows() && !redirectSeen && !shadowHookWarned) {
             shadowHookWarned = true;
@@ -341,6 +347,39 @@ public final class PackManager {
         } catch (IOException e) {
             AfterglowMod.LOGGER.warn("Could not write {}", file, e);
         }
+    }
+
+    /** True while an enabled pack draws translucent terrain itself: the main pass then has a second stage. */
+    public boolean wantsTranslucentStage() {
+        return runner != null && config.enabled && runner.hasTranslucentStage() && runner.buffersReady() && frameCamera != null;
+    }
+
+    /**
+     * True while the game must take its classic transparency path: a pack's translucent terrain program can only
+     * run in the main pass, which the game's order-independent path does not use for translucent terrain.
+     */
+    public boolean forcesClassicTransparency() {
+        classicHookSeen = true;
+        return runner != null && config.enabled && runner.hasTranslucentStage();
+    }
+
+    /** Called where the main pass is split: the deferred programs when there are any, else only the depth capture. */
+    public void beforeTranslucents() {
+        if (wantsDeferred()) {
+            runDeferred();
+        }
+        if (runner != null && config.enabled && runner.hasTranslucentStage() && !deferredCapturedDepth()) {
+            try {
+                runner.captureDepthBeforeTranslucents(frameCamera);
+            } catch (RuntimeException e) {
+                failDuringFrame("stopped while capturing depth for its translucent programs", e);
+            }
+        }
+    }
+
+    /** The deferred run captures the depth itself, unless it was skipped. */
+    private boolean deferredCapturedDepth() {
+        return deferredRan && !NO_PASS_SPLIT;
     }
 
     /** Whether the deferred programs still have to run this frame. */

@@ -17,7 +17,7 @@ abstract class RenderSystemMixin {
     @Inject(method = "getCompiledPipeline", at = @At("HEAD"), cancellable = true)
     private static void afterglow$variant(RenderPipeline pipeline, CallbackInfoReturnable<CompiledRenderPipeline> cir) {
         ShadowPass shadow = ShadowPass.active;
-        VariantSource source = shadow != null ? shadow.variants() : GbufferPass.active != null ? GbufferPass.active.variants() : null;
+        VariantSource source = shadow != null ? shadow.variants() : GbufferPass.variants();
         if (source == null) {
             return;
         }

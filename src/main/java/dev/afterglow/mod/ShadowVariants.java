@@ -62,8 +62,9 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
                 written |= buffer == slot;
             }
             // Slot 0 always exists in the rewritten fragment stage; an unwritten slot keeps what it was cleared to.
-            states[slot] = new ColorTargetState(Optional.empty(), formats[slot],
-                written ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE);
+            states[slot] = new ColorTargetState(
+                written ? PipelineVariants.blendOf(PipelineVariants.blendFor(program, slot), Optional.empty()) : Optional.empty(),
+                formats[slot], written ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE);
         }
         for (RenderPipeline original : List.of(RenderPipelines.SOLID_TERRAIN, RenderPipelines.SOLID_TERRAIN_MULTIDRAW,
                 RenderPipelines.CUTOUT_TERRAIN, RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW,

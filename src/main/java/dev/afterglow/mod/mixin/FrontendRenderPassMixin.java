@@ -30,7 +30,7 @@ abstract class FrontendRenderPassMixin {
     private void afterglow$bindPackUniforms(CompiledRenderPipeline pipeline, CallbackInfo ci) {
         ShadowPass shadow = ShadowPass.active;
         PassRunner runner = shadow != null ? shadow.runner() : GbufferPass.active;
-        VariantSource source = shadow != null ? shadow.variants() : runner != null ? runner.variants() : null;
+        VariantSource source = shadow != null ? shadow.variants() : GbufferPass.variants();
         afterglow$needsQuads = source != null && source.needsQuads(pipeline);
         if (source != null && source.needsUniforms(pipeline)) {
             try {

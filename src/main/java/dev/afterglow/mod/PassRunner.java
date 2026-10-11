@@ -173,6 +173,8 @@ public final class PassRunner implements AutoCloseable {
     private FrameState currentState;
     private FrameState previousState;
     private PipelineVariants variants;
+    /** The variants for the translucent stage, or null when the pack has no translucent program. */
+    private PipelineVariants translucentVariants;
     private boolean buffersReady;
     private boolean buffer0IsMain;
     private final List<GpuTextureView> targetScratch = new ArrayList<>(8);
@@ -285,7 +287,7 @@ public final class PassRunner implements AutoCloseable {
                 shadowFailure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
         }
-        variants = new PipelineVariants(pack, generation, formats);
+        variants = new PipelineVariants(pack, generation, formats, false);
         if (hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat) {
             AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target; "
                 + "values outside that format are lost until the first composite program", formats[0], mainFormat);
@@ -296,6 +298,23 @@ public final class PassRunner implements AutoCloseable {
             }
             variants.warm();
         }
+        if (hasTranslucentStage()) {
+            for (int buffer : pack.translucentTargets()) {
+                used[buffer] = true;
+            }
+            translucentVariants = new PipelineVariants(pack, generation, formats, true);
+            translucentVariants.warm();
+        }
+    }
+
+    /** True when the pack has a program for translucent terrain, drawn in the second stage of the main pass. */
+    public boolean hasTranslucentStage() {
+        return pack.translucentTargets().length > 0;
+    }
+
+    /** The variants for the stage of the main pass that is open. */
+    public VariantSource variants(boolean translucentStage) {
+        return translucentStage && translucentVariants != null ? translucentVariants : variants;
     }
 
     private CompiledRenderPipeline buildProgramPipeline(CompiledProgram program) throws PackException {
@@ -385,7 +404,7 @@ public final class PassRunner implements AutoCloseable {
     }
 
     public boolean hasGbuffers() {
-        return pack.gbufferTargets().length > 0;
+        return pack.gbufferTargets().length > 0 || pack.translucentTargets().length > 0;
     }
 
     public GpuBuffer uniformBuffer() {
@@ -396,13 +415,16 @@ public final class PassRunner implements AutoCloseable {
         return variants;
     }
 
-    /** Adds the pack's extra buffers as attachments 1.. of the main pass, cleared to zero or kept as they are. */
-    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor, boolean clear) {
+    /**
+     * Adds the extra buffers of one stage as attachments 1.. of the main pass, cleared to zero or kept as they are.
+     * The translucent stage has its own, so that it can read what the opaque stage wrote.
+     */
+    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor, boolean clear, boolean translucentStage) {
         if (mainColor.getWidth(0) != width || mainColor.getHeight(0) != height) {
             throw new IllegalStateException("the main pass target is " + mainColor.getWidth(0) + "x" + mainColor.getHeight(0)
                 + " but the pack's buffers are " + width + "x" + height);
         }
-        int[] targets = pack.gbufferTargets();
+        int[] targets = translucentStage ? pack.translucentTargets() : pack.gbufferTargets();
         for (int slot = 1; slot < targets.length; slot++) {
             if (clear) {
                 descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
@@ -660,10 +682,18 @@ public final class PassRunner implements AutoCloseable {
             return;
         }
         if (!late) {
-            captureDepth(camera, depthPreView);
-            depthPreValid = true;
+            captureDepthBeforeTranslucents(camera);
         }
         runStage(pack.deferredPrograms(), deferredPipelines, "deferred", true);
+    }
+
+    /** Called between the stages of the main pass: what depthtex1 reads from here to the end of the frame. */
+    void captureDepthBeforeTranslucents(CameraRenderState camera) {
+        if (currentState == null || !ensureSize()) {
+            return;
+        }
+        captureDepth(camera, depthPreView);
+        depthPreValid = true;
     }
 
     private void runStage(List<CompiledProgram> programs, List<CompiledRenderPipeline> pipelines, String stage,
@@ -778,6 +808,9 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, frontView[buffer], linear);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
+            } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS && depthPreValid) {
+                // Only a translucent program gets this far with a depth sampler: the depth captured before its stage.
+                pass.setUniform(sampler, depthPreView, nearest);
             } else if (SamplerNames.isShadow(buffer)) {
                 // Depth is compared texel by texel in the shader; colour is filtered.
                 boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
@@ -807,6 +840,10 @@ public final class PassRunner implements AutoCloseable {
         }
         if (variants != null) {
             variants.close();
+        }
+        if (translucentVariants != null) {
+            translucentVariants.close();
+            translucentVariants = null;
         }
         compiledPipelines.forEach(PassRunner::closeQuietly);
         compiledPipelines.clear();

@@ -4,6 +4,8 @@ import com.mojang.blaze3d.pipeline.PipelineCache;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.BlendFactor;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -33,7 +35,10 @@ import java.util.Set;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
-/** Builds and serves the variant of each pipeline that is valid inside the gbuffer pass. */
+/**
+ * Builds and serves the variant of each pipeline that is valid inside one stage of the gbuffer pass: the opaque
+ * stage, or the translucent stage that follows the deferred programs. Each stage has its own attachments.
+ */
 public final class PipelineVariants implements VariantSource, AutoCloseable {
     /** A pipeline identical to another except for its colour targets (and, in Task 5, its shaders). */
     static final class Variant extends RenderPipeline {
@@ -89,6 +94,8 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final CompiledPack pack;
     private final int generation;
     private final GpuFormat[] formats;
+    private final boolean translucentStage;
+    private final int[] targets;
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Variants whose program samples more than the game's own textures, with that program. */
@@ -100,13 +107,21 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final Map<DrawKind, Identifier> programIds = new EnumMap<>(DrawKind.class);
     private PackSource packSource;
 
-    PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats) {
+    PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats, boolean translucentStage) {
         this.pack = pack;
         this.generation = generation;
         this.formats = formats;
+        this.translucentStage = translucentStage;
+        this.targets = translucentStage ? pack.translucentTargets() : pack.gbufferTargets();
         for (GbufferProgram program : pack.gbufferPrograms()) {
-            programs.put(program.kind(), program);
+            if (program.kind().translucent() == translucentStage) {
+                programs.put(program.kind(), program);
+            }
         }
+    }
+
+    private String stageName() {
+        return translucentStage ? "translucent" : "gbuffers";
     }
 
     /** Compiles a variant of every vanilla pipeline up front, so no frame pays for it. */
@@ -114,11 +129,11 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         packSource = new PackSource(vanillaSource());
         for (GbufferProgram program : programs.values()) {
             Identifier id = Identifier.fromNamespaceAndPath("afterglow",
-                "g" + generation + "/gbuffers/" + program.programName() + "_" + program.kind().name().toLowerCase(java.util.Locale.ROOT));
+                "g" + generation + "/" + stageName() + "/" + program.programName() + "_" + program.kind().name().toLowerCase(java.util.Locale.ROOT));
             packSource.put(id, program.vertexSource(), program.fragmentSource());
             programIds.put(program.kind(), id);
             if (program.quadFetchVertexSource() != null && TerrainData.quadFetchAvailable()) {
-                quadFetchId = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/gbuffers/"
+                quadFetchId = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/" + stageName() + "/"
                     + program.programName() + "_terrain_quads");
                 packSource.put(quadFetchId, program.quadFetchVertexSource(), program.fragmentSource());
             }
@@ -135,7 +150,8 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                 build(pipeline);
             }
         }
-        AfterglowMod.LOGGER.info("Compiled {} pipeline variants in {} ms", cache.size(), (System.nanoTime() - start) / 1_000_000);
+        AfterglowMod.LOGGER.info("Compiled {} pipeline variants for the {} stage in {} ms", cache.size(),
+            translucentStage ? "translucent" : "opaque", (System.nanoTime() - start) / 1_000_000);
     }
 
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
@@ -190,7 +206,6 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
 
     private void build(RenderPipeline original) throws PackException {
         List<ColorTargetState> states = original.getColorTargetStates();
-        int[] targets = pack.gbufferTargets();
         DrawKind kind = VanillaMapping.kindOf(original);
         GbufferProgram program = kind == null ? null : programs.get(kind);
         if (states.size() != 1 || (targets.length <= 1 && program == null)) {
@@ -203,10 +218,16 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             if (slot == 0) {
                 // Attachment 0 is the game's main target: keep vanilla's blend state and format.
                 ColorTargetState base = states.get(0);
-                variantStates[0] = written ? base
-                    : new ColorTargetState(base.blendFunction(), base.format(), ColorTargetState.WRITE_NONE);
+                variantStates[0] = !written ? new ColorTargetState(base.blendFunction(), base.format(), ColorTargetState.WRITE_NONE)
+                    : program == null ? base
+                    : new ColorTargetState(blendOf(blendFor(program, 0), base.blendFunction()), base.format(), base.writeMask());
+            } else if (written && translucentStage) {
+                // A translucent program's extra buffers blend as the frame does unless the pack says otherwise.
+                variantStates[slot] = new ColorTargetState(blendOf(blendFor(program, targets[slot]), states.get(0).blendFunction()),
+                    formats[targets[slot]], ColorTargetState.WRITE_ALL);
             } else {
-                variantStates[slot] = new ColorTargetState(Optional.empty(), formats[targets[slot]],
+                Optional<BlendFunction> blend = written ? blendOf(blendFor(program, targets[slot]), Optional.empty()) : Optional.empty();
+                variantStates[slot] = new ColorTargetState(blend, formats[targets[slot]],
                     written ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE);
             }
         }
@@ -216,8 +237,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             return;
         }
         // Only the multi-draw pipelines bind one whole vertex buffer per group; the others stay on the fallback.
-        boolean quads = kind == DrawKind.TERRAIN && quadFetchId != null
-            && (original == RenderPipelines.SOLID_TERRAIN_MULTIDRAW || original == RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW);
+        boolean quads = quadFetchId != null
+            && (original == RenderPipelines.SOLID_TERRAIN_MULTIDRAW || original == RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW
+                || original == RenderPipelines.TRANSLUCENT_TERRAIN_MULTIDRAW);
         CompiledRenderPipeline compiled = null;
         if (quads) {
             try {
@@ -263,6 +285,29 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         }
         return compile(new Variant(original, shaders, layouts, states), packSource,
             program.programName() + " for " + original.getLocation());
+    }
+
+    /** The pack's blend setting for one colour buffer a program writes, or KEEP_BLEND. */
+    static dev.afterglow.core.GeometryStates.Blend blendFor(GbufferProgram program, int buffer) {
+        int[] drawBuffers = program.drawBuffers();
+        for (int i = 0; i < drawBuffers.length; i++) {
+            if (drawBuffers[i] == buffer) {
+                return program.blends().get(i);
+            }
+        }
+        return dev.afterglow.core.PackCompiler.KEEP_BLEND;
+    }
+
+    /** The blend state for one written attachment: the pack's when it set one, else what the game's pipeline has. */
+    static Optional<BlendFunction> blendOf(dev.afterglow.core.GeometryStates.Blend setting, Optional<BlendFunction> vanilla) {
+        if (setting == dev.afterglow.core.PackCompiler.KEEP_BLEND) {
+            return vanilla;
+        }
+        if (setting.off()) {
+            return Optional.empty();
+        }
+        return Optional.of(new BlendFunction(BlendFactor.valueOf(setting.srcColor()), BlendFactor.valueOf(setting.dstColor()),
+            BlendFactor.valueOf(setting.srcAlpha()), BlendFactor.valueOf(setting.dstAlpha())));
     }
 
     private static boolean writes(GbufferProgram program, int buffer) {
