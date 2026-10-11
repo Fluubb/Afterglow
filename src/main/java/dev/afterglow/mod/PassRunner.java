@@ -445,7 +445,8 @@ public final class PassRunner implements AutoCloseable {
             eyeInWater,
             frameCounter++,
             (now - lastFrameNanos) / 1.0e9f,
-            (float) ((now - startNanos) / 1.0e9 % 3600.0));
+            (float) ((now - startNanos) / 1.0e9 % 3600.0),
+            0f, camera.depthFar, null, 0, 240, 0.5f, 192f);
         lastFrameNanos = now;
         return inputs;
     }

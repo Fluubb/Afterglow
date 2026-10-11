@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
+import org.joml.Vector2i;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +15,8 @@ class UniformLayoutTest {
         Vector3f v = new Vector3f(1, 2, 3);
         Matrix4f m = new Matrix4f().translation(7, 8, 9);
         return new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
-            64f, 0.25f, new Vector3f(10, 20, 30), v, v, v, v, v, v, v, m, m, m, m, m, m);
+            64f, 0.25f, new Vector3f(10, 20, 30), v, v, v, v, v, v, v, m, m, m, m, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f);
     }
 
     @Test
@@ -27,7 +30,12 @@ class UniformLayoutTest {
         assertEquals(176, l.offsetOf("skyColor"));
         assertEquals(192, l.offsetOf("gbufferModelView"));
         assertEquals(512, l.offsetOf("gbufferPreviousProjection"));
-        assertEquals(576, l.size());
+        assertEquals(576, l.offsetOf("fogStart"), "new members follow the old ones: no existing offset moves");
+        assertEquals(588, l.offsetOf("fogScale"));
+        assertEquals(632, l.offsetOf("framemod600"));
+        assertEquals(640, l.offsetOf("eyeBrightness"), "ivec2 aligns to 8");
+        assertEquals(648, l.offsetOf("eyeBrightnessSmooth"));
+        assertEquals(656, l.size());
     }
 
     @Test
@@ -72,5 +80,33 @@ class UniformLayoutTest {
         UniformLayout.STANDARD.write(sample(), b);
         assertSame(scratch, UniformLayout.STANDARD.scratch());
         assertEquals(a, b);
+    }
+
+    @Test
+    void writesTheSliceFiveUniforms() {
+        UniformLayout l = UniformLayout.STANDARD;
+        ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
+        l.write(sample(), buf);
+        assertEquals(8f, buf.getFloat(l.offsetOf("fogStart")));
+        assertEquals(136f, buf.getFloat(l.offsetOf("fogEnd")));
+        assertEquals(1f, buf.getFloat(l.offsetOf("fogDensity")));
+        assertEquals(1f / 128f, buf.getFloat(l.offsetOf("fogScale")), 1e-7f);
+        assertEquals(0.75f, buf.getFloat(l.offsetOf("screenBrightness")));
+        assertEquals(192f, buf.getFloat(l.offsetOf("cloudHeight")));
+        assertEquals(0.4f, buf.getFloat(l.offsetOf("rainFactor")));
+        assertEquals(0.9f, buf.getFloat(l.offsetOf("eyeBrightnessM")));
+        assertEquals(1f, buf.getFloat(l.offsetOf("eyeBrightnessM2")));
+        // isEyeInWater is 1 in the sample, so the eye is never "in a cave".
+        assertEquals(0f, buf.getFloat(l.offsetOf("isEyeInCave")));
+        assertEquals(0.02f, buf.getFloat(l.offsetOf("frameTimeSmooth")));
+        assertEquals(0f, buf.getFloat(l.offsetOf("framemod2")));
+        assertEquals(2f, buf.getFloat(l.offsetOf("framemod4")));
+        assertEquals(2f, buf.getFloat(l.offsetOf("framemod8")));
+        assertEquals(42f, buf.getFloat(l.offsetOf("framemod600")));
+        assertEquals(32, buf.getInt(l.offsetOf("eyeBrightness")));
+        assertEquals(240, buf.getInt(l.offsetOf("eyeBrightness") + 4));
+        assertEquals(32, buf.getInt(l.offsetOf("eyeBrightnessSmooth")), "31.6 rounds to 32");
+        assertEquals(200, buf.getInt(l.offsetOf("eyeBrightnessSmooth") + 4));
+        assertTrue(l.glslBlock().contains("    ivec2 afterglow_u_eyeBrightness;\n"));
     }
 }

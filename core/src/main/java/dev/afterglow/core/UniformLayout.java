@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.joml.Matrix4fc;
+import org.joml.Vector2ic;
 import org.joml.Vector3fc;
 
 public final class UniformLayout {
@@ -14,7 +15,7 @@ public final class UniformLayout {
     public static final String MEMBER_PREFIX = "afterglow_u_";
 
     private enum Type {
-        FLOAT("float", 4, 4), INT("int", 4, 4), VEC3("vec3", 12, 16), MAT4("mat4", 64, 16);
+        FLOAT("float", 4, 4), INT("int", 4, 4), IVEC2("ivec2", 8, 8), VEC3("vec3", 12, 16), MAT4("mat4", 64, 16);
 
         final String glsl;
         final int size;
@@ -71,6 +72,25 @@ public final class UniformLayout {
         add("gbufferProjection", Type.MAT4, FrameState::gbufferProjection);
         add("gbufferProjectionInverse", Type.MAT4, FrameState::gbufferProjectionInverse);
         add("gbufferPreviousProjection", Type.MAT4, FrameState::gbufferPreviousProjection);
+        // Slice 5. Appended, so no earlier member moves.
+        add("fogStart", Type.FLOAT, FrameState::fogStart);
+        add("fogEnd", Type.FLOAT, FrameState::fogEnd);
+        // The fixed-function default: the game has no exponential fog density to report.
+        add("fogDensity", Type.FLOAT, state -> 1f);
+        add("fogScale", Type.FLOAT, FrameState::fogScale);
+        add("screenBrightness", Type.FLOAT, FrameState::screenBrightness);
+        add("cloudHeight", Type.FLOAT, FrameState::cloudHeight);
+        add("rainFactor", Type.FLOAT, FrameState::rainFactor);
+        add("eyeBrightnessM", Type.FLOAT, FrameState::eyeBrightnessM);
+        add("eyeBrightnessM2", Type.FLOAT, FrameState::eyeBrightnessM2);
+        add("isEyeInCave", Type.FLOAT, FrameState::isEyeInCave);
+        add("frameTimeSmooth", Type.FLOAT, FrameState::frameTimeSmooth);
+        add("framemod2", Type.FLOAT, state -> (float) (state.frameCounter() % 2));
+        add("framemod4", Type.FLOAT, state -> (float) (state.frameCounter() % 4));
+        add("framemod8", Type.FLOAT, state -> (float) (state.frameCounter() % 8));
+        add("framemod600", Type.FLOAT, state -> (float) (state.frameCounter() % 600));
+        add("eyeBrightness", Type.IVEC2, FrameState::eyeBrightness);
+        add("eyeBrightnessSmooth", Type.IVEC2, FrameState::eyeBrightnessSmooth);
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {
@@ -108,6 +128,11 @@ public final class UniformLayout {
             switch (f.type()) {
                 case FLOAT -> buffer.putFloat(f.offset(), ((Number) value).floatValue());
                 case INT -> buffer.putInt(f.offset(), ((Number) value).intValue());
+                case IVEC2 -> {
+                    Vector2ic v = (Vector2ic) value;
+                    buffer.putInt(f.offset(), v.x());
+                    buffer.putInt(f.offset() + 4, v.y());
+                }
                 case VEC3 -> {
                     Vector3fc v = (Vector3fc) value;
                     buffer.putFloat(f.offset(), v.x());

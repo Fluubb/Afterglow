@@ -270,4 +270,26 @@ class GlslRewriterTest {
         assertEquals(List.of(), r.samplers());
         assertFalse(body(r).contains("shadowtex0"));
     }
+
+    static final String FOGGY = "#version 120\nvoid main() {\n"
+        + "  float f = (10.0 - gl_Fog.start) * gl_Fog.scale;\n"
+        + "  gl_FragColor = vec4(gl_Fog.color.rgb * f, gl_Fog.density + gl_Fog.end);\n}\n";
+
+    @Test
+    void glFogBecomesAStructBuiltFromTheUniformBlock() throws Exception {
+        Result r = frag(FOGGY);
+        assertTrue(r.usesUniformBlock(), "the fog values live in the block");
+        assertFalse(body(r).contains("gl_Fog"));
+        assertTrue(body(r).contains("afterglow_Fog.start"));
+        assertTrue(r.source().contains("struct afterglow_FogParameters"));
+        assertTrue(r.source().contains("afterglow_u_fogStart"));
+        assertEquals(FOGGY.split("\n", -1).length, body(r).split("\n", -1).length, "line count is unchanged");
+    }
+
+    @Test
+    void programsWithoutGlFogGetNoFogCode() throws Exception {
+        Result r = frag("#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n");
+        assertFalse(r.source().contains("afterglow_FogParameters"));
+        assertFalse(r.usesUniformBlock());
+    }
 }

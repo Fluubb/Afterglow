@@ -3,6 +3,7 @@ package dev.afterglow.core;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.joml.Matrix4f;
+import org.joml.Vector2i;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
@@ -86,9 +87,13 @@ class FrameStatesTest {
     }
 
     static FrameInputs inputs(Vector3f camera, int frame) {
+        return inputs(camera, frame, 0.016f, 240, null);
+    }
+
+    static FrameInputs inputs(Vector3f camera, int frame, float frameTime, int skyLight, Vector3f fogColor) {
         Matrix4f vanilla = new Matrix4f().setPerspective(FOV, ASPECT, 256f, 0.05f, true);
-        return new FrameInputs(1920, 1080, vanilla, true, new Matrix4f().rotateY(1f), camera, 256f, 30000L, 0.5f, 1,
-            frame, 0.016f, 2f);
+        return new FrameInputs(1920, 1080, vanilla, true, new Matrix4f().rotateY(1f), camera, 256f, 30000L, 0.5f, 0,
+            frame, frameTime, 2f, 8f, 136f, fogColor, 32, skyLight, 0.75f, 192f);
     }
 
     @Test
@@ -102,7 +107,7 @@ class FrameStatesTest {
         assertEquals(1, s.worldDay());
         assertEquals(64f, s.eyeAltitude());
         assertEquals(0.5f, s.rainStrength());
-        assertEquals(1, s.isEyeInWater());
+        assertEquals(0, s.isEyeInWater());
         assertEquals(7, s.frameCounter());
         assertMatrixEquals(LEGACY, new Matrix4f(s.gbufferProjection()));
         assertMatrixEquals(new Matrix4f(), new Matrix4f(s.gbufferProjection()).mul(s.gbufferProjectionInverse()));
@@ -121,5 +126,61 @@ class FrameStatesTest {
         FrameState second = FrameStates.compute(inputs(new Vector3f(5, 64, 3), 8), first);
         assertEquals(new Vector3f(1, 64, 3), second.previousCameraPosition());
         assertEquals(new Vector3f(5, 64, 3), second.cameraPosition());
+    }
+
+    @Test
+    void fogLightAndBrightnessInputsReachTheState() {
+        FrameState s = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null);
+        assertEquals(8f, s.fogStart());
+        assertEquals(136f, s.fogEnd());
+        assertEquals(1f / 128f, s.fogScale(), 1e-7f);
+        assertEquals(0.75f, s.screenBrightness());
+        assertEquals(192f, s.cloudHeight());
+        assertEquals(new Vector2i(32, 240), new Vector2i(s.eyeBrightness()));
+        // The first frame has nothing to ease from: every smoothed value starts at its target.
+        assertEquals(new Vector2i(32, 240), s.eyeBrightnessSmooth());
+        assertEquals(1f, s.eyeBrightnessM(), 1e-6f);
+        assertEquals(1f, s.eyeBrightnessM2(), 1e-6f);
+        assertEquals(0.5f, s.rainFactor(), 1e-6f);
+        assertEquals(0.016f, s.frameTimeSmooth(), 1e-6f);
+        assertEquals(0f, s.isEyeInCave(), 1e-6f, "above y 5 the cave test reads full light");
+    }
+
+    @Test
+    void smoothedValuesEaseTowardsTheirTargetAndNeverPastIt() {
+        Vector3f camera = new Vector3f(1, 64, 3);
+        FrameState bright = FrameStates.compute(inputs(camera, 0), null);
+        // One second later the sky light has dropped to nothing.
+        FrameState s = FrameStates.compute(inputs(camera, 1, 1f, 0, null), bright);
+        assertEquals(new Vector2i(32, 0), new Vector2i(s.eyeBrightness()), "the raw value changes at once");
+        assertEquals((float) Math.exp(-1.0 / 5.0), s.eyeBrightnessM(), 1e-4f, "one second into a five second fade");
+        assertEquals((float) Math.exp(-1.0 / 2.0), s.eyeBrightnessM2(), 1e-4f, "one second into a two second fade");
+        int smoothSky = s.eyeBrightnessSmooth().y();
+        assertTrue(smoothSky > 0 && smoothSky < 240, "between the old and the new value: " + smoothSky);
+        FrameState later = s;
+        for (int i = 0; i < 200; i++) {
+            later = FrameStates.compute(inputs(camera, 2 + i, 1f, 0, null), later);
+            assertTrue(later.eyeBrightnessM() >= 0f);
+        }
+        assertEquals(0f, later.eyeBrightnessM(), 1e-4f);
+        assertEquals(0, later.eyeBrightnessSmooth().y());
+    }
+
+    @Test
+    void theEyeIsInACaveOnlyWhenLowDarkAndOutOfWater() {
+        FrameState dark = FrameStates.compute(inputs(new Vector3f(1, 2, 3), 0, 0.016f, 0, null), null);
+        assertEquals(1f, dark.isEyeInCave(), 1e-6f);
+        FrameState lit = FrameStates.compute(inputs(new Vector3f(1, 2, 3), 0, 0.016f, 240, null), null);
+        assertEquals(0f, lit.isEyeInCave(), 1e-6f);
+    }
+
+    @Test
+    void theGameFogColourReplacesTheDaylightApproximation() {
+        Vector3f camera = new Vector3f(1, 64, 3);
+        FrameState approximated = FrameStates.compute(inputs(camera, 0), null);
+        FrameState real = FrameStates.compute(inputs(camera, 0, 0.016f, 240, new Vector3f(0.1f, 0.2f, 0.3f)), null);
+        assertTrue(new Vector3f(real.fogColor()).equals(new Vector3f(0.1f, 0.2f, 0.3f), 1e-6f));
+        assertFalse(new Vector3f(approximated.fogColor()).equals(new Vector3f(0.1f, 0.2f, 0.3f), 1e-3f));
+        assertTrue(new Vector3f(real.skyColor()).equals(new Vector3f(approximated.skyColor()), 1e-6f), "skyColor is not changed");
     }
 }

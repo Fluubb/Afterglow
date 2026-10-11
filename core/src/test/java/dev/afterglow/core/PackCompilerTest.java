@@ -108,4 +108,29 @@ class PackCompilerTest {
             assertTrue(error.get().contains("location"), error.get());
         }
     }
+
+    @Test
+    void aProgramUsingGlFogCompilesAndAnUnknownMemberIsACompilerError() throws Exception {
+        String fog = "#version 120\nvoid main() {\n  gl_FragColor = vec4(gl_Fog.color.rgb, (gl_Fog.end - gl_Fog.start) * gl_Fog.scale * gl_Fog.density);\n}\n";
+        assertEquals(Optional.empty(),
+            validator.validate(GlslRewriter.rewrite(fog, GlslRewriter.Stage.FRAGMENT, 1).source(), GlslRewriter.Stage.FRAGMENT, "fog"));
+        String bad = "#version 120\nvoid main() {\n  gl_FragColor = vec4(gl_Fog.nope);\n}\n";
+        Optional<String> error =
+            validator.validate(GlslRewriter.rewrite(bad, GlslRewriter.Stage.FRAGMENT, 1).source(), GlslRewriter.Stage.FRAGMENT, "bad");
+        assertTrue(error.isPresent() && error.get().contains(":3:"), error.toString());
+    }
+
+    @Test
+    void theListedUniformsCompileWithTheirPackTypes() throws Exception {
+        String src = "#version 120\nuniform ivec2 eyeBrightness;\nuniform ivec2 eyeBrightnessSmooth;\n"
+            + "uniform float screenBrightness, cloudHeight, rainFactor, eyeBrightnessM, eyeBrightnessM2, isEyeInCave;\n"
+            + "uniform float frameTimeSmooth, framemod2, framemod4, framemod8, framemod600, fogStart, fogEnd, fogDensity;\n"
+            + "void main() {\n"
+            + "  float a = float(eyeBrightness.y + eyeBrightnessSmooth.x) + screenBrightness + cloudHeight + rainFactor;\n"
+            + "  float b = eyeBrightnessM + eyeBrightnessM2 + isEyeInCave + frameTimeSmooth + framemod2 + framemod4;\n"
+            + "  gl_FragColor = vec4(a, b, framemod8 + framemod600, fogStart + fogEnd + fogDensity);\n}\n";
+        GlslRewriter.Result r = GlslRewriter.rewrite(src, GlslRewriter.Stage.FRAGMENT, 1);
+        assertTrue(r.unknownUniforms().isEmpty(), r.unknownUniforms().toString());
+        assertEquals(Optional.empty(), validator.validate(r.source(), GlslRewriter.Stage.FRAGMENT, "uniforms"));
+    }
 }

@@ -1,6 +1,8 @@
 package dev.afterglow.core;
 
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
+import org.joml.Vector2i;
 import org.joml.Vector3f;
 
 public final class FrameStates {
@@ -18,6 +20,18 @@ public final class FrameStates {
         Vector3f moon = new Vector3f(sun).negate();
         Vector3f up = modelView.transformDirection(new Vector3f(0, 100, 0));
         float daylight = Math.clamp((float) Math.cos(angle * Math.PI * 2) * 2f + 0.5f, 0f, 1f);
+        Vector3f fogColor = in.fogColor() != null ? new Vector3f(in.fogColor())
+            : new Vector3f(0.75f, 0.85f, 1.0f).mul(daylight);
+
+        // Eased values. The fade times are the ones Complementary gives OptiFine's smooth(id, value, up, down),
+        // read as time constants in seconds; eyeBrightnessSmooth has no documented time and uses one second.
+        float dt = in.frameTime();
+        float sky = in.eyeSkyLight() / 240f;
+        Vector2f smoothLight = previous == null ? new Vector2f(in.eyeBlockLight(), in.eyeSkyLight())
+            : new Vector2f(ease(previous.eyeBrightnessSmoothExact().x(), in.eyeBlockLight(), dt, 1f, 1f),
+                ease(previous.eyeBrightnessSmoothExact().y(), in.eyeSkyLight(), dt, 1f, 1f));
+        float caveTarget = camera.y < 5f ? sky : 1f;
+        float skyFull = in.eyeSkyLight() > 239 ? 1f : 0f;
 
         return new FrameState(
             in.width(), in.height(), (float) in.width() / in.height(),
@@ -27,10 +41,23 @@ public final class FrameStates {
             in.rain(), in.rain(), in.eyeInWater(), camera.y, sunAngle,
             camera, previous == null ? camera : previous.cameraPosition(),
             sun, moon, sunAngle < 0.5f ? sun : moon, up,
-            new Vector3f(0.75f, 0.85f, 1.0f).mul(daylight), new Vector3f(0.47f, 0.65f, 1.0f).mul(daylight),
+            fogColor, new Vector3f(0.47f, 0.65f, 1.0f).mul(daylight),
             modelView, modelView.invert(new Matrix4f()),
             previous == null ? modelView : previous.gbufferModelView(),
             projection, projection.invert(new Matrix4f()),
-            previous == null ? projection : previous.gbufferProjection());
+            previous == null ? projection : previous.gbufferProjection(),
+            in.fogStart(), in.fogEnd(), in.screenBrightness(), in.cloudHeight(),
+            new Vector2i(in.eyeBlockLight(), in.eyeSkyLight()), smoothLight,
+            previous == null ? in.rain() : ease(previous.rainFactor(), in.rain(), dt, 3f, 3f),
+            previous == null ? sky : ease(previous.eyeBrightnessM(), sky, dt, 5f, 5f),
+            previous == null ? skyFull : ease(previous.eyeBrightnessM2(), skyFull, dt, 2f, 2f),
+            previous == null ? caveTarget : ease(previous.caveLight(), caveTarget, dt, 6f, 12f),
+            previous == null ? dt : ease(previous.frameTimeSmooth(), dt, dt, 5f, 5f));
+    }
+
+    /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */
+    static float ease(float previous, float target, float dt, float up, float down) {
+        float tau = target > previous ? up : down;
+        return previous + (target - previous) * (1f - (float) Math.exp(-Math.max(dt, 0f) / tau));
     }
 }

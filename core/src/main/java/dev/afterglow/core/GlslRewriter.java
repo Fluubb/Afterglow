@@ -41,7 +41,8 @@ public final class GlslRewriter {
         Map.entry("texture2D", "texture"), Map.entry("texture3D", "texture"), Map.entry("textureCube", "texture"),
         Map.entry("texture2DLod", "textureLod"), Map.entry("texture2DProj", "textureProj"),
         Map.entry("texture2DGrad", "textureGrad"), Map.entry("texture2DGradARB", "textureGrad"),
-        Map.entry("shadow2D", "afterglow_shadow2D"), Map.entry("gl_FragColor", "afterglow_out0"));
+        Map.entry("shadow2D", "afterglow_shadow2D"), Map.entry("gl_FragColor", "afterglow_out0"),
+        Map.entry("gl_Fog", "afterglow_Fog"));
     /** Legacy names for vanilla's block atlas and lightmap samplers, used by gbuffer programs. */
     private static final Map<String, String> GBUFFER_SAMPLERS = Map.of(
         "texture", "Sampler0", "gtexture", "Sampler0", "tex", "Sampler0", "lightmap", "Sampler2");
@@ -55,6 +56,13 @@ public final class GlslRewriter {
         Map.entry("gl_ModelViewMatrix", "afterglow_ModelView"), Map.entry("gl_NormalMatrix", "afterglow_NormalMatrix"),
         Map.entry("gl_Normal", "afterglow_Normal"), Map.entry("gl_MultiTexCoord1", "afterglow_MultiTexCoord1"),
         Map.entry("gl_TextureMatrix", "afterglow_TextureMatrix"));
+
+    /** gl_Fog as packs use it, rebuilt from the uniform block wherever it is named. */
+    private static final String FOG_PRELUDE =
+        "struct afterglow_FogParameters { vec4 color; float density; float start; float end; float scale; };\n"
+        + "#define afterglow_Fog afterglow_FogParameters(vec4(" + UniformLayout.MEMBER_PREFIX + "fogColor, 1.0), "
+        + UniformLayout.MEMBER_PREFIX + "fogDensity, " + UniformLayout.MEMBER_PREFIX + "fogStart, "
+        + UniformLayout.MEMBER_PREFIX + "fogEnd, " + UniformLayout.MEMBER_PREFIX + "fogScale)\n";
 
     private static final String VERTEX_PRELUDE = """
         #define afterglow_UV vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2)
@@ -231,6 +239,8 @@ public final class GlslRewriter {
         for (String member : blockMembers) {
             usesBlock |= uses.getOrDefault(member, 0) >= 2;
         }
+        boolean usesFog = uses.containsKey("afterglow_Fog");
+        usesBlock |= usesFog;
 
         // 4. Header.
         StringBuilder header = new StringBuilder("#version ").append(version).append('\n');
@@ -246,6 +256,9 @@ public final class GlslRewriter {
                 header.append("#define ").append(member).append(' ')
                     .append(UniformLayout.MEMBER_PREFIX).append(member).append('\n');
             }
+        }
+        if (usesFog) {
+            header.append(FOG_PRELUDE);
         }
         if (stage == Stage.VERTEX) {
             header.append(layout == null ? VERTEX_PRELUDE : layout.vertexPrelude());
