@@ -28,6 +28,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.afterglow.core.BufferFormat;
 import dev.afterglow.core.DepthConvention;
+import dev.afterglow.core.FrameClock;
 import dev.afterglow.core.FrameInputs;
 import dev.afterglow.core.FrameState;
 import dev.afterglow.core.FrameStates;
@@ -174,8 +175,8 @@ public final class PassRunner implements AutoCloseable {
     private int width;
     private int height;
 
-    private final long startNanos = System.nanoTime();
-    private long lastFrameNanos = startNanos;
+    private long lastFrameNanos = System.nanoTime();
+    private final FrameClock clock = new FrameClock();
     private int frameCounter;
     private FrameState currentState;
     private FrameState previousState;
@@ -727,7 +728,7 @@ public final class PassRunner implements AutoCloseable {
             eyeInWater,
             frameCounter++,
             (now - lastFrameNanos) / 1.0e9f,
-            (float) ((now - startNanos) / 1.0e9 % 3600.0),
+            clock.advance((now - lastFrameNanos) / 1.0e9, Minecraft.getInstance().isPaused()),
             fogStart, fogEnd, fogColor, blockLight, skyLight, brightness,
             // The vanilla overworld cloud level. The game keeps the real one in a render state this code cannot reach.
             192f, pack.shadow(), new Matrix4f(ViewBob.current()));
