@@ -44,7 +44,7 @@ class GbufferCompileTest {
     void theGbufferTestPackCompilesForBothKinds() throws Exception {
         CompiledPack pack = compile("afterglow-gbuffers-test");
         assertArrayEquals(new int[] {0, 1, 2}, pack.gbufferTargets());
-        assertEquals(List.of(DrawKind.TERRAIN, DrawKind.ENTITY),
+        assertEquals(List.of(DrawKind.TERRAIN, DrawKind.ENTITY, DrawKind.TRANSLUCENT_ENTITY),
             pack.gbufferPrograms().stream().map(GbufferProgram::kind).toList());
         GbufferProgram terrain = pack.gbufferPrograms().get(0);
         assertEquals("gbuffers_terrain", terrain.programName());
@@ -83,7 +83,8 @@ class GbufferCompileTest {
         try (PackFiles files = PackFiles.open(tmp)) {
             CompiledPack pack = PackCompiler.compile(ShaderPackLoader.load("p", files), validator, VanillaStandIns.INCLUDES);
             assertArrayEquals(new int[] {0, 3}, pack.gbufferTargets());
-            assertEquals(7, pack.gbufferPrograms().size(), "basic serves every kind: terrain, entities, translucent terrain, three of sky, the hand");
+            assertEquals(11, pack.gbufferPrograms().size(),
+                "basic serves every kind: terrain, entities, translucent terrain, three of sky, the hand, two of particles, weather, translucent entities");
             assertTrue(pack.gbufferPrograms().get(0).fragmentSource().contains("layout(location = 1) out vec4 afterglow_out1;"));
         }
     }

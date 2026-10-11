@@ -5,6 +5,8 @@ package dev.afterglow.core;
  * Translucent terrain is drawn in the second stage of the main pass, after the deferred programs.
  * The sky is drawn before the main pass and the hand after the level, each in a pass of its own. A kind has one
  * vertex layout: the sunrise has a vertex colour, the sun and moon a texture coordinate, the sky disc and stars neither.
+ * Particles, rain and snow are drawn in the main pass with the game's particle vertex format: opaque particles in
+ * its first stage, the rest in its second. Translucent entities are drawn in the second stage with the entity format.
  */
 public enum DrawKind {
     TERRAIN(PassStage.OPAQUE, "terrain"),
@@ -13,7 +15,11 @@ public enum DrawKind {
     SKY_BASIC(PassStage.SKY, "the sky and stars"),
     SKY_SUNRISE(PassStage.SKY, "the sunrise"),
     SKY_TEXTURED(PassStage.SKY, "the sun and moon"),
-    HAND(PassStage.HAND, "the hand");
+    HAND(PassStage.HAND, "the hand"),
+    PARTICLE(PassStage.OPAQUE, "particles"),
+    TRANSLUCENT_PARTICLE(PassStage.TRANSLUCENT, "translucent particles"),
+    WEATHER(PassStage.TRANSLUCENT, "rain and snow"),
+    TRANSLUCENT_ENTITY(PassStage.TRANSLUCENT, "translucent entities");
 
     private final PassStage stage;
     private final String description;
@@ -43,5 +49,26 @@ public enum DrawKind {
 
     public boolean isSky() {
         return stage == PassStage.SKY;
+    }
+
+    /** True for the kinds drawn with the game's particle vertex format: no normal, and an alpha test of its own. */
+    public boolean particleFormat() {
+        return this == PARTICLE || this == TRANSLUCENT_PARTICLE || this == WEATHER;
+    }
+
+    /**
+     * True for the kinds added after packs were first loadable: a program standing in for one of them that cannot
+     * draw it is not used for it. Terrain, entities and translucent terrain keep the strict rule.
+     */
+    public boolean standInMayFail() {
+        return this != TERRAIN && this != ENTITY && this != TRANSLUCENT_TERRAIN;
+    }
+
+    /**
+     * True for the kinds whose own programs were not loaded at all before they existed here: such a program that
+     * cannot be used is skipped like a stand-in, so that a pack that worked keeps the programs it had.
+     */
+    public boolean anyProgramMayFail() {
+        return particleFormat() || this == TRANSLUCENT_ENTITY;
     }
 }

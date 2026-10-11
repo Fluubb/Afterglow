@@ -352,8 +352,9 @@ public final class PackCompiler {
     }
 
     /**
-     * A program a pack wrote for one kind must work, or the pack's gbuffer programs are skipped. A shared program
-     * that only now also serves the sky or the hand, and cannot, is simply not used for it: that kind is left out
+     * A program a pack wrote for one kind must work, or the pack's gbuffer programs are skipped. A program
+     * standing in for a kind added later that cannot draw it, and any program for particles, weather or
+     * translucent entities that cannot be used, is simply not used for it: that kind is left out
      * and the rest compiled again, since a stage's attachments depend on which kinds it has.
      */
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
@@ -407,6 +408,9 @@ public final class PackCompiler {
             try {
                 directives = PassDirectives.parse(program.fragment().text());
             } catch (PackException e) {
+                if (kind.anyProgramMayFail()) {
+                    throw new KindUnusable(kind, program.name() + " is not used for " + kind.description() + ": " + e.getMessage());
+                }
                 throw new PackException(e.getMessage(), file, 0);
             }
             gbufferDirectives.put(program.name(), directives);
@@ -456,6 +460,10 @@ public final class PackCompiler {
                 }
                 String vertexSource = withDefines(vertex.source(), macros);
                 String fragmentSource = withAlphaTest(withDefines(fragment.source(), macros), pack.geometryStates(), program.name());
+                // The game's particle shader drops nearly clear texels itself; the pipelines carry no cutout define.
+                if (kind.particleFormat() && pack.geometryStates().alphaTestFor(program.name()).isEmpty()) {
+                    fragmentSource = withDefines(fragmentSource, "#define AFTERGLOW_ALPHA_TEST 0.1\n");
+                }
                 List<GeometryStates.Blend> blends = blendsOf(pack.geometryStates(), program.name(), drawBuffers, warnings);
                 Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
                 samplers.addAll(fragment.samplers());
@@ -536,8 +544,8 @@ public final class PackCompiler {
                     List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
                     readsBlockId, blends));
             } catch (PackException e) {
-                boolean shared = !program.name().equals(ProgramSelector.specific(kind));
-                if (shared && (kind.isSky() || kind == DrawKind.HAND)) {
+                boolean standIn = !program.name().equals(ProgramSelector.specific(kind));
+                if ((standIn && kind.standInMayFail()) || kind.anyProgramMayFail()) {
                     throw new KindUnusable(kind, program.name() + " is not used for " + kind.description() + ": " + e.getMessage());
                 }
                 throw e;

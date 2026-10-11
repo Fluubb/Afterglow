@@ -8,7 +8,8 @@ public final class ProgramSelector {
     /** Every gbuffer program name this slice can load. */
     public static final List<String> GBUFFER_NAMES = List.of(
         "gbuffers_terrain", "gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic", "gbuffers_water",
-        "gbuffers_skybasic", "gbuffers_skytextured", "gbuffers_hand");
+        "gbuffers_skybasic", "gbuffers_skytextured", "gbuffers_hand",
+        "gbuffers_particles", "gbuffers_particles_translucent", "gbuffers_weather", "gbuffers_entities_translucent");
 
     private static final List<String> SHARED = List.of("gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
 
@@ -23,6 +24,10 @@ public final class ProgramSelector {
             case SKY_BASIC, SKY_SUNRISE -> "gbuffers_skybasic";
             case SKY_TEXTURED -> "gbuffers_skytextured";
             case HAND -> "gbuffers_hand";
+            case PARTICLE -> "gbuffers_particles";
+            case TRANSLUCENT_PARTICLE -> "gbuffers_particles_translucent";
+            case WEATHER -> "gbuffers_weather";
+            case TRANSLUCENT_ENTITY -> "gbuffers_entities_translucent";
         };
     }
 
@@ -33,9 +38,12 @@ public final class ProgramSelector {
             return Optional.of(specific);
         }
         // The sky is unlit: its fallbacks skip the lit program, and an untextured draw can only use the basic one.
+        // A translucent form falls back on its opaque form's program before the shared ones.
         List<String> fallbacks = switch (kind) {
             case SKY_BASIC, SKY_SUNRISE -> List.of("gbuffers_basic");
             case SKY_TEXTURED -> List.of("gbuffers_textured", "gbuffers_basic");
+            case TRANSLUCENT_PARTICLE -> List.of("gbuffers_particles", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
+            case TRANSLUCENT_ENTITY -> List.of("gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
             default -> SHARED;
         };
         return fallbacks.stream().filter(available::contains).findFirst();

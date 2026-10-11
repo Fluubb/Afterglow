@@ -164,7 +164,8 @@ class SkyHandStageTest {
         program(tmp, "gbuffers_textured", GbufferSamplersTest.fragment("03", "depthtex0"));
         CompiledPack pack = compile(tmp);
         assertNull(pack.gbufferError());
-        assertEquals(List.of(DrawKind.TERRAIN, DrawKind.ENTITY, DrawKind.TRANSLUCENT_TERRAIN),
+        // The entity program also draws translucent entities; the textured one cannot draw particles or weather either.
+        assertEquals(List.of(DrawKind.TERRAIN, DrawKind.ENTITY, DrawKind.TRANSLUCENT_TERRAIN, DrawKind.TRANSLUCENT_ENTITY),
             pack.gbufferPrograms().stream().map(GbufferProgram::kind).toList());
         assertArrayEquals(new int[0], pack.skyTargets());
         assertArrayEquals(new int[0], pack.handTargets());

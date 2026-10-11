@@ -168,3 +168,20 @@ armour stands, a held potion).
   that needs a feature outside this slice is recorded in the README as what remains, and the slice still counts
   as done.
 - The block entity question has an answer: built, or written down with what it would take.
+
+## Changes agreed during the work (2026-10-11)
+
+The probe and a survey of Complementary changed three things, each put to the user:
+
+- Colour buffers 8 to 15 are in scope. At its default settings Complementary's `gbuffers_weather` writes only
+  buffer 12 and its `gbuffers_entities_translucent` writes buffer 13; without those buffers neither can be used.
+- Any program for particles, weather or translucent entities that cannot be used, whether written for that kind or
+  standing in for it, is skipped with a warning and the game draws that kind. Before this slice those programs
+  were not loaded at all, so the gbuffer rule would have cost a working pack all its gbuffer programs. Terrain,
+  entities, translucent terrain, the sky and the hand keep their rules.
+- Block entities are not built here: the probe found that the game's submissions are immutable records batched by
+  render type, so a block entity and an entity can share a draw call. They stay on `gbuffers_entities`.
+
+Opaque particles are drawn in the opaque stage, so `PARTICLE` belongs to it. A pack with any program that serves a
+translucent kind (now including a bare `gbuffers_entities` or `gbuffers_textured`) has a translucent stage, and so
+makes the game take its classic transparency route, as a water program already did.

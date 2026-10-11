@@ -54,7 +54,8 @@ class GbufferFragCoordTest {
         write(tmp, "shaders/gbuffers_entities.fsh", USES_DEPTH);
         CompiledPack pack = compile(tmp);
         assertNull(pack.gbufferError());
-        assertEquals(2, pack.gbufferPrograms().size());
+        // Terrain, entities, and the entity program again for translucent entities.
+        assertEquals(3, pack.gbufferPrograms().size());
         for (GbufferProgram program : pack.gbufferPrograms()) {
             assertTrue(program.fragmentSource().contains(CONVERSION), program.fragmentSource());
             assertTrue(program.fragmentSource().contains("afterglow_FragCoord.z"), program.fragmentSource());

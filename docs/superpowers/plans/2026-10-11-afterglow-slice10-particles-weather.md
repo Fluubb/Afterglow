@@ -613,3 +613,20 @@ Under water: the player stands by a lake; if the view is not under water, the un
 - [ ] **Step 5: Leave the dev instance as it was:** Complementary, Vulkan, no options, game closed, the throwaway packs deleted from `run/shaderpacks/`.
 
 - [ ] **Step 6: Commit** `Record the slice 10 pack trial and update the README`.
+
+---
+
+## Changes agreed during the work
+
+See the spec's last section. For this plan:
+
+- Task 2: `PARTICLE` is in the opaque stage; `DrawKind.anyProgramMayFail()` is true for the four new kinds, and
+  `ParticleStageTest.aProgramWrittenForOneNewKindThatCannotBeUsedLeavesOnlyThatKindToTheGame` replaces the test of
+  the gbuffer rule for them.
+- Task 2b (new, after Task 2): colour buffers 8 to 15. `PassDirectives` accepts draw buffers 0 to 15 and
+  `colortex8Format` to `colortex15Format`; `SamplerNames` resolves `colortex8` to `colortex15`; the mod's buffer
+  arrays hold 16. A stage may still have at most eight attachments: one that needs more follows the rule of the
+  kind whose program asked for it. Tests first, in `PassDirectivesTest`, `SamplerNamesTest` (or where those names
+  are tested) and `ParticleStageTest`; then the survey of Complementary must show nothing stopping
+  `gbuffers_weather` and `gbuffers_entities_translucent`.
+- Task 4: Step 1 (not cheap).

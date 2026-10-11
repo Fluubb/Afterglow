@@ -90,10 +90,10 @@ class TranslucentStageTest {
 
     @Test
     void aPackWithoutATranslucentProgramCompilesAsBefore(@TempDir Path tmp) throws Exception {
+        // Terrain only: an entity program would also draw translucent entities, in the translucent stage.
         program(tmp, "gbuffers_terrain", fragment("02"));
-        program(tmp, "gbuffers_entities", fragment("0"));
         CompiledPack pack = compile(tmp);
-        assertEquals(2, pack.gbufferPrograms().size());
+        assertEquals(1, pack.gbufferPrograms().size());
         assertArrayEquals(new int[] {0, 2}, pack.gbufferTargets());
         assertEquals(0, pack.translucentTargets().length);
     }

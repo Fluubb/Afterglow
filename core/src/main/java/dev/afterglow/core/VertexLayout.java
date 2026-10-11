@@ -110,6 +110,24 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         #define afterglow_MultiTexCoord0 vec4(UV0, 0.0, 1.0)
         """ + MATRICES;
 
+    /**
+     * Particles, rain and snow: position, texture coordinate, colour and lightmap coordinate, and no normal. The
+     * game's particle shader multiplies by the colour modulator; so does gl_Color here.
+     */
+    private static final String PARTICLE = """
+        #include <minecraft:dynamictransforms.glsl>
+        #include <minecraft:projection.glsl>
+        layout(location = 0) in vec3 Position;
+        layout(location = 1) in vec2 UV0;
+        layout(location = 2) in vec4 Color;
+        layout(location = 3) in ivec2 UV2;
+        #define afterglow_Vertex vec4(Position, 1.0)
+        #define afterglow_Normal vec3(0.0, 1.0, 0.0)
+        #define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)
+        #define afterglow_Color (Color * ColorModulator)
+        #define afterglow_MultiTexCoord0 vec4(UV0, 0.0, 1.0)
+        """ + MATRICES;
+
     /** Terrain without the quad fetch: what slice 2 provided. */
     private static final String TERRAIN_CONSTANTS = """
         #define afterglow_Normal vec3(0.0, 1.0, 0.0)
@@ -216,6 +234,7 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
             case SKY_BASIC -> SKY_BASIC;
             case SKY_SUNRISE -> SKY_SUNRISE;
             case SKY_TEXTURED -> SKY_TEXTURED;
+            case PARTICLE, TRANSLUCENT_PARTICLE, WEATHER -> PARTICLE;
             default -> ENTITY;
         };
         return new VertexLayout(kind, prelude, "", "", "", EPILOGUE, "");

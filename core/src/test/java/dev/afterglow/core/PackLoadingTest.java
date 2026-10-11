@@ -151,8 +151,8 @@ class PackLoadingTest {
         write(tmp, "shaders/final.fsh", "void main() {}\n");
         write(tmp, "shaders/gbuffers_terrain.vsh", "void main() {}\n");
         write(tmp, "shaders/gbuffers_terrain.fsh", "void main() {}\n");
-        write(tmp, "shaders/gbuffers_weather.vsh", "void main() {}\n");
-        write(tmp, "shaders/gbuffers_weather.fsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_beaconbeam.vsh", "void main() {}\n");
+        write(tmp, "shaders/gbuffers_beaconbeam.fsh", "void main() {}\n");
         try (PackFiles files = PackFiles.open(tmp)) {
             ShaderPack pack = ShaderPackLoader.load("p", files);
             assertEquals(List.of("final"), pack.programs().stream().map(ShaderPack.ProgramSource::name).toList());
