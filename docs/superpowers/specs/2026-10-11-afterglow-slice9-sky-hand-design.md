@@ -84,8 +84,10 @@ Out of scope:
 
 ### Core
 
-- `DrawKind`: `SKY_BASIC`, `SKY_TEXTURED` and `HAND`. A new enum `Stage` (`SKY`, `OPAQUE`, `TRANSLUCENT`,
-  `HAND`) replaces the opaque/translucent boolean; each kind belongs to one stage.
+- `DrawKind`: `SKY_BASIC` (sky disc and stars), `SKY_SUNRISE`, `SKY_TEXTURED` and `HAND`; a kind has one
+  vertex layout, and the sunrise has a vertex colour the disc and stars lack. A new enum `PassStage` (`SKY`,
+  `OPAQUE`, `TRANSLUCENT`, `HAND`) replaces the opaque/translucent boolean; each kind belongs to one stage.
+- `SamplerNames`: `depthtex2` gets a slot of its own, so that it can stay without the hand.
 - `ProgramSelector`: the three specific programs are loadable, with the fallbacks of Scope 2 and 3.
 - `PackCompiler`: the gbuffer programs are compiled in four stages, each with its own target list (what its
   programs write, plus buffer 0) and its own sampler check. `CompiledPack` carries a target list per stage. The
@@ -98,6 +100,8 @@ Out of scope:
   `ShaderPackLoader` beside `GeometryStates` and carried on `ShaderPack`.
 - `HandDepth` (new): the mapping from a hand pass depth to the 0.4375 to 0.5625 range, in the convention
   `DepthConvention` already describes, as GLSL for the merge and as a function for the test.
+- A shared fallback program that samples the lightmap, or a texture where the sky has none, is not used for
+  that part of the sky: a warning, and the game draws it.
 - `SamplerBudget` counts the new programs.
 
 ### Mod
