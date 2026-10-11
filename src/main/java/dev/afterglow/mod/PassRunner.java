@@ -1,5 +1,6 @@
 package dev.afterglow.mod;
 
+import dev.afterglow.core.PackCompiler.GbufferProgram;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.client.renderer.fog.FogData;
 import java.io.IOException;
@@ -227,6 +228,15 @@ public final class PassRunner implements AutoCloseable {
             }
         }
 
+        // A colour buffer a gbuffer program reads must exist even when nothing else touches it.
+        for (GbufferProgram program : pack.gbufferPrograms()) {
+            for (String sampler : program.samplers()) {
+                int buffer = SamplerNames.resolve(sampler);
+                if (buffer >= 0) {
+                    used[buffer] = true;
+                }
+            }
+        }
         black = device.createTexture("afterglow black", TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
         blackView = device.createTextureView(black);
         device.createCommandEncoder().clearColorTexture(black, ZERO);
@@ -278,7 +288,7 @@ public final class PassRunner implements AutoCloseable {
         if (textures.noise() != null) {
             noiseView = upload(textures.noise());
         }
-        for (String stage : List.of("deferred", "composite")) {
+        for (String stage : List.of("gbuffers", "deferred", "composite")) {
             for (Map.Entry<Integer, PackTextures.Texture> entry : textures.forStage(stage).entrySet()) {
                 GpuTextureView view = upload(entry.getValue());
                 if (view != null) {
@@ -654,6 +664,33 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, deferred && depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
                 pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
+            } else if (buffer == SamplerNames.NOISE && noiseView != null) {
+                pass.setUniform(sampler, noiseView, repeat);
+            } else {
+                pass.setUniform(sampler, blackView, nearest);
+            }
+        }
+    }
+
+    /**
+     * Binds what a gbuffer program samples besides the game's own textures. Called inside the game's main pass,
+     * each time one of that program's pipelines is chosen. Core has already refused anything the pass writes.
+     */
+    public void bindGbufferSamplers(RenderPass pass, GbufferProgram program) {
+        GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
+        Map<Integer, GpuTextureView> overrides = stageTextures.getOrDefault("gbuffers", Map.of());
+        for (String sampler : program.samplers()) {
+            if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+                continue;
+            }
+            int buffer = SamplerNames.resolve(sampler);
+            GpuTextureView override = buffer >= 0 ? overrides.get(buffer) : null;
+            if (override != null) {
+                pass.setUniform(sampler, override, repeat);
+            } else if (buffer > 0 && frontView[buffer] != null) {
+                pass.setUniform(sampler, frontView[buffer], linear);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
             } else {

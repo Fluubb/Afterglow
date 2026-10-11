@@ -1,5 +1,6 @@
 package dev.afterglow.mod.mixin;
 
+import dev.afterglow.core.PackCompiler.GbufferProgram;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
@@ -32,6 +33,14 @@ abstract class FrontendRenderPassMixin {
                 ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
             } catch (RuntimeException e) {
                 AfterglowMod.packs().failDuringFrame("the pack's uniforms could not be bound: " + e.getMessage(), e);
+            }
+        }
+        GbufferProgram textured = runner == null ? null : runner.variants().extraSamplerProgram(pipeline);
+        if (textured != null) {
+            try {
+                runner.bindGbufferSamplers((RenderPass) (Object) this, textured);
+            } catch (RuntimeException e) {
+                AfterglowMod.packs().failDuringFrame("the pack's textures could not be bound: " + e.getMessage(), e);
             }
         }
     }

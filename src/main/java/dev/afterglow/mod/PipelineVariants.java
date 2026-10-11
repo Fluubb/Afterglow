@@ -82,6 +82,8 @@ public final class PipelineVariants implements AutoCloseable {
     private final GpuFormat[] formats;
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Variants whose program samples more than the game's own textures, with that program. */
+    private final Map<CompiledRenderPipeline, GbufferProgram> extraSamplerPrograms = new IdentityHashMap<>();
     private boolean loggedLate;
     private final Set<CompiledRenderPipeline> needsQuads = Collections.newSetFromMap(new IdentityHashMap<>());
     private Identifier quadFetchId;
@@ -153,6 +155,22 @@ public final class PipelineVariants implements AutoCloseable {
         return needsQuads.contains(pipeline);
     }
 
+    /** The program whose extra samplers must be bound when this pipeline is chosen, or null. */
+    public GbufferProgram extraSamplerProgram(CompiledRenderPipeline pipeline) {
+        return extraSamplerPrograms.get(pipeline);
+    }
+
+    /** What a gbuffer program samples besides the block atlas and the lightmap, which the game binds itself. */
+    static List<String> extraSamplers(GbufferProgram program) {
+        List<String> extras = new ArrayList<>();
+        for (String sampler : program.samplers()) {
+            if (!sampler.equals("Sampler0") && !sampler.equals("Sampler2")) {
+                extras.add(sampler);
+            }
+        }
+        return extras;
+    }
+
     public boolean needsUniforms(CompiledRenderPipeline pipeline) {
         return needsUniforms.contains(pipeline);
     }
@@ -204,6 +222,9 @@ public final class PipelineVariants implements AutoCloseable {
         if (program.usesUniformBlock()) {
             needsUniforms.add(compiled);
         }
+        if (!extraSamplers(program).isEmpty()) {
+            extraSamplerPrograms.put(compiled, program);
+        }
         cache.put(original, compiled);
     }
 
@@ -220,7 +241,11 @@ public final class PipelineVariants implements AutoCloseable {
         if (quads) {
             extra.withUniform(VertexLayout.TEXEL_BUFFER, UniformType.TEXEL_BUFFER, GpuFormat.R32_FLOAT);
         }
-        if (program.usesUniformBlock() || quads) {
+        List<String> extraSamplers = extraSamplers(program);
+        for (String sampler : extraSamplers) {
+            extra.withUniform(sampler, UniformType.COMBINED_IMAGE_SAMPLER);
+        }
+        if (program.usesUniformBlock() || quads || !extraSamplers.isEmpty()) {
             layouts.add(extra.build());
         }
         return compile(new Variant(original, shaders, layouts, states), packSource,
