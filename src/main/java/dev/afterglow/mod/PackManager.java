@@ -43,6 +43,11 @@ public final class PackManager {
     private int deferredMissedFrames;
     private BlockProperties activeTable = BlockProperties.EMPTY;
     private boolean loggedTerrainHooks;
+    /**
+     * -Dafterglow.noPassSplit=true: never run deferred programs between opaque and translucent geometry; they
+     * run just before the composites instead. For a graphics card or game update the split does not suit.
+     */
+    static final boolean NO_PASS_SPLIT = Boolean.getBoolean("afterglow.noPassSplit");
     private final FrameTimer timer = new FrameTimer();
     private final AutoScreenshot autoScreenshot = new AutoScreenshot();
     private boolean redirectSeen;
@@ -145,10 +150,10 @@ public final class PackManager {
                     // such frames means the hook is really missing.
                     if (++deferredMissedFrames == 3) {
                         AfterglowMod.LOGGER.warn("The deferred hook did not run; deferred programs run just before the composites, "
-                            + "so translucent geometry is drawn before them");
+                            + "so translucent geometry is drawn before them and depthtex1 is the whole scene's depth");
                     }
                     deferredRan = true;
-                    runner.runDeferred(frameCamera);
+                    runner.runDeferred(frameCamera, true);
                 }
                 runner.run();
             } catch (RuntimeException e) {
@@ -322,13 +327,13 @@ public final class PackManager {
 
     /** Runs the deferred programs once per frame. Never throws: a failure turns the pack off after the frame. */
     public void runDeferred() {
-        if (!wantsDeferred()) {
+        if (NO_PASS_SPLIT || !wantsDeferred()) {
             return;
         }
         deferredRan = true;
         deferredMissedFrames = 0;
         try {
-            runner.runDeferred(frameCamera);
+            runner.runDeferred(frameCamera, false);
         } catch (RuntimeException e) {
             failDuringFrame("stopped while rendering its deferred programs", e);
         }

@@ -59,7 +59,7 @@ public final class GbufferPass {
      */
     public static RenderPass beforeTransparency(RenderPass pass) {
         PackManager packs = AfterglowMod.packs();
-        if (!closeHookSeen || encoder == null || packs == null || !packs.wantsDeferred()) {
+        if (PackManager.NO_PASS_SPLIT || !closeHookSeen || encoder == null || packs == null || !packs.wantsDeferred()) {
             return pass;
         }
         pass.close();

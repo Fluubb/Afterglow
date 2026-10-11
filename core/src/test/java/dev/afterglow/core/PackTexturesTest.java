@@ -84,6 +84,24 @@ class PackTexturesTest {
     }
 
     @Test
+    void aPathTheFileSystemCannotEvenNameIsAWarningNotAFailure(@TempDir Path tmp) throws Exception {
+        pack(tmp);
+        // OptiFine's resource-pack form, and characters Windows forbids in file names.
+        String properties = "texture.composite.colortex1=minecraft:textures/block/dirt.png\n"
+            + "texture.noise=tex/a?.png\n"
+            + "texture.deferred.colortex3=tex/clouds.png\n";
+        try (PackFiles files = PackFiles.open(tmp)) {
+            PackTextures t = PackTextures.parse(properties, files);
+            assertNull(t.noise());
+            assertTrue(t.forStage("composite").isEmpty());
+            assertEquals(Set.of(3), t.forStage("deferred").keySet(), "the usable line is still used");
+            assertEquals(2, t.warnings().size(), t.warnings().toString());
+            assertTrue(t.warnings().get(0).contains("not found") && t.warnings().get(1).contains("not found"));
+            assertTrue(files.read("shaders/a?.glsl").isEmpty(), "the text read has the same rule");
+        }
+    }
+
+    @Test
     void aPackWithoutShadersPropertiesHasNoTextures(@TempDir Path tmp) throws Exception {
         pack(tmp);
         try (PackFiles files = PackFiles.open(tmp)) {

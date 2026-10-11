@@ -43,6 +43,11 @@ Start the game with `-Dafterglow.frameTimes=true` to log the average frame time 
 Start the game with `-Dafterglow.meshTimes=true` to log the average chunk-section meshing time.
 Start it with `-Dafterglow.noQuadFetch=true` to turn off the per-quad terrain normals, tangents and mid-texture
 coordinates, if terrain looks wrong on your graphics card.
+Start it with `-Dafterglow.noPassSplit=true` if translucent blocks, clouds or weather look wrong with a pack that has
+deferred programs. Those programs normally run between the game's opaque and translucent drawing, which means
+closing and reopening the game's main render pass; with this option, or if a game update moves the hook, they run
+just before the composite programs instead. Translucent geometry is then drawn before them, and `depthtex1` holds
+the whole scene's depth.
 
 To see everything that stops a pack, without starting the game:
 

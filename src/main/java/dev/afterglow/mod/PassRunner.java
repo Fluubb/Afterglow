@@ -559,13 +559,19 @@ public final class PassRunner implements AutoCloseable {
         runStage(pack.programs(), programPipelines, "composite", false);
     }
 
-    /** The deferred programs. Called when opaque geometry is complete and translucent geometry not yet drawn. */
-    void runDeferred(CameraRenderState camera) {
+    /**
+     * The deferred programs. Normally called when opaque geometry is complete and translucent geometry not yet
+     * drawn. late is true when that moment was missed and they run at the end of the level instead: the game has
+     * by then cleared its depth buffer for the hand, so the depth captured for the composites is used throughout.
+     */
+    void runDeferred(CameraRenderState camera, boolean late) {
         if (currentState == null || pack.deferredPrograms().isEmpty() || !ensureSize()) {
             return;
         }
-        captureDepth(camera, depthPreView);
-        depthPreValid = true;
+        if (!late) {
+            captureDepth(camera, depthPreView);
+            depthPreValid = true;
+        }
         runStage(pack.deferredPrograms(), deferredPipelines, "deferred", true);
     }
 
@@ -644,10 +650,10 @@ public final class PassRunner implements AutoCloseable {
                     pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
                 }
             } else if (buffer == SamplerNames.DEPTH) {
-                // During the deferred stage the only depth there is, is the one captured for it.
-                pass.setUniform(sampler, deferred ? depthPreView : depthCopyView, nearest);
+                // In the deferred stage, the depth captured for it; a late deferred stage has none of its own.
+                pass.setUniform(sampler, deferred && depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
-                pass.setUniform(sampler, deferred || depthPreValid ? depthPreView : depthCopyView, nearest);
+                pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
             } else {

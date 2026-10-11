@@ -72,9 +72,21 @@ public final class PackFiles implements AutoCloseable {
         throw new PackException("pack has no shaders folder", null, 0);
     }
 
+    /** The file a pack-relative path names, or null when there is none: missing, outside the pack, or not a name
+     *  this file system can hold (a pack may write "minecraft:textures/..." or use characters Windows forbids). */
+    private Path locate(String path) {
+        Path p;
+        try {
+            p = root.resolve(path).normalize();
+        } catch (InvalidPathException e) {
+            return null;
+        }
+        return p.startsWith(root) && Files.isRegularFile(p) ? p : null;
+    }
+
     public Optional<String> read(String path) throws IOException {
-        Path p = root.resolve(path).normalize();
-        if (!p.startsWith(root) || !Files.isRegularFile(p)) {
+        Path p = locate(path);
+        if (p == null) {
             return Optional.empty();
         }
         String text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
@@ -106,8 +118,8 @@ public final class PackFiles implements AutoCloseable {
 
     /** A file's bytes, or nothing when it does not exist inside the pack. Not passed through the text transform. */
     public Optional<byte[]> readBytes(String path) throws IOException {
-        Path p = root.resolve(path).normalize();
-        if (!p.startsWith(root) || !Files.isRegularFile(p)) {
+        Path p = locate(path);
+        if (p == null) {
             return Optional.empty();
         }
         return Optional.of(Files.readAllBytes(p));
