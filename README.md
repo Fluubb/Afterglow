@@ -3,14 +3,15 @@
 Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses only the game's
 backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
-Status: slice 5. A pack's deferred programs run between opaque and translucent geometry, its noise texture and
+Status: slice 6. A pack's gbuffer programs can sample its noise texture, colour buffers the pass is not writing,
+and its own stage textures, so a published pack can shade terrain and entities itself. A pack's deferred programs run between opaque and translucent geometry, its noise texture and
 stage textures from `shaders.properties` are used, and the legacy `gl_Fog` built-in is provided. Preprocessor conditionals in pack sources and in `block.properties` are evaluated, pack options
 take their defaults or overrides from the config file, and programs are read from per-dimension folders. Terrain drawn by a pack's gbuffer programs has correct face normals, tangents and
 mid-texture coordinates, and block IDs from the pack's `block.properties`. Terrain vertices are unchanged in
 size: the normal, tangent and mid-texture coordinate are computed in the vertex shader from the quad's
 corners, and the block ID is stored in spare bits of the lightmap coordinate. Entities have normals but no
-tangents. Water, sky, clouds, particles and the hand still use vanilla shading. Shadow passes, an in-game options
-screen, and pack textures for gbuffer programs are not supported.
+tangents. Water, sky, clouds, particles and the hand still use vanilla shading. Shadow passes and an in-game options
+screen are not supported.
 
 ## Requirements
 
@@ -62,6 +63,7 @@ the name, `-Dafterglow.screenshotCompare=true` then turns the pack off and saves
 view, and `-Dafterglow.screenshotPitch=-40` tilts the view up first.
 
 `testpacks/afterglow-test` is a small pack that exercises depth, buffer flipping and uniforms.
+`testpacks/afterglow-gbuffer-textures-test` exercises pack textures in gbuffer programs.
 `testpacks/afterglow-deferred-test` exercises the deferred stage, depth without translucents, pack textures and
 `gl_Fog`.
 Copy it into `run/shaderpacks/` to try it.
@@ -74,21 +76,26 @@ One published pack has been tried so far. It runs in part.
 
 - How to run it: set `"pack"` to the zip and add `"options": {"SHADOW_QUALITY": "-1"}` to `config/afterglow.json`.
   With the pack's default (shadows on) it stops at its shadow samplers, because Afterglow has no shadow pass.
-- Result: it loads and its post-processing chain runs every frame with no errors: `deferred1`, `composite`,
-  `composite1`, `composite3` to `composite7` and `final`. Chat says it was loaded without its gbuffer programs.
-- What is on screen: the game's own terrain, entities, water, hand and sky, with the pack's volumetric clouds,
-  its sun glare, its sky and colour grading, and its tone mapping over them. In daylight the picture is about as
-  bright as vanilla, with more contrast and a deeper sky. Checked from screenshots the game saved itself, with
+- Result: it loads with no errors and runs every program Afterglow can load: `gbuffers_basic`, `gbuffers_terrain`,
+  `gbuffers_textured` and `gbuffers_entities` in the game's main pass, then `deferred1`, `composite`, `composite1`,
+  `composite3` to `composite7` and `final`.
+- What is on screen: terrain and entities lit by the pack (warm sunlight on lit faces, darker shaded sides and
+  caves), the pack's volumetric clouds, sun glare, sky grading and tone mapping. Water, the hand, the sky itself
+  and vanilla's flat clouds are still drawn by the game. Checked from screenshots the game saved itself, with
   the pack on and off from the same view; nobody has looked at it in motion yet.
-- Load time: 1,223 ms from opening the zip to ready, against a budget of two seconds (746 ms to read the pack,
-  find its options, expand includes and evaluate conditionals; the rest rewriting and checking the programs).
-- Frame time: 4.4 ms with the pack against about 1.0 ms without, at 3440x1440 on the development machine.
+- Load time: 1,505 ms from opening the zip to the programs being ready, against a budget of two seconds. The game
+  then takes about 4.7 seconds to compile the 102 pipeline variants for the gbuffer programs, which freezes the
+  first frame.
+- Frame time: 5.9 ms with the pack against about 1.0 ms without, at 3440x1440 on the development machine.
 
 What still differs from the pack on Iris:
 
-- Terrain, entities, water and the hand are shaded by the game, not the pack. The pack's four gbuffer programs
-  Afterglow could load stop at `noisetex`, which gbuffer programs cannot sample yet; behind that they need
-  `at_midBlock` and more.
+- The pack's gbuffer programs draw into the game's 8-bit colour target, where the pack asks for a floating-point
+  one, so light brighter than white is clipped before the pack's tone mapping. The log says so at load.
+- `specular` reads as black in the gbuffer programs: Afterglow has no specular or normal maps.
+- Water, the hand, block entities, glint, beacon beams, lines and weather are shaded by the game: the pack has
+  separate programs for them that Afterglow does not load. Things drawn by the game sit in a picture the pack
+  then tone-maps as if it had lit them, so they can look flatter or brighter than the pack intends.
 - The sky is vanilla's: the pack draws its own in `gbuffers_skybasic`, which Afterglow does not load. The same
   goes for its water, hand, weather, cloud, block entity, glint, beacon and line programs.
 - Vanilla's flat clouds are drawn as well as the pack's.
@@ -110,7 +117,7 @@ What the pack relies on that Afterglow does not provide yet, from reading its fi
 
 - A shadow pass (`shadow` program, `shadowtex0/1`, `shadowcolor0/1`, shadow matrices).
 - Gbuffer programs for water, hand, sky, clouds, weather, block entities, translucent entities, glint, beacon
-  beams and lines, and `noisetex` and pack textures in the gbuffer programs it does have.
+  beams and lines.
 - More colour buffers (`colortex8`, `colortex12`, `colortex13`).
 - Textures: `normals`, `specular`, and the `customTexture` entries of `shaders.properties`.
 - Custom uniform expressions from `shaders.properties`, and the uniforms listed above.
