@@ -90,7 +90,7 @@ left it, and `-Dafterglow.screenshotTurn=DEGREES` turns the view to the right be
 several commands are separated by semicolons. The game autosaves, so a command that changes the world can reach the save.
 
 `testpacks/afterglow-particles-test` exercises particles, weather and translucent entities: each is painted a dim
-colour by its program and marked in a buffer of its own, and `final` turns marked pixels pure magenta (particles),
+colour by its program and marked in a buffer of its own, and `final` turns marked pixels pure magenta (opaque particles), blue (translucent particles),
 yellow (rain and snow) or cyan (translucent entities, the player in third person among them). Particles must keep
 the shapes of their textures.
 `testpacks/afterglow-sky-hand-test` exercises the sky and hand stages: the sky in flat teal, the sun and moon in
