@@ -20,6 +20,8 @@ public final class SamplerNames {
     public static final int SHADOW_COLOR1 = -8;
     /** The scene's depth before translucent geometry and without the hand: what depthtex2 reads. */
     public static final int DEPTH_NO_HAND = -9;
+    /** How many colour buffers a pack has: colortex0 to colortex15. */
+    public static final int COLOR_BUFFERS = 16;
 
     private static final Map<String, Integer> NAMES = Map.ofEntries(
         Map.entry("gcolor", 0), Map.entry("gdepth", 1), Map.entry("gnormal", 2), Map.entry("composite", 3),
@@ -34,9 +36,13 @@ public final class SamplerNames {
     private SamplerNames() {}
 
     public static int resolve(String name) {
-        if (name.length() == 9 && name.startsWith("colortex")) {
-            char c = name.charAt(8);
-            return c >= '0' && c <= '7' ? c - '0' : UNSUPPORTED;
+        if (name.startsWith("colortex")) {
+            String digits = name.substring(8);
+            if (digits.isEmpty() || digits.length() > 2 || !digits.chars().allMatch(c -> c >= '0' && c <= '9')) {
+                return UNSUPPORTED;
+            }
+            int buffer = Integer.parseInt(digits);
+            return buffer < COLOR_BUFFERS ? buffer : UNSUPPORTED;
         }
         return NAMES.getOrDefault(name, UNSUPPORTED);
     }

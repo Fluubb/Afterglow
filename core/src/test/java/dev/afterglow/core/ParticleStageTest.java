@@ -217,6 +217,46 @@ class ParticleStageTest {
     }
 
     @Test
+    void aProgramMayWriteAndReadTheHigherBuffers(@TempDir Path tmp) throws Exception {
+        // Complementary's rain writes only buffer 12, and a composite program reads it.
+        program(tmp, "gbuffers_weather", "/* RENDERTARGETS: 12 */\nvoid main() { gl_FragData[0] = vec4(1.0); }\n");
+        program(tmp, "gbuffers_entities_translucent", "/* RENDERTARGETS: 0,3,13 */\nuniform sampler2D colortex12;\n"
+            + "void main() { gl_FragData[0] = texture2D(colortex12, vec2(0.5)); gl_FragData[1] = vec4(0.0); gl_FragData[2] = vec4(1.0); }\n");
+        Files.writeString(tmp.resolve("shaders/final.fsh"), "uniform sampler2D colortex0;\nuniform sampler2D colortex13;\n"
+            + "varying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord) + texture2D(colortex13, texcoord); }\n");
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        // The entity program reads buffer 12, which the stage writes: it is left to the game, and its buffers with it.
+        assertTrue(of(pack, DrawKind.TRANSLUCENT_ENTITY).isEmpty());
+        assertArrayEquals(new int[] {0, 12}, pack.translucentTargets());
+        GbufferProgram weather = of(pack, DrawKind.WEATHER).orElseThrow();
+        assertArrayEquals(new int[] {12}, weather.drawBuffers());
+        // Its one output goes to the stage's second attachment.
+        assertTrue(weather.fragmentSource().contains("layout(location = 1) out vec4 afterglow_out0;"), weather.fragmentSource());
+        assertTrue(pack.programs().get(0).samplers().contains("colortex13"));
+    }
+
+    @Test
+    void aStageHasAtMostEightAttachments(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
+        program(tmp, "gbuffers_water", GbufferSamplersTest.fragment("01234567"));
+        program(tmp, "gbuffers_weather", "/* RENDERTARGETS: 0,12 */\nvoid main() { gl_FragData[0] = vec4(1.0); gl_FragData[1] = vec4(1.0); }\n");
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertTrue(of(pack, DrawKind.TRANSLUCENT_TERRAIN).isPresent() && of(pack, DrawKind.WEATHER).isEmpty());
+        assertEquals(8, pack.translucentTargets().length);
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.startsWith("gbuffers_weather is not used for rain and snow: ")
+            && w.contains("9 colour buffers")), pack.warnings().toString());
+
+        // A stage whose strict programs alone need more than eight is the pack's gbuffer error.
+        program(tmp, "gbuffers_water", "/* RENDERTARGETS: 0,1,2,3,4,5,6,7,8 */\nvoid main() { gl_FragData[0] = vec4(1.0); }\n");
+        Files.writeString(tmp.resolve("shaders/final.fsh"), FINAL);
+        CompiledPack over = compile(tmp);
+        assertNotNull(over.gbufferError());
+        assertTrue(over.gbufferError().contains("9 colour buffers"), over.gbufferError());
+    }
+
+    @Test
     void theBudgetCountsTheNewPrograms(@TempDir Path tmp) throws Exception {
         program(tmp, "gbuffers_weather", GbufferSamplersTest.fragment("0", "colortex1", "colortex2", "colortex3", "colortex4"));
         Files.writeString(tmp.resolve("shaders/final.fsh"), FINAL);

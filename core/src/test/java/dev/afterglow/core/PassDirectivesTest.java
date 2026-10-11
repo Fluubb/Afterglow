@@ -23,9 +23,21 @@ class PassDirectivesTest {
     }
 
     @Test
-    void rejectsBuffersAboveSeven() {
-        assertThrows(PackException.class, () -> PassDirectives.parse("/* DRAWBUFFERS:08 */"));
-        assertThrows(PackException.class, () -> PassDirectives.parse("/* RENDERTARGETS: 0,12 */"));
+    void readsBuffersUpToFifteenAndRejectsTheRest() throws Exception {
+        assertArrayEquals(new int[] {0, 8}, PassDirectives.parse("/* DRAWBUFFERS:08 */").drawBuffers());
+        assertArrayEquals(new int[] {0, 12, 15}, PassDirectives.parse("/* RENDERTARGETS: 0,12,15 */").drawBuffers());
+        assertArrayEquals(new int[] {12}, PassDirectives.parse("/* RENDERTARGETS: 12 */").drawBuffers());
+        PackException e = assertThrows(PackException.class, () -> PassDirectives.parse("/* RENDERTARGETS: 0,16 */"));
+        assertTrue(e.getMessage().contains("not in the range 0 to 15"), e.getMessage());
+        assertThrows(PackException.class, () -> PassDirectives.parse("/* DRAWBUFFERS:0A */"));
+    }
+
+    @Test
+    void readsFormatsOfTheHigherBuffers() throws Exception {
+        PassDirectives d = PassDirectives.parse("const int colortex12Format = RGBA8;\nconst int colortex8Format = RGBA16F;\n");
+        assertEquals(BufferFormat.byLegacyName("RGBA8").orElseThrow(), d.formats().get(12));
+        assertEquals(BufferFormat.byLegacyName("RGBA16F").orElseThrow(), d.formats().get(8));
+        assertTrue(PassDirectives.parse("const int colortex16Format = RGBA8;").formats().isEmpty());
     }
 
     @Test
@@ -64,6 +76,13 @@ class PassDirectivesTest {
         assertEquals(SamplerNames.DEPTH_NO_HAND, SamplerNames.resolve("depthtex2"));
         assertEquals(SamplerNames.NOISE, SamplerNames.resolve("noisetex"));
         assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("specular"));
-        assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("colortex8"));
+        assertEquals(8, SamplerNames.resolve("colortex8"));
+        assertEquals(9, SamplerNames.resolve("colortex9"));
+        assertEquals(10, SamplerNames.resolve("colortex10"));
+        assertEquals(15, SamplerNames.resolve("colortex15"));
+        assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("colortex16"));
+        assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("colortex1x"));
+        assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("colortex"));
+        assertEquals(16, SamplerNames.COLOR_BUFFERS);
     }
 }

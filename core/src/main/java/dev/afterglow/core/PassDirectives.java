@@ -66,12 +66,12 @@ public record PassDirectives(int[] drawBuffers, Map<Integer, BufferFormat> forma
     private static int index(String text) throws PackException {
         try {
             int value = Integer.parseInt(text);
-            if (value >= 0 && value <= 7) {
+            if (value >= 0 && value < SamplerNames.COLOR_BUFFERS) {
                 return value;
             }
         } catch (NumberFormatException ignored) {
             // reported below
         }
-        throw new PackException("draw buffer '" + text + "' is not in the range 0 to 7", null, 0);
+        throw new PackException("draw buffer '" + text + "' is not in the range 0 to " + (SamplerNames.COLOR_BUFFERS - 1), null, 0);
     }
 }

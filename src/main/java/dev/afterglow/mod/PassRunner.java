@@ -133,12 +133,12 @@ public final class PassRunner implements AutoCloseable {
     private final Sources sources = new Sources();
     private final List<CompiledRenderPipeline> compiledPipelines = new ArrayList<>();
 
-    private final GpuFormat[] formats = new GpuFormat[8];
-    private final boolean[] used = new boolean[8];
-    private final GpuTexture[] front = new GpuTexture[8];
-    private final GpuTexture[] back = new GpuTexture[8];
-    private final GpuTextureView[] frontView = new GpuTextureView[8];
-    private final GpuTextureView[] backView = new GpuTextureView[8];
+    private final GpuFormat[] formats = new GpuFormat[SamplerNames.COLOR_BUFFERS];
+    private final boolean[] used = new boolean[SamplerNames.COLOR_BUFFERS];
+    private final GpuTexture[] front = new GpuTexture[SamplerNames.COLOR_BUFFERS];
+    private final GpuTexture[] back = new GpuTexture[SamplerNames.COLOR_BUFFERS];
+    private final GpuTextureView[] frontView = new GpuTextureView[SamplerNames.COLOR_BUFFERS];
+    private final GpuTextureView[] backView = new GpuTextureView[SamplerNames.COLOR_BUFFERS];
     private GpuTexture depthCopy;
     private GpuTextureView depthCopyView;
     private GpuTexture depthPre;
@@ -240,7 +240,7 @@ public final class PassRunner implements AutoCloseable {
         mainFormat = mainTarget.getColorTexture().getFormat();
 
         used[0] = true;
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
             BufferFormat declared = pack.formats().get(i);
             formats[i] = declared == null ? GpuFormat.RGBA8_UNORM : GpuFormat.valueOf(declared.name());
         }
@@ -487,7 +487,7 @@ public final class PassRunner implements AutoCloseable {
         // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage writes must be
         // clear before that, and one only a later stage attaches is never cleared there (clearing it at the split
         // would wipe what a deferred program wrote): both are cleared here.
-        for (int buffer = 1; buffer < 8; buffer++) {
+        for (int buffer = 1; buffer < SamplerNames.COLOR_BUFFERS; buffer++) {
             boolean later = contains(pack.translucentTargets(), buffer) || contains(pack.handTargets(), buffer);
             if (front[buffer] != null
                     && (contains(pack.skyTargets(), buffer) || (later && !contains(pack.gbufferTargets(), buffer)))) {
@@ -567,7 +567,7 @@ public final class PassRunner implements AutoCloseable {
         height = h;
         previousState = null;
         CommandEncoder encoder = device.createCommandEncoder();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
             if (!used[i]) {
                 continue;
             }
@@ -590,7 +590,7 @@ public final class PassRunner implements AutoCloseable {
     }
 
     private void closeSizedTextures() {
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
             closeQuietly(frontView[i]);
             closeQuietly(backView[i]);
             closeQuietly(front[i]);

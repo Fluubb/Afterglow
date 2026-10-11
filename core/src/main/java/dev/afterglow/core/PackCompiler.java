@@ -67,6 +67,9 @@ public final class PackCompiler {
         }
     }
 
+    /** How many colour buffers one pass can have attached, on either renderer. */
+    public static final int MAX_ATTACHMENTS = 8;
+
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
     private PackCompiler() {}
@@ -426,6 +429,25 @@ public final class PackCompiler {
                 stageSets.get(stage).add(0);
             }
             stageTargets.put(stage, stageSets.get(stage).stream().mapToInt(Integer::intValue).toArray());
+        }
+        // A pack has sixteen colour buffers and a pass eight attachments. The last program of the stage that may
+        // be left out is; when none may, the stage cannot be drawn.
+        for (PassStage stage : PassStage.values()) {
+            int count = stageTargets.get(stage).length;
+            if (count <= MAX_ATTACHMENTS) {
+                continue;
+            }
+            String message = "the " + stage.name().toLowerCase(java.util.Locale.ROOT) + " stage would write " + count
+                + " colour buffers, and a pass can have " + MAX_ATTACHMENTS;
+            List<DrawKind> kinds = selected.keySet().stream().filter(k -> k.stage() == stage).toList();
+            for (int i = kinds.size() - 1; i >= 0; i--) {
+                DrawKind kind = kinds.get(i);
+                String name = selected.get(kind).name();
+                if ((!name.equals(ProgramSelector.specific(kind)) && kind.standInMayFail()) || kind.anyProgramMayFail()) {
+                    throw new KindUnusable(kind, name + " is not used for " + kind.description() + ": " + message);
+                }
+            }
+            throw new PackException(message, null, 0);
         }
 
         List<GbufferProgram> gbufferPrograms = new ArrayList<>();
