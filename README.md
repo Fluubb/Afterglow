@@ -75,6 +75,8 @@ to see what the shadows add or if the shadow pass is too slow. `-Dafterglow.show
 
 `-Dafterglow.noComposites=true` leaves out the composite and final programs, to see the frame as the earlier stages
 left it, and `-Dafterglow.screenshotTurn=DEGREES` turns the view to the right before an automatic screenshot.
+`-Dafterglow.screenshotCamera=back` (or `front`, `first`) sets the point of view for it, and
+`-Dafterglow.screenshotCommand="time set midnight"` runs a command as the player first, in a world that allows cheats.
 
 `testpacks/afterglow-water-test` exercises translucent terrain: water coloured by its depth (`depthtex1`), dimmed in
 stripes the opaque stage wrote into another colour buffer, with drifting slits cut by `alphaTest`, made opaque by its

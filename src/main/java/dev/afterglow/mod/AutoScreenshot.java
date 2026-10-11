@@ -53,6 +53,20 @@ final class AutoScreenshot {
             if (turn != null && Minecraft.getInstance().player != null) {
                 Minecraft.getInstance().player.setYRot(Minecraft.getInstance().player.getYRot() + (float) parse(turn));
             }
+            // -Dafterglow.screenshotCamera=back|front|first switches the point of view for the picture.
+            String camera = System.getProperty("afterglow.screenshotCamera");
+            if (camera != null) {
+                Minecraft.getInstance().options.setCameraType(switch (camera) {
+                    case "back" -> net.minecraft.client.CameraType.THIRD_PERSON_BACK;
+                    case "front" -> net.minecraft.client.CameraType.THIRD_PERSON_FRONT;
+                    default -> net.minecraft.client.CameraType.FIRST_PERSON;
+                });
+            }
+            // -Dafterglow.screenshotCommand="time set midnight" runs a command as the player; the world must allow cheats.
+            String command = System.getProperty("afterglow.screenshotCommand");
+            if (command != null && Minecraft.getInstance().player != null) {
+                Minecraft.getInstance().player.connection.sendCommand(command);
+            }
         }
         String name = System.getProperty("afterglow.screenshotName", "shot");
         if (taken == 0) {
