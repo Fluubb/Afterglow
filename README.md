@@ -3,7 +3,12 @@
 Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses only the game's
 backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
-Status: slice 9. A pack's `gbuffers_skybasic` and `gbuffers_skytextured` programs draw the sky, the stars, the sunrise,
+Status: slice 10. Particles, rain and snow, and translucent entities are drawn by the pack's programs
+(`gbuffers_particles`, `gbuffers_weather`, `gbuffers_entities_translucent`, or the programs packs fall back on), in
+the two stages of the game's main pass; the player seen in third person is one of those translucent entities.
+A program for one of these that cannot be used is skipped with a warning and the game draws that kind. Packs have
+colour buffers 0 to 15, of which one pass can write eight. A depth a geometry program assigns to `gl_Position.z`
+itself is converted from the convention packs are written for. A pack's `gbuffers_skybasic` and `gbuffers_skytextured` programs draw the sky, the stars, the sunrise,
 the sun and the moon, in the game's sky pass (the sunrise has not been in a picture yet), and its `gbuffers_hand` program draws the hand and what it holds, in the
 game's hand pass. The hand's depth then reaches the pack's later programs in the range packs recognise a hand by
 (0.4375 to 0.5625, in `depthtex0` and `depthtex1`; `depthtex2` stays without the hand). `clouds=off`, `sun=false` and
@@ -19,8 +24,8 @@ take their defaults or overrides from the config file, and programs are read fro
 mid-texture coordinates, and block IDs from the pack's `block.properties`. Terrain vertices are unchanged in
 size: the normal, tangent and mid-texture coordinate are computed in the vertex shader from the quad's
 corners, and the block ID is stored in spare bits of the lightmap coordinate. Entities have normals but no
-tangents. Clouds a pack leaves on, weather, particles, block entities, translucent entities and the End's sky still
-use vanilla shading. Only terrain casts shadows. While a pack with a translucent terrain program is on, the game uses its classic transparency path even when
+tangents. Clouds a pack leaves on, the End's sky, glint, beacon beams, lightning and lines still
+use vanilla shading, and block entities are drawn by the pack's entity program, not by a block program of their own. Only terrain casts shadows. While a pack with a program for anything translucent is on (water, translucent particles, weather, translucent entities: in practice any pack with an entity program), the game uses its classic transparency path even when
 "improved transparency" is switched on in the video settings; the setting itself is left alone. An in-game
 options screen is not supported.
 
@@ -81,8 +86,13 @@ to see what the shadows add or if the shadow pass is too slow. `-Dafterglow.show
 `-Dafterglow.noComposites=true` leaves out the composite and final programs, to see the frame as the earlier stages
 left it, and `-Dafterglow.screenshotTurn=DEGREES` turns the view to the right before an automatic screenshot.
 `-Dafterglow.screenshotCamera=back` (or `front`, `first`) sets the point of view for it, and
-`-Dafterglow.screenshotCommand="time set midnight"` runs a command as the player first, in a world that allows cheats.
+`-Dafterglow.screenshotCommand="time set midnight"` runs a command as the player first, in a world that allows cheats;
+several commands are separated by semicolons. The game autosaves, so a command that changes the world can reach the save.
 
+`testpacks/afterglow-particles-test` exercises particles, weather and translucent entities: each is painted a dim
+colour by its program and marked in a buffer of its own, and `final` turns marked pixels pure magenta (particles),
+yellow (rain and snow) or cyan (translucent entities, the player in third person among them). Particles must keep
+the shapes of their textures.
 `testpacks/afterglow-sky-hand-test` exercises the sky and hand stages: the sky in flat teal, the sun and moon in
 magenta, no clouds (`clouds=off`), and the hand in orange shades. Its `final` adds green where `depthtex0` says "hand",
 blue where the hand program left a mark in a buffer of its own, and red where `depthtex2` says "hand": a correct hand
@@ -108,11 +118,11 @@ One published pack has been tried so far. It runs in part.
 - How to run it: set `"pack"` to the zip in `config/afterglow.json`. No option overrides are needed.
 - Result: it loads with no errors at its default settings. `gbuffers_skybasic` and `gbuffers_skytextured` draw the
   sky in the game's sky pass; its `shadow` program draws terrain into the shadow map before the game's main pass;
-  `gbuffers_terrain` and `gbuffers_entities` run in the first stage of the main pass; `deferred1` runs;
-  `gbuffers_water` draws translucent terrain in the second stage; `gbuffers_hand` draws the hand in the game's hand
-  pass; then `composite`, `composite1`, `composite3` to `composite7` and `final`. The pack's `gbuffers_basic` and
-  `gbuffers_textured` also compile but are not used: the pack's specific programs take every kind of draw
-  Afterglow has.
+  `gbuffers_terrain` and `gbuffers_entities` run in the first stage of the main pass, with `gbuffers_textured`
+  for opaque particles; `deferred1` runs; in the second stage `gbuffers_water` draws translucent terrain,
+  `gbuffers_entities_translucent` translucent entities, `gbuffers_textured` translucent particles and
+  `gbuffers_weather` the rain; `gbuffers_hand` draws the hand in the game's hand pass; then `composite`,
+  `composite1`, `composite3` to `composite7` and `final`. The pack's `gbuffers_basic` also compiles but is not used.
 - What is on screen: terrain lit by the pack (warm sunlight on lit faces, darker shaded sides and caves), with
   shadows cast by terrain. Water is the pack's: clear at the shore, reflecting the hills and the sky further out, with a
   visible surface pattern. There is one set of clouds, the pack's own (blocky by the pack's design, with soft lit
@@ -123,14 +133,26 @@ One published pack has been tried so far. It runs in part.
   has not been seen. Sky grading and tone mapping are there as before. In the user's screenshots
   taken before this slice, the pack's fog and light shafts are there under water, small particles there show as
   dark squares, and a cow and another mob are lit by the pack's entity program; in one the game saved, so is the
-  player in third person. Checked from screenshots, around midday and at midnight, standing by a lake; a sunrise
-  and the hand in motion have not been looked at.
-- Load time: 2.3 to 2.4 seconds from opening the zip to the programs being ready (2,274 and 2,423 ms), over the
+  player in third person. Since slice 10 the particles of a lingering-potion cloud are drawn by the pack: they keep
+  their swirl shapes and are lit and fogged with the scene, where the game's own stood out in flat blue. Rain is
+  the pack's: thin, faint streaks composited by `composite1` from the data `gbuffers_weather` writes to
+  `colortex12`, where the game's were bright blue bars. The player in third person is whole and lit by the pack
+  through `gbuffers_entities_translucent`. Nobody has looked under water since, so whether the dark squares are
+  gone is not known. Checked from screenshots at 854x480, around midday and at midnight, standing by a lake; a
+  sunrise, snow, and the hand, particles or rain in motion have not been looked at.
+- Load time in slice 10, three runs one after another on a machine that was slower that evening than in slice 9:
+  3.7 and 4.2 seconds with this slice, 3.4 with the slice 9 build between them; so the three new programs cost
+  roughly 0.3 to 0.8 seconds, and the two-second budget is missed by more. The hand pass now has 14 variants
+  (0.5 to 0.6 seconds; 7 and 0.3 before). In slice 9: 2.3 to 2.4 seconds from opening the zip to the programs being ready (2,274 and 2,423 ms), over the
   budget of two seconds; a copy of the pack without its sky and hand programs took 2.0 (1,994 ms) in the same
   sitting. The game then compiles pipeline variants, which freezes the first frame: 102 for each stage of the main
   pass (1.1 seconds for the opaque stage and 0.4 to 0.5 for the translucent one in these runs; up to 4.7 and 1.2 in
   slice 8's), 4 for the sky pass (0.1 to 0.3 seconds) and 7 for the hand pass (0.2 to 0.4).
-- Frame time at 3440x1440 on the development machine, two runs one after another looking along the lake: 19.4 ms
+- Frame time in slice 10, in an 854x480 window in rain, the same three runs: windows of 2,000 frames averaged
+  10.6 to 13.9 ms with this slice and 10.0 to 13.1 ms with the slice 9 build. The spread within a run is larger
+  than the difference between the builds, so the cost of the new programs is not resolved; it is not more than
+  about 1.5 ms. It has not been measured at 3440x1440.
+- Frame time in slice 9 at 3440x1440 on the development machine, two runs one after another looking along the lake: 19.4 ms
   at the pack's defaults and 18.8 ms for the copy without its sky and hand programs, so those two stages cost about
   0.6 ms. (The hand's depth is merged in both, so its cost is not in that difference.) In slice 8, from the same
   place on another day: 17.8 ms at the defaults and 5.1 to 5.7 ms with the pack switched off. Measured in slice 7 from another view, also back
@@ -139,7 +161,7 @@ One published pack has been tried so far. It runs in part.
   between sessions and views, so only compare numbers taken together.
 - On OpenGL the pack does not load at its defaults: with shadows on its `composite1` samples 15 textures, and the
   game's OpenGL renderer has 12 texture units. Afterglow says so and leaves the pack off. With
-  `"options": {"SHADOW_QUALITY": "-1"}` it loads on OpenGL, water included.
+  `"options": {"SHADOW_QUALITY": "-1"}` it loads on OpenGL, water, rain, particles and the third-person player included.
 
 What still differs from the pack on Iris:
 
@@ -156,11 +178,22 @@ What still differs from the pack on Iris:
 - `specular` reads as black in the gbuffer programs: Afterglow has no specular or normal maps.
 - The game is on its classic transparency path while the pack is on, so translucent entities and particles are
   blended in draw order, not order-independently.
-- The pack's water reflections that need `colortex8` (its world-space reflections, off at the defaults) are not
-  available: Afterglow has colour buffers 0 to 7.
-- Weather, block entities, translucent entities, glint, beacon beams and lines are drawn by the game: the pack
-  has separate programs for them that Afterglow does not load. Things drawn by the game sit in a picture the pack
-  then tone-maps as if it had lit them, so they can look flatter or brighter than the pack intends.
+- The pack's world-space water reflections (off at the defaults) write `colortex8`. The buffer exists now; the
+  setting has not been tried.
+- Block entities such as chests are drawn by `gbuffers_entities`, where the pack has `gbuffers_block` for them,
+  and `blockEntityId` is zero. The game hands block entities and entities to the renderer as one list of
+  submissions, batched by texture, so a block entity and an entity can share a draw call; telling them apart needs
+  a mark carried on every kind of submission and a change to how they are batched. That is a slice of its own.
+- Glint, beacon beams, lightning, lines, the block-breaking overlay, glowing outlines, mob eyes and other emissive
+  layers, the dragon's dissolve, and wind and energy swirls are drawn by the game: the pack has programs for some
+  of them that Afterglow does not load, and the entity pipelines among them do more than a pack's entity program
+  can (their shader flags `GLINT`, `EMISSIVE`, `DISSOLVE`, `APPLY_TEXTURE_MATRIX`). Things drawn by the game sit
+  in a picture the pack then tone-maps as if it had lit them, so they can look flatter or brighter than the pack
+  intends. Armour on mobs is one more, by reading the game's pipelines: it has not been in a picture.
+- Entities drawn with a blending pipeline, the player among them, are drawn after the pack's deferred programs,
+  because that is where the game draws them.
+- An assignment such as `gl_Position.z *= 0.5` in a geometry program is not converted between depth conventions;
+  only a plain assignment is. Complementary has none of the first kind in the programs Afterglow runs.
 - The hand is drawn after the pack's deferred programs and after translucent terrain, where Iris draws it before
   them: what the deferred programs add to solid things (ambient occlusion, reflections on a held item) does not
   reach the hand. Its depth is put in the hand's range afterwards, for the composite programs; inside
@@ -171,7 +204,6 @@ What still differs from the pack on Iris:
 - The End's sky is drawn by the game (its vertices have a colour no sky layout of Afterglow's has). The End has
   not been visited.
 - A thin bright line runs along a far waterline in several pictures. Its cause is not known.
-- `colortex12` and `colortex13` read as black in `composite1`; Afterglow has colour buffers 0 to 7.
 - `cloudHeight` is fixed at 192, the vanilla overworld level.
 - 38 uniforms the running programs read are still zero: `moonPhase`, `nightVision`, `blindness`,
   `darknessFactor`, `darknessLightFactor`, `maxBlindnessDarkness`, `playerMood`, `heavyFog`, `isElytraFlying`,
@@ -187,9 +219,8 @@ What still differs from the pack on Iris:
 What the pack relies on that Afterglow does not provide yet, from reading its files:
 
 - Shadows cast by entities, and the `shadowcomp` program.
-- Gbuffer programs for weather, block entities, translucent entities, glint, beacon beams and lines (and
-  `gbuffers_clouds`, which the pack only uses when its own clouds are switched off).
-- More colour buffers (`colortex8`, `colortex12`, `colortex13`).
+- Gbuffer programs for block entities, glint, beacon beams, lightning, lines, the block-breaking overlay, glowing
+  entities and spider eyes (and `gbuffers_clouds`, which the pack only uses when its own clouds are switched off).
 - Textures: `normals`, `specular`, and the `customTexture` entries of `shaders.properties`.
 - Custom uniform expressions from `shaders.properties`, and the uniforms listed above.
 - The `at_midBlock` vertex attribute.
