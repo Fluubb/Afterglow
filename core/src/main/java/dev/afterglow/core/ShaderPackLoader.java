@@ -37,12 +37,24 @@ public final class ShaderPackLoader {
         String folder = DimensionFolders.parse(files.read("shaders/dimension.properties").orElse(null))
             .folderFor(context.dimension()).orElse("");
 
+        // 2b. shaders.properties with its conditionals evaluated: program switches now, textures later.
+        String processedProperties = "";
+        if (shadersProperties != null) {
+            MacroTable macros = new MacroTable(context.macros());
+            options.macroValues(accepted).forEach(macros::define);
+            Preprocessor.Result result = Preprocessor.process(shadersProperties, macros, "shaders/shaders.properties");
+            warnings.addAll(result.warnings());
+            processedProperties = result.text();
+        }
+        ProgramSwitches switches = ProgramSwitches.parse(processedProperties);
+        warnings.addAll(switches.warnings());
+
         // 3. Programs, each from the dimension folder when it has that file.
         boolean[] usedFolder = {false};
         List<ShaderPack.ProgramSource> deferred =
-            readStage(files, folder, stageNames("deferred", false), context, warnings, usedFolder);
+            readStage(files, folder, stageNames("deferred", false), context, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> programs =
-            readStage(files, folder, stageNames("composite", true), context, warnings, usedFolder);
+            readStage(files, folder, stageNames("composite", true), context, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> gbuffers = new ArrayList<>();
         for (String program : ProgramSelector.GBUFFER_NAMES) {
             Optional<String> vertexPath = locate(files, folder, program + ".vsh");
@@ -54,12 +66,28 @@ public final class ShaderPackLoader {
                 throw new PackException("gbuffer programs need both stages; missing shaders/" + program
                     + (vertexPath.isEmpty() ? ".vsh" : ".fsh"), null, 0);
             }
+            if (switches.isDisabled(folderOf(fragmentPath.get(), folder), program)) {
+                continue;
+            }
             usedFolder[0] |= !folder.isEmpty() && fragmentPath.get().startsWith("shaders/" + folder + "/");
             gbuffers.add(new ShaderPack.ProgramSource(program, read(files, vertexPath.get(), context, warnings),
                 read(files, fragmentPath.get(), context, warnings)));
         }
         if (deferred.isEmpty() && programs.isEmpty() && gbuffers.isEmpty()) {
             throw new PackException("pack has no deferred, composite, final or gbuffers programs Afterglow can run", null, 0);
+        }
+        // A shadow program alone draws nothing on screen, so it comes after that check.
+        ShaderPack.ProgramSource shadow = null;
+        Optional<String> shadowVertex = locate(files, folder, "shadow.vsh");
+        Optional<String> shadowFragment = locate(files, folder, "shadow.fsh");
+        if (shadowVertex.isPresent() != shadowFragment.isPresent()) {
+            throw new PackException("the shadow program needs both stages; missing shaders/shadow"
+                + (shadowVertex.isEmpty() ? ".vsh" : ".fsh"), null, 0);
+        }
+        if (shadowFragment.isPresent() && !switches.isDisabled(folderOf(shadowFragment.get(), folder), "shadow")) {
+            usedFolder[0] |= !folder.isEmpty() && shadowFragment.get().startsWith("shaders/" + folder + "/");
+            shadow = new ShaderPack.ProgramSource("shadow", read(files, shadowVertex.get(), context, warnings),
+                read(files, shadowFragment.get(), context, warnings));
         }
 
         // 4. block.properties, with the options as its macros.
@@ -72,21 +100,17 @@ public final class ShaderPackLoader {
             warnings.addAll(result.warnings());
         }
 
-        // 5. The pack's textures, from shaders.properties with its conditionals evaluated the same way.
+        // 5. The pack's textures, from the evaluated shaders.properties.
         PackTextures textures = PackTextures.NONE;
         if (shadersProperties != null) {
-            MacroTable macros = new MacroTable(context.macros());
-            options.macroValues(accepted).forEach(macros::define);
-            Preprocessor.Result result = Preprocessor.process(shadersProperties, macros, "shaders/shaders.properties");
-            warnings.addAll(result.warnings());
-            textures = PackTextures.parse(result.text(), files);
+            textures = PackTextures.parse(processedProperties, files);
             warnings.addAll(textures.warnings());
         }
 
         files.setTransform(null);
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
-            usedFolder[0] ? folder : "", textures);
+            usedFolder[0] ? folder : "", textures, shadow);
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */
@@ -105,11 +129,15 @@ public final class ShaderPackLoader {
     /** The programs of one full-screen stage that the pack has: the fragment stage is required, the vertex stage not. */
     private static List<ShaderPack.ProgramSource> readStage(PackFiles files, String folder, List<String> names,
                                                             LoadContext context, List<String> warnings,
-                                                            boolean[] usedFolder) throws PackException, IOException {
+                                                            boolean[] usedFolder, ProgramSwitches switches)
+            throws PackException, IOException {
         List<ShaderPack.ProgramSource> programs = new ArrayList<>();
         for (String program : names) {
             Optional<String> fragmentPath = locate(files, folder, program + ".fsh");
             if (fragmentPath.isEmpty()) {
+                continue;
+            }
+            if (switches.isDisabled(folderOf(fragmentPath.get(), folder), program)) {
                 continue;
             }
             Optional<String> vertexPath = locate(files, folder, program + ".vsh");
@@ -119,6 +147,11 @@ public final class ShaderPackLoader {
                 read(files, fragmentPath.get(), context, warnings)));
         }
         return programs;
+    }
+
+    /** The dimension folder a located file is in, or empty when it is at the shaders root. */
+    private static String folderOf(String path, String folder) {
+        return !folder.isEmpty() && path.startsWith("shaders/" + folder + "/") ? folder : "";
     }
 
     /** shaders/<folder>/<file> when it exists, else shaders/<file>, else nothing. */
