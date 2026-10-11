@@ -193,9 +193,24 @@ public final class PackCompiler {
             Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
             samplers.addAll(fragment.samplers());
             for (String sampler : samplers) {
-                if (!sampler.equals("Sampler0") && !sampler.equals("Sampler2")) {
-                    throw new PackException("sampler " + sampler + " is not supported in gbuffer programs yet",
+                if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+                    continue;
+                }
+                // Anything attached to the open pass cannot be read in it: its targets and its depth.
+                int slot = SamplerNames.resolve(sampler);
+                if (slot >= 0 && java.util.Arrays.binarySearch(gbufferTargets, slot) >= 0) {
+                    throw new PackException("sampler " + sampler + " reads colour buffer " + slot
+                        + ", which the gbuffer pass is writing", fragmentFile, 0);
+                }
+                if (slot == SamplerNames.DEPTH || slot == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
+                    throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
                         fragmentFile, 0);
+                }
+                if (slot == SamplerNames.UNSUPPORTED) {
+                    String warning = program.name() + " samples " + sampler + ", which Afterglow does not provide; it reads as black";
+                    if (!warnings.contains(warning)) {
+                        warnings.add(warning);
+                    }
                 }
             }
             // Validate the forms vanilla compiles: terrain with and without multi-draw, both with a cutout.

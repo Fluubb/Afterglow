@@ -1,0 +1,106 @@
+package dev.afterglow.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.afterglow.core.PackCompiler.CompiledPack;
+import dev.afterglow.core.PackCompiler.GbufferProgram;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** What a gbuffer program may sample besides the game's block atlas and lightmap. */
+class GbufferSamplersTest {
+    static final String VERTEX = "void main() { gl_Position = ftransform(); }\n";
+
+    static ShadercValidator validator;
+
+    @BeforeAll
+    static void open() {
+        validator = new ShadercValidator();
+    }
+
+    @AfterAll
+    static void close() {
+        validator.close();
+    }
+
+    /** A fragment stage that writes the given buffers and reads each sampler once. */
+    static String fragment(String drawBuffers, String... samplers) {
+        StringBuilder sb = new StringBuilder("/* DRAWBUFFERS:" + drawBuffers + " */\n");
+        for (String sampler : samplers) {
+            sb.append("uniform sampler2D ").append(sampler).append(";\n");
+        }
+        sb.append("void main() {\n  vec4 c = vec4(0.0);\n");
+        for (String sampler : samplers) {
+            sb.append("  c += texture2D(").append(sampler).append(", vec2(0.5));\n");
+        }
+        for (int i = 0; i < drawBuffers.length(); i++) {
+            sb.append("  gl_FragData[").append(i).append("] = c;\n");
+        }
+        return sb.append("}\n").toString();
+    }
+
+    static void program(Path tmp, String name, String fragment) throws Exception {
+        Files.createDirectories(tmp.resolve("shaders"));
+        Files.writeString(tmp.resolve("shaders/" + name + ".vsh"), VERTEX);
+        Files.writeString(tmp.resolve("shaders/" + name + ".fsh"), fragment);
+    }
+
+    static CompiledPack compile(Path tmp) throws Exception {
+        try (PackFiles files = PackFiles.open(tmp)) {
+            return PackCompiler.compile(ShaderPackLoader.load("p", files), validator, VanillaStandIns.INCLUDES);
+        }
+    }
+
+    static void assertRejected(Path tmp, String sampler, String reason) {
+        PackException e = assertThrows(PackException.class, () -> compile(tmp));
+        assertTrue(e.getMessage().contains(sampler) && e.getMessage().contains(reason), e.getMessage());
+    }
+
+    @Test
+    void gbufferProgramsMaySampleNoiseOtherBuffersAndUnknownTextures(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", fragment("02", "noisetex", "gaux2", "specular"));
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        GbufferProgram terrain = pack.gbufferPrograms().get(0);
+        assertTrue(terrain.samplers().containsAll(java.util.List.of("noisetex", "gaux2", "specular")), terrain.samplers().toString());
+        assertEquals(1, pack.warnings().size(), pack.warnings().toString());
+        assertTrue(pack.warnings().get(0).contains("specular") && pack.warnings().get(0).contains("gbuffers_terrain"));
+    }
+
+    @Test
+    void aGbufferProgramCannotSampleWhatThePassWrites(@TempDir Path a, @TempDir Path b, @TempDir Path c) throws Exception {
+        program(a, "gbuffers_terrain", fragment("02", "colortex2"));
+        assertRejected(a, "colortex2", "colour buffer 2");
+        // The same buffer under its legacy name: the check goes by buffer, not by name.
+        program(b, "gbuffers_terrain", fragment("02", "gnormal"));
+        assertRejected(b, "gnormal", "colour buffer 2");
+        // Buffer 0 is the game's own target, always attached.
+        program(c, "gbuffers_terrain", fragment("3", "colortex0"));
+        assertRejected(c, "colortex0", "colour buffer 0");
+    }
+
+    @Test
+    void aBufferAnotherGbufferProgramWritesCannotBeSampledEither(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", fragment("0", "colortex3"));
+        program(tmp, "gbuffers_entities", fragment("03"));
+        assertRejected(tmp, "colortex3", "colour buffer 3");
+    }
+
+    @Test
+    void depthCannotBeSampledInAGbufferProgram(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", fragment("0", "depthtex1"));
+        assertRejected(tmp, "depthtex1", "depth buffer");
+    }
+
+    @Test
+    void aProgramSamplingOnlyTheAtlasWarnsAboutNothing(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", fragment("0", "texture"));
+        CompiledPack pack = compile(tmp);
+        assertTrue(pack.warnings().isEmpty(), pack.warnings().toString());
+        assertEquals(java.util.List.of("Sampler0"), pack.gbufferPrograms().get(0).samplers());
+    }
+}

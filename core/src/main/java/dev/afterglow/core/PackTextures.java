@@ -22,7 +22,7 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
     public static final PackTextures NONE = new PackTextures(null, Map.of(), List.of());
 
     private static final Pattern LINE = Pattern.compile("^(texture|customTexture)\\.([\\w.]+)\\s*=\\s*(.*)$");
-    private static final Set<String> STAGES = Set.of("deferred", "composite");
+    private static final Set<String> STAGES = Set.of("gbuffers", "deferred", "composite");
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
 
     /** properties is the text of shaders.properties after its conditionals have been evaluated. */

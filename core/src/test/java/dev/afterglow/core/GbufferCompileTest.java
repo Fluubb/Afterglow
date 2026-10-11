@@ -107,12 +107,12 @@ class GbufferCompileTest {
         java.nio.file.Files.createDirectories(tmp.resolve("shaders"));
         java.nio.file.Files.writeString(tmp.resolve("shaders/gbuffers_terrain.vsh"), "void main() { gl_Position = ftransform(); }\n");
         java.nio.file.Files.writeString(tmp.resolve("shaders/gbuffers_terrain.fsh"),
-            "uniform sampler2D noisetex;\nvoid main() { gl_FragData[0] = texture2D(noisetex, vec2(0.0)); }\n");
+            "uniform sampler2D depthtex0;\nvoid main() { gl_FragData[0] = texture2D(depthtex0, vec2(0.0)); }\n");
         try (PackFiles files = PackFiles.open(tmp)) {
             ShaderPack pack = ShaderPackLoader.load("p", files);
             PackException e = assertThrows(PackException.class,
                 () -> PackCompiler.compile(pack, validator, VanillaStandIns.INCLUDES));
-            assertTrue(e.getMessage().contains("noisetex"), e.getMessage());
+            assertTrue(e.getMessage().contains("depthtex0"), e.getMessage());
         }
     }
 
@@ -125,7 +125,7 @@ class GbufferCompileTest {
             "uniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n");
         java.nio.file.Files.writeString(tmp.resolve("shaders/gbuffers_terrain.vsh"), "void main() { gl_Position = ftransform(); }\n");
         java.nio.file.Files.writeString(tmp.resolve("shaders/gbuffers_terrain.fsh"),
-            "/* DRAWBUFFERS:03 */\nuniform sampler2D noisetex;\nvoid main() { gl_FragData[0] = texture2D(noisetex, vec2(0.0)); }\n");
+            "/* DRAWBUFFERS:03 */\nuniform sampler2D depthtex0;\nvoid main() { gl_FragData[0] = texture2D(depthtex0, vec2(0.0)); }\n");
         try (PackFiles files = PackFiles.open(tmp)) {
             CompiledPack pack = PackCompiler.compile(ShaderPackLoader.load("p", files), validator, VanillaStandIns.INCLUDES);
             assertEquals(1, pack.programs().size());
@@ -133,7 +133,7 @@ class GbufferCompileTest {
             assertArrayEquals(new int[0], pack.gbufferTargets());
             assertNotNull(pack.gbufferError());
             assertTrue(pack.gbufferError().contains("shaders/gbuffers_terrain.fsh"), pack.gbufferError());
-            assertTrue(pack.gbufferError().contains("noisetex"), pack.gbufferError());
+            assertTrue(pack.gbufferError().contains("depthtex0"), pack.gbufferError());
         }
     }
 

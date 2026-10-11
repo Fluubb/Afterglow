@@ -28,7 +28,8 @@ class PackTexturesTest {
         String properties = "# Custom Textures\n"
             + "    texture.noise=tex/noise.png\n"
             + "texture.deferred.colortex3 = /tex/clouds.png\n"
-            + "texture.composite.gaux4=tex/clouds.png\n";
+            + "texture.composite.gaux4=tex/clouds.png\n"
+            + "texture.gbuffers.gaux4=tex/clouds.png\n";
         try (PackFiles files = PackFiles.open(tmp)) {
             PackTextures t = PackTextures.parse(properties, files);
             assertTrue(t.warnings().isEmpty(), t.warnings().toString());
@@ -37,14 +38,15 @@ class PackTexturesTest {
             assertEquals(Set.of(3), t.forStage("deferred").keySet());
             assertEquals("shaders/tex/clouds.png", t.forStage("deferred").get(3).path());
             assertEquals(Set.of(7), t.forStage("composite").keySet(), "gaux4 is colour buffer 7");
-            assertTrue(t.forStage("gbuffers").isEmpty());
+            assertEquals(Set.of(7), t.forStage("gbuffers").keySet());
+            assertTrue(t.forStage("shadow").isEmpty());
         }
     }
 
     @Test
     void whatCannotBeUsedIsReportedWithItsLineAndIgnored(@TempDir Path tmp) throws Exception {
         pack(tmp);
-        String properties = "texture.gbuffers.gaux4=tex/clouds.png\n"
+        String properties = "texture.shadow.gaux4=tex/clouds.png\n"
             + "customTexture.foo=tex/clouds.png\n"
             + "texture.deferred.colortex1=tex/missing.png\n"
             + "texture.deferred.colortex2=tex/not.png\n"
@@ -58,7 +60,7 @@ class PackTexturesTest {
             assertTrue(t.forStage("deferred").isEmpty());
             assertTrue(t.forStage("composite").isEmpty());
             assertEquals(8, t.warnings().size(), t.warnings().toString());
-            assertTrue(t.warnings().get(0).startsWith("shaders.properties:1:") && t.warnings().get(0).contains("gbuffers"));
+            assertTrue(t.warnings().get(0).startsWith("shaders.properties:1:") && t.warnings().get(0).contains("shadow"));
             assertTrue(t.warnings().get(1).contains("customTexture"));
             assertTrue(t.warnings().get(2).startsWith("shaders.properties:3:") && t.warnings().get(2).contains("not found"));
             assertTrue(t.warnings().get(3).contains("not a PNG"));
