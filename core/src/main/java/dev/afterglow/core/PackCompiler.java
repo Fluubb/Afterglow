@@ -34,10 +34,14 @@ public final class PackCompiler {
                                  int[] drawBuffers, List<String> samplers, boolean usesUniformBlock,
                                  String quadFetchVertexSource, boolean readsBlockId) {}
 
-    /** gbufferError is null unless the pack's gbuffer programs were skipped; it then says why. */
-    public record CompiledPack(String name, List<CompiledProgram> programs, Map<Integer, BufferFormat> formats,
-                               List<String> unknownUniforms, List<GbufferProgram> gbufferPrograms, int[] gbufferTargets,
-                               String gbufferError, BlockProperties blockProperties, List<String> warnings) {}
+    /**
+     * deferredPrograms run after opaque geometry, programs at the end of the level.
+     * gbufferError is null unless the pack's gbuffer programs were skipped; it then says why.
+     */
+    public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
+                               Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
+                               List<GbufferProgram> gbufferPrograms, int[] gbufferTargets, String gbufferError,
+                               BlockProperties blockProperties, List<String> warnings) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -49,12 +53,39 @@ public final class PackCompiler {
 
     public static CompiledPack compile(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes)
             throws PackException {
-        List<CompiledProgram> programs = new ArrayList<>();
         Map<Integer, BufferFormat> formats = new HashMap<>();
         Set<String> unknown = new LinkedHashSet<>();
         String macros = macroDefines(pack.macros());
 
-        for (ShaderPack.ProgramSource program : pack.programs()) {
+        List<CompiledProgram> deferred = compilePost(pack.deferredPrograms(), validator, macros, formats, unknown);
+        List<CompiledProgram> programs = compilePost(pack.programs(), validator, macros, formats, unknown);
+        // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
+        // nothing else to run, the gbuffer error is the pack's error.
+        Gbuffers gbuffers;
+        List<String> warnings = new ArrayList<>(pack.warnings());
+        String gbufferError = null;
+        try {
+            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown, warnings);
+        } catch (PackException e) {
+            if (programs.isEmpty() && deferred.isEmpty()) {
+                throw e;
+            }
+            gbuffers = new Gbuffers(List.of(), new int[0], false);
+            gbufferError = e.getMessage();
+        }
+        BlockProperties blockProperties = gbuffers.readsBlockId() && !pack.blockProperties().isEmpty()
+            ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
+        return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
+            List.copyOf(unknown), gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties,
+            List.copyOf(warnings));
+    }
+
+    /** Full-screen programs of one stage, rewritten and validated in order. */
+    private static List<CompiledProgram> compilePost(List<ShaderPack.ProgramSource> sources, Validator validator,
+                                                     String macros, Map<Integer, BufferFormat> formats,
+                                                     Set<String> unknown) throws PackException {
+        List<CompiledProgram> programs = new ArrayList<>();
+        for (ShaderPack.ProgramSource program : sources) {
             String fragmentFile = "shaders/" + program.name() + ".fsh";
             PassDirectives directives;
             try {
@@ -88,24 +119,7 @@ public final class PackCompiler {
             programs.add(new CompiledProgram(program.name(), vertexSource, fragmentSource, drawBuffers,
                 List.copyOf(samplers), usesBlock));
         }
-        // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
-        // nothing else to run, the gbuffer error is the pack's error.
-        Gbuffers gbuffers;
-        List<String> warnings = new ArrayList<>(pack.warnings());
-        String gbufferError = null;
-        try {
-            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown, warnings);
-        } catch (PackException e) {
-            if (programs.isEmpty()) {
-                throw e;
-            }
-            gbuffers = new Gbuffers(List.of(), new int[0], false);
-            gbufferError = e.getMessage();
-        }
-        BlockProperties blockProperties = gbuffers.readsBlockId() && !pack.blockProperties().isEmpty()
-            ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
-        return new CompiledPack(pack.name(), List.copyOf(programs), Map.copyOf(formats), List.copyOf(unknown),
-            gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties, List.copyOf(warnings));
+        return programs;
     }
 
     private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId) {}

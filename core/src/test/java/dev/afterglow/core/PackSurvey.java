@@ -258,7 +258,7 @@ class PackSurvey {
     /** Gbuffer programs go through the real compiler one at a time, so each reports its first blocker. */
     private void gbuffer(String name, ResolvedSource vertex, ResolvedSource fragment, PackOptions options,
                          PackOptions.Checked checked, Map<String, String> macros, ShadercValidator validator) {
-        ShaderPack single = new ShaderPack("survey", List.of(),
+        ShaderPack single = new ShaderPack("survey", List.of(), List.of(),
             List.of(new ShaderPack.ProgramSource(name, vertex, fragment)), "", options, checked.accepted(), macros,
             List.of(), "");
         try {

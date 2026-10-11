@@ -142,7 +142,7 @@ class PackLoadingTest {
         write(tmp, "shaders/shadow.fsh", "void main() {}\n");
         try (PackFiles files = PackFiles.open(tmp)) {
             PackException e = assertThrows(PackException.class, () -> ShaderPackLoader.load("p", files));
-            assertTrue(e.getMessage().contains("no composite, final or gbuffers"), e.getMessage());
+            assertTrue(e.getMessage().contains("no deferred, composite, final or gbuffers"), e.getMessage());
         }
     }
 
