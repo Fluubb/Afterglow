@@ -37,9 +37,14 @@ public final class PackManager {
     /** True while the config file on disk is broken: nothing is written over it until it reads again. */
     private boolean configUnreadable;
     private String loadedDimension = "";
+    private CameraRenderState frameCamera;
+    private boolean deferredRan;
+    /** Frames in a row in which neither transparency hook ran the deferred programs. */
+    private int deferredMissedFrames;
     private BlockProperties activeTable = BlockProperties.EMPTY;
     private boolean loggedTerrainHooks;
     private final FrameTimer timer = new FrameTimer();
+    private final AutoScreenshot autoScreenshot = new AutoScreenshot();
     private boolean redirectSeen;
     private boolean redirectWarned;
     private String frameFailure;
@@ -64,6 +69,8 @@ public final class PackManager {
 
     /** Called at the start of LevelRenderer.render, before anything of the level is drawn. */
     public void beforeLevel(CameraRenderState camera) {
+        frameCamera = camera;
+        deferredRan = false;
         if (!loggedTerrainHooks) {
             loggedTerrainHooks = true;
             AfterglowMod.LOGGER.info("Terrain hooks: texel usage {}, quad alignment {}, lightmap mask {}; terrain vertex is {} bytes",
@@ -132,12 +139,26 @@ public final class PackManager {
         }
         if (runner != null && config.enabled && depthCaptured) {
             try {
+                if (wantsDeferred()) {
+                    // Neither transparency hook ran this frame: late is better than never. The first frame of a
+                    // session always lands here, because the close redirect has not been seen yet; only a run of
+                    // such frames means the hook is really missing.
+                    if (++deferredMissedFrames == 3) {
+                        AfterglowMod.LOGGER.warn("The deferred hook did not run; deferred programs run just before the composites, "
+                            + "so translucent geometry is drawn before them");
+                    }
+                    deferredRan = true;
+                    runner.runDeferred(frameCamera);
+                }
                 runner.run();
             } catch (RuntimeException e) {
                 fail("stopped while rendering", e);
             }
         }
         depthCaptured = false;
+        if (AutoScreenshot.ENABLED) {
+            autoScreenshot.frame(gameDir);
+        }
         showPendingMessage();
     }
 
@@ -288,6 +309,26 @@ public final class PackManager {
                 StandardCharsets.UTF_8);
         } catch (IOException e) {
             AfterglowMod.LOGGER.warn("Could not write {}", file, e);
+        }
+    }
+
+    /** Whether the deferred programs still have to run this frame. */
+    public boolean wantsDeferred() {
+        return runner != null && config.enabled && runner.hasDeferred() && runner.buffersReady() && !deferredRan
+            && frameCamera != null;
+    }
+
+    /** Runs the deferred programs once per frame. Never throws: a failure turns the pack off after the frame. */
+    public void runDeferred() {
+        if (!wantsDeferred()) {
+            return;
+        }
+        deferredRan = true;
+        deferredMissedFrames = 0;
+        try {
+            runner.runDeferred(frameCamera);
+        } catch (RuntimeException e) {
+            failDuringFrame("stopped while rendering its deferred programs", e);
         }
     }
 }

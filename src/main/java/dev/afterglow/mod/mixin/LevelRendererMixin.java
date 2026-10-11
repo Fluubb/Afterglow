@@ -1,5 +1,8 @@
 package dev.afterglow.mod.mixin;
 
+import org.spongepowered.asm.mixin.Shadow;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
@@ -54,5 +57,31 @@ abstract class LevelRendererMixin {
     @Inject(method = "executeOit", at = @At("HEAD"), require = 0)
     private void afterglow$beforeOit(CallbackInfo ci) {
         GbufferPass.close();
+        AfterglowMod.packs().runDeferred();
+    }
+
+    @Shadow
+    private void executeClassicTransparency(ChunkSectionsToRender sections, FeatureRenderDispatcher.PreparedFrame frame,
+                                            RenderPass pass) {
+        throw new AssertionError();
+    }
+
+    /**
+     * Classic transparency draws in the same pass as opaque geometry. The pack's deferred programs belong
+     * between the two, so the pass is split here. require = 0: if a game update moves the call, the deferred
+     * programs run before the composites instead.
+     */
+    @Redirect(method = "lambda$addMainPass$0", require = 0, at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/LevelRenderer;executeClassicTransparency(Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private void afterglow$deferredBeforeTransparency(LevelRenderer self, ChunkSectionsToRender sections,
+                                                      FeatureRenderDispatcher.PreparedFrame frame, RenderPass pass) {
+        this.executeClassicTransparency(sections, frame, GbufferPass.beforeTransparency(pass));
+    }
+
+    /** Vanilla closes the pass it opened; after a split that pass is already closed and another one is open. */
+    @Redirect(method = "lambda$addMainPass$0", require = 0, at = @At(value = "INVOKE",
+        target = "Lcom/mojang/renderpearl/api/commands/RenderPass;close()V"))
+    private void afterglow$closeMainPass(RenderPass pass) {
+        GbufferPass.closeMain(pass);
     }
 }

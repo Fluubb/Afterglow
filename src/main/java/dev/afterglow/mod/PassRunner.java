@@ -1,5 +1,10 @@
 package dev.afterglow.mod;
 
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.client.renderer.fog.FogData;
+import java.io.IOException;
+import dev.afterglow.core.PackTextures;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
@@ -135,6 +140,15 @@ public final class PassRunner implements AutoCloseable {
     private final GpuTextureView[] backView = new GpuTextureView[8];
     private GpuTexture depthCopy;
     private GpuTextureView depthCopyView;
+    private GpuTexture depthPre;
+    private GpuTextureView depthPreView;
+    /** True from the deferred run to the end of the frame: depthPre then holds the scene without translucents. */
+    private boolean depthPreValid;
+    private GpuTextureView noiseView;
+    /** Stage name -> colour buffer -> the pack texture that programs of that stage read instead of the buffer. */
+    private final Map<String, Map<Integer, GpuTextureView>> stageTextures = new HashMap<>();
+    private final List<AutoCloseable> packTextureResources = new ArrayList<>();
+    private final List<CompiledRenderPipeline> deferredPipelines = new ArrayList<>();
     private GpuTexture black;
     private GpuTextureView blackView;
     private GpuBuffer depthConfig;
@@ -171,15 +185,26 @@ public final class PassRunner implements AutoCloseable {
             runner.close();
             throw e;
         }
-        for (CompiledProgram program : pack.programs()) {
+        for (CompiledProgram program : runner.allPostPrograms()) {
             for (String sampler : program.samplers()) {
-                if (SamplerNames.resolve(sampler) == SamplerNames.UNSUPPORTED) {
-                    AfterglowMod.LOGGER.warn("Program {} samples {}, which Afterglow does not provide yet; it reads as black",
-                        program.name(), sampler);
+                int slot = SamplerNames.resolve(sampler);
+                if (slot == SamplerNames.UNSUPPORTED || (slot == SamplerNames.NOISE && runner.noiseView == null)) {
+                    AfterglowMod.LOGGER.warn("Program {} samples {}, which Afterglow does not provide{}; it reads as black",
+                        program.name(), sampler, slot == SamplerNames.NOISE ? " because the pack has no usable texture.noise" : " yet");
                 }
             }
         }
         return runner;
+    }
+
+    private List<CompiledProgram> allPostPrograms() {
+        List<CompiledProgram> all = new ArrayList<>(pack.deferredPrograms());
+        all.addAll(pack.programs());
+        return all;
+    }
+
+    public boolean hasDeferred() {
+        return !pack.deferredPrograms().isEmpty();
     }
 
     private void init() throws PackException {
@@ -190,7 +215,7 @@ public final class PassRunner implements AutoCloseable {
             BufferFormat declared = pack.formats().get(i);
             formats[i] = declared == null ? GpuFormat.RGBA8_UNORM : GpuFormat.valueOf(declared.name());
         }
-        for (CompiledProgram program : pack.programs()) {
+        for (CompiledProgram program : allPostPrograms()) {
             for (int buffer : program.drawBuffers()) {
                 used[buffer] = true;
             }
@@ -217,15 +242,13 @@ public final class PassRunner implements AutoCloseable {
         depthPipeline = buildPipeline("internal/depth", SCREEN_VERTEX, DEPTH_FRAGMENT,
             List.of("InSampler"), List.of("DepthConfig"), GpuFormat.R32_FLOAT);
 
-        for (CompiledProgram program : pack.programs()) {
-            GpuFormat[] targets = new GpuFormat[program.drawBuffers().length];
-            for (int i = 0; i < targets.length; i++) {
-                targets[i] = program.isFinal() ? mainFormat : formats[program.drawBuffers()[i]];
-            }
-            List<String> blocks = program.usesUniformBlock() ? List.of(UniformLayout.BLOCK_NAME) : List.of();
-            programPipelines.add(buildPipeline("program/" + program.name(), program.vertexSource(),
-                program.fragmentSource(), program.samplers(), blocks, targets));
+        for (CompiledProgram program : pack.deferredPrograms()) {
+            deferredPipelines.add(buildProgramPipeline(program));
         }
+        for (CompiledProgram program : pack.programs()) {
+            programPipelines.add(buildProgramPipeline(program));
+        }
+        uploadPackTextures();
         variants = new PipelineVariants(pack, generation, formats);
         if (hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat) {
             AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target; "
@@ -236,6 +259,48 @@ public final class PassRunner implements AutoCloseable {
                 used[buffer] = true;
             }
             variants.warm();
+        }
+    }
+
+    private CompiledRenderPipeline buildProgramPipeline(CompiledProgram program) throws PackException {
+        GpuFormat[] targets = new GpuFormat[program.drawBuffers().length];
+        for (int i = 0; i < targets.length; i++) {
+            targets[i] = program.isFinal() ? mainFormat : formats[program.drawBuffers()[i]];
+        }
+        List<String> blocks = program.usesUniformBlock() ? List.of(UniformLayout.BLOCK_NAME) : List.of();
+        return buildPipeline("program/" + program.name(), program.vertexSource(), program.fragmentSource(),
+            program.samplers(), blocks, targets);
+    }
+
+    /** Decodes and uploads the pack's own textures. One that cannot be decoded is a warning and reads as black. */
+    private void uploadPackTextures() {
+        PackTextures textures = pack.textures();
+        if (textures.noise() != null) {
+            noiseView = upload(textures.noise());
+        }
+        for (String stage : List.of("deferred", "composite")) {
+            for (Map.Entry<Integer, PackTextures.Texture> entry : textures.forStage(stage).entrySet()) {
+                GpuTextureView view = upload(entry.getValue());
+                if (view != null) {
+                    stageTextures.computeIfAbsent(stage, k -> new HashMap<>()).put(entry.getKey(), view);
+                }
+            }
+        }
+    }
+
+    private GpuTextureView upload(PackTextures.Texture source) {
+        try (NativeImage image = NativeImage.read(source.png())) {
+            GpuTexture texture = device.createTexture("afterglow " + source.path(),
+                GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST, GpuFormat.RGBA8_UNORM,
+                image.getWidth(), image.getHeight(), 1, 1);
+            packTextureResources.add(texture);
+            device.createCommandEncoder().writeToTexture(texture, image);
+            GpuTextureView view = device.createTextureView(texture);
+            packTextureResources.add(view);
+            return view;
+        } catch (IOException | RuntimeException e) {
+            AfterglowMod.LOGGER.warn("Pack texture {} could not be read; it reads as black", source.path(), e);
+            return null;
         }
     }
 
@@ -251,20 +316,25 @@ public final class PassRunner implements AutoCloseable {
         return variants;
     }
 
-    /** Adds the pack's extra buffers, cleared to zero, as attachments 1.. of the main pass. */
-    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor) {
+    /** Adds the pack's extra buffers as attachments 1.. of the main pass, cleared to zero or kept as they are. */
+    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor, boolean clear) {
         if (mainColor.getWidth(0) != width || mainColor.getHeight(0) != height) {
             throw new IllegalStateException("the main pass target is " + mainColor.getWidth(0) + "x" + mainColor.getHeight(0)
                 + " but the pack's buffers are " + width + "x" + height);
         }
         int[] targets = pack.gbufferTargets();
         for (int slot = 1; slot < targets.length; slot++) {
-            descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
+            if (clear) {
+                descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
+            } else {
+                descriptor.withColorAttachment(frontView[targets[slot]]);
+            }
         }
     }
 
     /** Called before the level is drawn: the buffers must exist before the main pass opens. */
     void beginFrame(CameraRenderState camera) {
+        depthPreValid = false;
         buffersReady = ensureSize();
         if (!buffersReady) {
             currentState = null;
@@ -356,6 +426,8 @@ public final class PassRunner implements AutoCloseable {
         }
         depthCopy = device.createTexture("afterglow depth", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
         depthCopyView = device.createTextureView(depthCopy);
+        depthPre = device.createTexture("afterglow depth before translucents", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
+        depthPreView = device.createTextureView(depthPre);
         return true;
     }
 
@@ -374,6 +446,10 @@ public final class PassRunner implements AutoCloseable {
         closeQuietly(depthCopy);
         depthCopyView = null;
         depthCopy = null;
+        closeQuietly(depthPreView);
+        closeQuietly(depthPre);
+        depthPreView = null;
+        depthPre = null;
         width = 0;
         height = 0;
     }
@@ -409,9 +485,12 @@ public final class PassRunner implements AutoCloseable {
     }
 
     void captureDepth(CameraRenderState camera) {
-        if (!ensureSize()) {
-            return;
+        if (ensureSize()) {
+            captureDepth(camera, depthCopyView);
         }
+    }
+
+    private void captureDepth(CameraRenderState camera, GpuTextureView into) {
         CommandEncoder encoder = device.createCommandEncoder();
         boolean zZeroToOne = device.getDeviceInfo().isZZeroToOne();
         DepthConvention convention = DepthConvention.detect(camera.projectionMatrix, zZeroToOne);
@@ -421,11 +500,10 @@ public final class PassRunner implements AutoCloseable {
             encoder.writeToBuffer(depthConfig.slice(), data);
         }
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        drawPass(encoder, "afterglow depth", depthPipeline, List.of(depthCopyView), pass -> {
+        drawPass(encoder, "afterglow depth", depthPipeline, List.of(into), pass -> {
             pass.setUniform("InSampler", mainTarget.getDepthTextureView(), nearest);
             pass.setUniform("DepthConfig", depthConfig);
         });
-
     }
 
     private FrameInputs readInputs(CameraRenderState camera, boolean zZeroToOne) {
@@ -434,6 +512,15 @@ public final class PassRunner implements AutoCloseable {
         int eyeInWater = camera.fogType == FogType.WATER ? 1
             : camera.fogType == FogType.LAVA ? 2
             : camera.fogType == FogType.POWDER_SNOW ? 3 : 0;
+        FogData fog = camera.fogData;
+        // The game fades with two fogs at once; the nearer of each pair is what a single linear fog would show.
+        float fogStart = fog == null ? 0f : Math.min(fog.environmentalStart, fog.renderDistanceStart);
+        float fogEnd = fog == null ? camera.depthFar : Math.min(fog.environmentalEnd, fog.renderDistanceEnd);
+        Vector3f fogColor = fog == null || fog.color == null ? null : new Vector3f(fog.color.x, fog.color.y, fog.color.z);
+        boolean lit = level != null && camera.blockPos != null;
+        int blockLight = lit ? level.getBrightness(LightLayer.BLOCK, camera.blockPos) * 16 : 0;
+        int skyLight = lit ? level.getBrightness(LightLayer.SKY, camera.blockPos) * 16 : 240;
+        float brightness = Minecraft.getInstance().options.gamma().get().floatValue();
         FrameInputs inputs = new FrameInputs(
             width, height,
             new Matrix4f(camera.projectionMatrix), zZeroToOne,
@@ -446,7 +533,9 @@ public final class PassRunner implements AutoCloseable {
             frameCounter++,
             (now - lastFrameNanos) / 1.0e9f,
             (float) ((now - startNanos) / 1.0e9 % 3600.0),
-            0f, camera.depthFar, null, 0, 240, 0.5f, 192f);
+            fogStart, fogEnd, fogColor, blockLight, skyLight, brightness,
+            // The vanilla overworld cloud level. The game keeps the real one in a render state this code cannot reach.
+            192f);
         lastFrameNanos = now;
         return inputs;
     }
@@ -465,15 +554,32 @@ public final class PassRunner implements AutoCloseable {
         return false;
     }
 
+    /** The composites and final, at the end of the level. */
     void run() {
-        if (currentState == null || pack.programs().isEmpty() || !ensureSize()) {
+        runStage(pack.programs(), programPipelines, "composite", false);
+    }
+
+    /** The deferred programs. Called when opaque geometry is complete and translucent geometry not yet drawn. */
+    void runDeferred(CameraRenderState camera) {
+        if (currentState == null || pack.deferredPrograms().isEmpty() || !ensureSize()) {
             return;
         }
+        captureDepth(camera, depthPreView);
+        depthPreValid = true;
+        runStage(pack.deferredPrograms(), deferredPipelines, "deferred", true);
+    }
+
+    private void runStage(List<CompiledProgram> programs, List<CompiledRenderPipeline> pipelines, String stage,
+                          boolean deferred) {
+        if (currentState == null || programs.isEmpty() || !ensureSize()) {
+            return;
+        }
+        Map<Integer, GpuTextureView> overrides = stageTextures.getOrDefault(stage, Map.of());
         CommandEncoder encoder = device.createCommandEncoder();
         buffer0IsMain = true;
         boolean wroteMain = false;
-        for (int p = 0; p < pack.programs().size(); p++) {
-            CompiledProgram program = pack.programs().get(p);
+        for (int p = 0; p < programs.size(); p++) {
+            CompiledProgram program = programs.get(p);
             targetScratch.clear();
             if (program.isFinal()) {
                 // final writes the main target; it cannot also sample it.
@@ -488,7 +594,7 @@ public final class PassRunner implements AutoCloseable {
                     targetScratch.add(buffer == 0 && buffer0IsMain ? frontView[0] : backView[buffer]);
                 }
             }
-            drawProgram(encoder, program, programPipelines.get(p), targetScratch);
+            drawProgram(encoder, program, pipelines.get(p), targetScratch, overrides, deferred);
             if (!program.isFinal()) {
                 for (int buffer : program.drawBuffers()) {
                     if (buffer == 0 && buffer0IsMain) {
@@ -499,6 +605,7 @@ public final class PassRunner implements AutoCloseable {
                 }
             }
         }
+        // The game goes on drawing into its own target after the deferred stage, and shows it after the composites.
         if (!wroteMain && !buffer0IsMain) {
             blit(encoder, frontView[0], blitToMain, mainTarget.getColorTextureView());
         }
@@ -506,7 +613,8 @@ public final class PassRunner implements AutoCloseable {
 
     /** One program pass, with no lambda and no per-frame allocation. */
     private void drawProgram(CommandEncoder encoder, CompiledProgram program, CompiledRenderPipeline pipeline,
-                             List<GpuTextureView> targets) {
+                             List<GpuTextureView> targets, Map<Integer, GpuTextureView> overrides,
+                             boolean deferred) {
         RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(PROGRAM_LABEL);
         for (int i = 0; i < targets.size(); i++) {
             descriptor.withColorAttachment(targets.get(i));
@@ -516,20 +624,32 @@ public final class PassRunner implements AutoCloseable {
             if (program.usesUniformBlock()) {
                 pass.setUniform(UniformLayout.BLOCK_NAME, uniforms);
             }
-            bindSamplers(pass, program);
+            bindSamplers(pass, program, overrides, deferred);
             pass.draw(3, 1, 0, 0);
         }
     }
 
-    private void bindSamplers(RenderPass pass, CompiledProgram program) {
+    private void bindSamplers(RenderPass pass, CompiledProgram program, Map<Integer, GpuTextureView> overrides,
+                              boolean deferred) {
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
         for (String sampler : program.samplers()) {
             int buffer = SamplerNames.resolve(sampler);
             if (buffer >= 0) {
-                pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
+                GpuTextureView override = overrides.get(buffer);
+                if (override != null) {
+                    pass.setUniform(sampler, override, repeat);
+                } else {
+                    pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
+                }
             } else if (buffer == SamplerNames.DEPTH) {
-                pass.setUniform(sampler, depthCopyView, nearest);
+                // During the deferred stage the only depth there is, is the one captured for it.
+                pass.setUniform(sampler, deferred ? depthPreView : depthCopyView, nearest);
+            } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
+                pass.setUniform(sampler, deferred || depthPreValid ? depthPreView : depthCopyView, nearest);
+            } else if (buffer == SamplerNames.NOISE && noiseView != null) {
+                pass.setUniform(sampler, noiseView, repeat);
             } else {
                 pass.setUniform(sampler, blackView, nearest);
             }
@@ -555,6 +675,11 @@ public final class PassRunner implements AutoCloseable {
         compiledPipelines.forEach(PassRunner::closeQuietly);
         compiledPipelines.clear();
         programPipelines.clear();
+        packTextureResources.forEach(PassRunner::closeQuietly);
+        packTextureResources.clear();
+        stageTextures.clear();
+        noiseView = null;
+        deferredPipelines.clear();
         closeQuietly(blackView);
         closeQuietly(black);
         closeQuietly(depthConfig);
