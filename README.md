@@ -5,7 +5,8 @@ backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
 Status: slice 8. Translucent terrain (water, ice, stained glass) is drawn by the pack's `gbuffers_water` program, in a
 second stage of the game's main pass, and `blend` and `alphaTest` settings from `shaders.properties` are applied to
-the geometry programs. A pack's `shadow` program draws terrain from the sun or moon into a shadow map that its other
+the geometry programs (seen working in the game on a water program only; for the opaque and shadow programs they
+are covered by unit tests). A pack's `shadow` program draws terrain from the sun or moon into a shadow map that its other
 programs can sample, so a published pack runs with its shadows on. A pack's gbuffer programs can sample its noise texture, colour buffers the pass is not writing,
 and its own stage textures, so a published pack can shade terrain and entities itself. A pack's deferred programs run between opaque and translucent geometry, its noise texture and
 stage textures from `shaders.properties` are used, and the legacy `gl_Fog` built-in is provided. Preprocessor conditionals in pack sources and in `block.properties` are evaluated, pack options
@@ -76,7 +77,8 @@ to see what the shadows add or if the shadow pass is too slow. `-Dafterglow.show
 left it, and `-Dafterglow.screenshotTurn=DEGREES` turns the view to the right before an automatic screenshot.
 
 `testpacks/afterglow-water-test` exercises translucent terrain: water coloured by its depth (`depthtex1`), dimmed in
-stripes the opaque stage wrote into another colour buffer, with slits cut by `alphaTest` and made opaque by `blend`.
+stripes the opaque stage wrote into another colour buffer, with drifting slits cut by `alphaTest`, made opaque by its
+`blend` factors, and marked in a buffer only the translucent stage writes (a magenta cast that must stay out of the slits).
 `testpacks/afterglow-shadow-test` exercises the shadow pass: shadows on terrain, tinted under water and glass,
 with the shadow map shown in a corner. The left half of the screen finds its place in the map from the vertex
 position and the right half from `gl_FragCoord`; the two halves must join without a seam.
@@ -99,17 +101,17 @@ One published pack has been tried so far. It runs in part.
   `composite1`, `composite3` to `composite7` and `final`. The pack's `gbuffers_basic` and `gbuffers_textured` also
   compile but are not used: the pack's specific programs take all three kinds of draw Afterglow has.
 - What is on screen: terrain lit by the pack (warm sunlight on lit faces, darker shaded sides and caves), with
-  shadows cast by terrain. Water is the pack's: clear at the shore with the bed showing through, reflecting the
-  hills and the sky further out, with a rippled surface. The pack's volumetric clouds, sun glare, sky grading and
+  shadows cast by terrain. Water is the pack's: clear at the shore, reflecting the hills and the sky further out, with a
+  visible surface pattern. The pack's volumetric clouds, sun glare, sky grading and
   tone mapping are there as before. No light shafts were visible in the views tried. Entities go through the
   pack's program too, but none has been in a picture yet. The hand, the sky itself and vanilla's flat clouds are
   still drawn by the game. Checked from screenshots the game saved itself, around midday, standing by a lake;
   nobody has looked at it in motion or from under the surface yet.
 - Load time: about 2.0 seconds from opening the zip to the programs being ready (1,969 to 2,093 ms across runs),
-  at the budget of two seconds. The game then compiles 102 pipeline variants for each stage of the main pass,
+  so sometimes just over the budget of two seconds. The game then compiles 102 pipeline variants for each stage of the main pass,
   which freezes the first frame: 1.0 to 4.7 seconds for the opaque stage and 0.4 to 1.2 for the translucent one.
 - Frame time at 3440x1440 on the development machine, two runs one after another looking along the lake: 17.8 ms
-  at the pack's defaults and 5.1 ms with the pack switched off. Measured in slice 7 from another view, also back
+  at the pack's defaults and 5.1 to 5.7 ms with the pack switched off. Measured in slice 7 from another view, also back
   to back: 18.3 ms at the defaults, 17.3 ms with the shadow map not drawn (`-Dafterglow.noShadowPass=true`),
   14.9 ms with `"options": {"SHADOW_QUALITY": "-1"}` and 4.3 ms with the pack off. These figures vary a good deal
   between sessions and views, so only compare numbers taken together.

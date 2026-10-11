@@ -448,6 +448,13 @@ public final class PassRunner implements AutoCloseable {
             currentState = null;
             return;
         }
+        // The opaque stage clears its extra buffers when the main pass opens. A buffer only the translucent stage
+        // attaches is never cleared there, and clearing it at the split would wipe what a deferred program wrote.
+        for (int buffer : pack.translucentTargets()) {
+            if (buffer != 0 && java.util.Arrays.binarySearch(pack.gbufferTargets(), buffer) < 0 && front[buffer] != null) {
+                device.createCommandEncoder().clearColorTexture(front[buffer], ZERO);
+            }
+        }
         FrameState state = FrameStates.compute(readInputs(camera, device.getDeviceInfo().isZZeroToOne()), previousState);
         previousState = state;
         currentState = state;

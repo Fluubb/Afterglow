@@ -75,12 +75,12 @@ class TranslucentStageTest {
         CompiledPack pack = compile(PACK);
         assertNull(pack.gbufferError());
         assertArrayEquals(new int[] {0, 4}, pack.gbufferTargets());
-        assertArrayEquals(new int[] {0}, pack.translucentTargets());
+        assertArrayEquals(new int[] {0, 5}, pack.translucentTargets());
         GbufferProgram water = of(pack, DrawKind.TRANSLUCENT_TERRAIN);
         assertEquals("gbuffers_water", water.programName());
         // colortex4 is written by the opaque stage and read by this one; depthtex1 is the depth captured between them.
         assertTrue(water.samplers().containsAll(List.of("depthtex1", "colortex4")), water.samplers().toString());
-        assertEquals(List.of(GeometryStates.Blend.OFF), water.blends());
+        assertEquals(List.of(new GeometryStates.Blend(false, "ONE", "ZERO", "ONE", "ZERO"), GeometryStates.Blend.OFF), water.blends());
         assertTrue(water.fragmentSource().contains("#define AFTERGLOW_ALPHA_TEST 0.5"), water.fragmentSource());
         GbufferProgram terrain = of(pack, DrawKind.TERRAIN);
         assertSame(PackCompiler.KEEP_BLEND, terrain.blends().get(0));
