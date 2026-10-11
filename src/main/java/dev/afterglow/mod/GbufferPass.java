@@ -5,14 +5,18 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.afterglow.core.PassStage;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
 import org.joml.Vector4fc;
 
-/** Opens vanilla's main pass with the pack's extra buffers attached, and tracks whether that pass is open. */
+/**
+ * Opens the game's sky pass, main pass and hand pass with the pack's extra buffers attached, and tracks which of
+ * them is open.
+ */
 public final class GbufferPass {
-    /** The runner whose buffers are attached to the currently open main pass, or null. */
+    /** The runner whose buffers are attached to the currently open pass, or null. */
     public static PassRunner active;
 
     /** How the current main pass was opened, kept so it can be reopened after the deferred stage. */
@@ -22,10 +26,15 @@ public final class GbufferPass {
     private static GpuTextureView depth;
     /** The pass that replaced vanilla's own after a split; vanilla still holds the one that was closed. */
     private static RenderPass replacement;
-    /** True from the split to the end of the main pass, when the pack has a translucent stage. */
-    private static boolean translucentStage;
+    /** The stage whose attachments the open pass has. */
+    private static PassStage stage = PassStage.OPAQUE;
     /** True once the close redirect has run: without it a split would leave a pass open. */
     private static boolean closeHookSeen;
+    /** True once each hook has run: a pack with a program for that pass warns when its hook never does. */
+    public static boolean skyHookSeen;
+    public static boolean handHookSeen;
+    /** The depth texture of this frame's hand pass, or null when no hand has been drawn yet this frame. */
+    private static GpuTextureView handDepth;
 
     private GbufferPass() {}
 
@@ -35,7 +44,7 @@ public final class GbufferPass {
         GbufferPass.label = label;
         GbufferPass.color = color;
         GbufferPass.depth = depth;
-        translucentStage = false;
+        stage = PassStage.OPAQUE;
         PackManager packs = AfterglowMod.packs();
         PassRunner runner = packs == null ? null : packs.activeGbufferRunner();
         if (runner == null) {
@@ -44,7 +53,7 @@ public final class GbufferPass {
         RenderPass pass;
         try {
             RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(label).withColorAttachment(color, clear);
-            runner.attachExtras(descriptor, color, true, false);
+            runner.attachExtras(descriptor, color, PassStage.OPAQUE, true);
             pass = encoder.createRenderPass(descriptor.withDepthAttachment(depth, depthClear).build());
         } catch (RuntimeException e) {
             // Vanilla must still get its pass: open the ordinary one and turn the pack off after this frame.
@@ -52,6 +61,51 @@ public final class GbufferPass {
             return encoder.createRenderPass(label, color, clear, depth, depthClear);
         }
         active = runner;
+        return pass;
+    }
+
+    /** Opens the game's sky pass, with the pack's sky buffers attached when it has sky programs. */
+    public static RenderPass openSky(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
+                                     Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
+        skyHookSeen = true;
+        return openStage(PassStage.SKY, encoder, label, color, clear, depth, depthClear);
+    }
+
+    /** Opens the game's hand pass likewise, and remembers its depth texture for the composites. */
+    public static RenderPass openHand(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
+                                      Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
+        handHookSeen = true;
+        handDepth = depth;
+        return openStage(PassStage.HAND, encoder, label, color, clear, depth, depthClear);
+    }
+
+    /** The hand pass's depth texture, once per frame: null when the hand was not drawn. */
+    public static GpuTextureView takeHandDepth() {
+        GpuTextureView taken = handDepth;
+        handDepth = null;
+        return taken;
+    }
+
+    private static RenderPass openStage(PassStage opened, CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
+                                        Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
+        PackManager packs = AfterglowMod.packs();
+        PassRunner runner = packs == null ? null : packs.activeGbufferRunner();
+        if (runner == null || !runner.hasStage(opened)) {
+            return encoder.createRenderPass(label, color, clear, depth, depthClear);
+        }
+        RenderPass pass;
+        try {
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(label).withColorAttachment(color, clear);
+            runner.attachExtras(descriptor, color, opened, false);
+            pass = encoder.createRenderPass(descriptor.withDepthAttachment(depth, depthClear).build());
+        } catch (RuntimeException e) {
+            // The game must still get its pass: open the ordinary one and turn the pack off after this frame.
+            packs.failDuringFrame("the " + opened.name().toLowerCase(java.util.Locale.ROOT)
+                + " pass could not be opened with the pack's buffers: " + e.getMessage(), e);
+            return encoder.createRenderPass(label, color, clear, depth, depthClear);
+        }
+        active = runner;
+        stage = opened;
         return pass;
     }
 
@@ -73,15 +127,15 @@ public final class GbufferPass {
         try {
             RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(label).withColorAttachment(color);
             if (active != null) {
-                translucentStage = active.hasTranslucentStage();
-                active.attachExtras(descriptor, color, false, translucentStage);
+                stage = active.hasTranslucentStage() ? PassStage.TRANSLUCENT : PassStage.OPAQUE;
+                active.attachExtras(descriptor, color, stage, false);
             }
             next = encoder.createRenderPass(descriptor.withDepthAttachment(depth, OptionalDouble.empty()).build());
         } catch (RuntimeException e) {
             // Vanilla must still get a pass for its translucent drawing.
             packs.failDuringFrame("the main pass could not be reopened after the deferred programs: " + e.getMessage(), e);
             active = null;
-            translucentStage = false;
+            stage = PassStage.OPAQUE;
             next = encoder.createRenderPass(label, color, Optional.empty(), depth, OptionalDouble.empty());
         }
         RenderSystem.bindDefaultUniforms(next);
@@ -101,16 +155,16 @@ public final class GbufferPass {
         open.close();
     }
 
-    /** Called when the main pass has closed, and again at the end of the frame as a safety net. */
+    /** Called when a pass of the pack's has closed, and again at the end of the frame as a safety net. */
     public static void close() {
         active = null;
-        translucentStage = false;
+        stage = PassStage.OPAQUE;
     }
 
-    /** The variants for whichever stage of the main pass is open, or null when the pack has no part in it. */
+    /** The variants for whichever stage is open, or null when the pack has no part in it. */
     public static VariantSource variants() {
         PassRunner runner = active;
-        return runner == null ? null : runner.variants(translucentStage);
+        return runner == null ? null : runner.variants(stage);
     }
 
     /** A runner that is being released can never be the active one afterwards. */

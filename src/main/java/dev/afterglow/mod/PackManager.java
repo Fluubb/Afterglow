@@ -106,6 +106,8 @@ public final class PackManager {
     }
 
     private boolean shadowHookWarned;
+    /** Frames drawn with the current pack on, for the sky and hand hook warnings. */
+    private int framesWithPack;
     private boolean classicHookSeen;
     private boolean classicHookWarned;
 
@@ -164,8 +166,20 @@ public final class PackManager {
 
     /** Called at the end of GameRenderer.renderLevel, after the hand is drawn and before the HUD. */
     public void endOfLevel() {
+        // Taken every frame, used or not: that is what keeps one frame's hand out of the next.
+        com.mojang.renderpearl.api.textures.GpuTextureView handDepth = GbufferPass.takeHandDepth();
         if (FrameTimer.ENABLED) {
             timer.frame(runner == null ? "" : config.pack, config.enabled);
+        }
+        // The sky is not drawn in every dimension and the hand not in every view, so a hook that has not run yet
+        // proves nothing at first. After this many frames with the pack on it is worth saying once.
+        if (runner != null && config.enabled && ++framesWithPack == 600) {
+            if (runner.hasStage(dev.afterglow.core.PassStage.SKY) && !GbufferPass.skyHookSeen) {
+                AfterglowMod.LOGGER.warn("The sky hook has not run in 600 frames; if a sky has been on screen, the game is drawing it and the pack's sky programs are not used");
+            }
+            if (runner.hasStage(dev.afterglow.core.PassStage.HAND) && !GbufferPass.handHookSeen) {
+                AfterglowMod.LOGGER.warn("The hand hook has not run in 600 frames; if the hand has been on screen, the game is drawing it and the pack cannot tell it from the world");
+            }
         }
         if (runner != null && config.enabled && depthCaptured) {
             try {
@@ -229,6 +243,7 @@ public final class PackManager {
     }
 
     private void reload() {
+        framesWithPack = 0;
         reloadRequested = false;
         // Set before anything can fail, so a failing pack is not reloaded every frame for the same dimension.
         String dimension = currentDimension();

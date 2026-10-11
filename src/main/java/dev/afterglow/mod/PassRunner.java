@@ -173,8 +173,8 @@ public final class PassRunner implements AutoCloseable {
     private FrameState currentState;
     private FrameState previousState;
     private PipelineVariants variants;
-    /** The variants for the translucent stage, or null when the pack has no translucent program. */
-    private PipelineVariants translucentVariants;
+    /** The variants of every stage the pack draws in; the opaque stage always has an entry. */
+    private final Map<dev.afterglow.core.PassStage, PipelineVariants> stageVariants = new java.util.EnumMap<>(dev.afterglow.core.PassStage.class);
     private boolean buffersReady;
     private boolean buffer0IsMain;
     private final List<GpuTextureView> targetScratch = new ArrayList<>(8);
@@ -291,7 +291,8 @@ public final class PassRunner implements AutoCloseable {
                 shadowFailure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
         }
-        variants = new PipelineVariants(pack, generation, formats, false);
+        variants = new PipelineVariants(pack, generation, formats, dev.afterglow.core.PassStage.OPAQUE);
+        stageVariants.put(dev.afterglow.core.PassStage.OPAQUE, variants);
         if (hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat) {
             AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target; "
                 + "values outside that format are lost until the first composite program", formats[0], mainFormat);
@@ -302,23 +303,33 @@ public final class PassRunner implements AutoCloseable {
             }
             variants.warm();
         }
-        if (hasTranslucentStage()) {
-            for (int buffer : pack.translucentTargets()) {
+        for (dev.afterglow.core.PassStage stage : List.of(dev.afterglow.core.PassStage.SKY,
+                dev.afterglow.core.PassStage.TRANSLUCENT, dev.afterglow.core.PassStage.HAND)) {
+            if (!hasStage(stage)) {
+                continue;
+            }
+            for (int buffer : pack.targets(stage)) {
                 used[buffer] = true;
             }
-            translucentVariants = new PipelineVariants(pack, generation, formats, true);
-            translucentVariants.warm();
+            PipelineVariants staged = new PipelineVariants(pack, generation, formats, stage);
+            stageVariants.put(stage, staged);
+            staged.warm();
         }
+    }
+
+    /** True when the pack has a program drawn in that stage. */
+    public boolean hasStage(dev.afterglow.core.PassStage stage) {
+        return pack.targets(stage).length > 0;
     }
 
     /** True when the pack has a program for translucent terrain, drawn in the second stage of the main pass. */
     public boolean hasTranslucentStage() {
-        return pack.translucentTargets().length > 0;
+        return hasStage(dev.afterglow.core.PassStage.TRANSLUCENT);
     }
 
-    /** The variants for the stage of the main pass that is open. */
-    public VariantSource variants(boolean translucentStage) {
-        return translucentStage && translucentVariants != null ? translucentVariants : variants;
+    /** The variants for the stage that is open; a stage the pack has no program for keeps the game's pipelines. */
+    public VariantSource variants(dev.afterglow.core.PassStage stage) {
+        return stageVariants.get(stage);
     }
 
     private CompiledRenderPipeline buildProgramPipeline(CompiledProgram program) throws PackException {
@@ -414,7 +425,12 @@ public final class PassRunner implements AutoCloseable {
     }
 
     public boolean hasGbuffers() {
-        return pack.gbufferTargets().length > 0 || pack.translucentTargets().length > 0;
+        for (dev.afterglow.core.PassStage stage : dev.afterglow.core.PassStage.values()) {
+            if (hasStage(stage)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public GpuBuffer uniformBuffer() {
@@ -426,22 +442,28 @@ public final class PassRunner implements AutoCloseable {
     }
 
     /**
-     * Adds the extra buffers of one stage as attachments 1.. of the main pass, cleared to zero or kept as they are.
-     * The translucent stage has its own, so that it can read what the opaque stage wrote.
+     * Adds the extra buffers of one stage as attachments 1.. of its pass. Only the opaque stage's first opening
+     * clears them, and not a buffer the sky stage has already written this frame.
      */
-    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor, boolean clear, boolean translucentStage) {
+    void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor, dev.afterglow.core.PassStage stage,
+                      boolean firstOpen) {
         if (mainColor.getWidth(0) != width || mainColor.getHeight(0) != height) {
             throw new IllegalStateException("the main pass target is " + mainColor.getWidth(0) + "x" + mainColor.getHeight(0)
                 + " but the pack's buffers are " + width + "x" + height);
         }
-        int[] targets = translucentStage ? pack.translucentTargets() : pack.gbufferTargets();
+        int[] targets = pack.targets(stage);
         for (int slot = 1; slot < targets.length; slot++) {
+            boolean clear = firstOpen && stage == dev.afterglow.core.PassStage.OPAQUE && !contains(pack.skyTargets(), targets[slot]);
             if (clear) {
                 descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
             } else {
                 descriptor.withColorAttachment(frontView[targets[slot]]);
             }
         }
+    }
+
+    private static boolean contains(int[] sorted, int value) {
+        return java.util.Arrays.binarySearch(sorted, value) >= 0;
     }
 
     /** Called before the level is drawn: the buffers must exist before the main pass opens. */
@@ -452,10 +474,13 @@ public final class PassRunner implements AutoCloseable {
             currentState = null;
             return;
         }
-        // The opaque stage clears its extra buffers when the main pass opens. A buffer only the translucent stage
-        // attaches is never cleared there, and clearing it at the split would wipe what a deferred program wrote.
-        for (int buffer : pack.translucentTargets()) {
-            if (buffer != 0 && java.util.Arrays.binarySearch(pack.gbufferTargets(), buffer) < 0 && front[buffer] != null) {
+        // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage writes must be
+        // clear before that, and one only a later stage attaches is never cleared there (clearing it at the split
+        // would wipe what a deferred program wrote): both are cleared here.
+        for (int buffer = 1; buffer < 8; buffer++) {
+            boolean later = contains(pack.translucentTargets(), buffer) || contains(pack.handTargets(), buffer);
+            if (front[buffer] != null
+                    && (contains(pack.skyTargets(), buffer) || (later && !contains(pack.gbufferTargets(), buffer)))) {
                 device.createCommandEncoder().clearColorTexture(front[buffer], ZERO);
             }
         }
@@ -794,6 +819,8 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, deferred && depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
                 pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
+            } else if (buffer == SamplerNames.DEPTH_NO_HAND) {
+                pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
             } else if (SamplerNames.isShadow(buffer)) {
@@ -827,9 +854,10 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, frontView[buffer], linear);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
-            } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS && depthPreValid) {
-                // Only a translucent program gets this far with a depth sampler: the depth captured before its stage.
-                pass.setUniform(sampler, depthPreView, nearest);
+            } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS || buffer == SamplerNames.DEPTH_NO_HAND) {
+                // Only a program of a stage after the opaque one gets this far with a depth sampler. The hand's pass
+                // of a pack with no split reads the depth captured when the level ended.
+                pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (SamplerNames.isShadow(buffer)) {
                 // Depth is compared texel by texel in the shader; colour is filtered.
                 boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
@@ -857,12 +885,14 @@ public final class PassRunner implements AutoCloseable {
             shadowPass.close();
             shadowPass = null;
         }
+        for (PipelineVariants staged : stageVariants.values()) {
+            if (staged != variants) {
+                staged.close();
+            }
+        }
+        stageVariants.clear();
         if (variants != null) {
             variants.close();
-        }
-        if (translucentVariants != null) {
-            translucentVariants.close();
-            translucentVariants = null;
         }
         compiledPipelines.forEach(PassRunner::closeQuietly);
         compiledPipelines.clear();

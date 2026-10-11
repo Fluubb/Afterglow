@@ -1,6 +1,15 @@
 package dev.afterglow.mod.mixin;
 
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.afterglow.mod.AfterglowMod;
+import dev.afterglow.mod.GbufferPass;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+import org.joml.Vector4fc;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import dev.afterglow.mod.PackManager;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,6 +31,22 @@ abstract class GameRendererMixin {
         if (packs != null && packs.forcesClassicTransparency()) {
             cir.setReturnValue(false);
         }
+    }
+
+    /**
+     * The hand has a pass of its own after the level. require = 0: if a game update moves it, the game draws the
+     * hand and no hand depth reaches the pack.
+     */
+    @Redirect(method = "renderItemInHand", require = 0, at = @At(value = "INVOKE",
+        target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
+    private RenderPass afterglow$openHandPass(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
+                                              Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
+        return GbufferPass.openHand(encoder, label, color, clear, depth, depthClear);
+    }
+
+    @Inject(method = "renderItemInHand", at = @At("RETURN"), require = 0)
+    private void afterglow$handPassDone(CallbackInfo ci) {
+        GbufferPass.close();
     }
 
     @Inject(method = "renderLevel", at = @At("TAIL"))

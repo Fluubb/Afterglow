@@ -17,6 +17,7 @@ import dev.afterglow.core.DrawKind;
 import dev.afterglow.core.PackCompiler.CompiledPack;
 import dev.afterglow.core.PackCompiler.GbufferProgram;
 import dev.afterglow.core.PackException;
+import dev.afterglow.core.PassStage;
 import dev.afterglow.core.UniformLayout;
 import dev.afterglow.core.VertexLayout;
 import dev.afterglow.mod.mixin.PipelineCacheAccessor;
@@ -36,8 +37,9 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 /**
- * Builds and serves the variant of each pipeline that is valid inside one stage of the gbuffer pass: the opaque
- * stage, or the translucent stage that follows the deferred programs. Each stage has its own attachments.
+ * Builds and serves the variant of each pipeline that is valid inside one stage of the frame: the sky pass, the
+ * opaque stage of the main pass, the translucent stage that follows the deferred programs, or the hand pass.
+ * Each stage has its own attachments.
  */
 public final class PipelineVariants implements VariantSource, AutoCloseable {
     /** A pipeline identical to another except for its colour targets (and, in Task 5, its shaders). */
@@ -94,7 +96,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final CompiledPack pack;
     private final int generation;
     private final GpuFormat[] formats;
-    private final boolean translucentStage;
+    private final PassStage stage;
     private final int[] targets;
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -107,24 +109,28 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final Map<DrawKind, Identifier> programIds = new EnumMap<>(DrawKind.class);
     private PackSource packSource;
 
-    PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats, boolean translucentStage) {
+    PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats, PassStage stage) {
         this.pack = pack;
         this.generation = generation;
         this.formats = formats;
-        this.translucentStage = translucentStage;
-        this.targets = translucentStage ? pack.translucentTargets() : pack.gbufferTargets();
+        this.stage = stage;
+        this.targets = pack.targets(stage);
         for (GbufferProgram program : pack.gbufferPrograms()) {
-            if (program.kind().translucent() == translucentStage) {
+            if (program.kind().stage() == stage) {
                 programs.put(program.kind(), program);
             }
         }
     }
 
     private String stageName() {
-        return translucentStage ? "translucent" : "gbuffers";
+        // The opaque stage keeps the name its identifiers have always had.
+        return stage == PassStage.OPAQUE ? "gbuffers" : stage.name().toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** Compiles a variant of every vanilla pipeline up front, so no frame pays for it. */
+    /**
+     * Compiles variants up front, so no frame pays for them: of every vanilla pipeline for the two stages of the
+     * main pass, and of the pipelines the pack draws for the sky and the hand, whose passes bind only a handful.
+     */
     void warm() throws PackException {
         packSource = new PackSource(vanillaSource());
         for (GbufferProgram program : programs.values()) {
@@ -147,11 +153,17 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                 } catch (IllegalAccessException e) {
                     continue;
                 }
+                if (stage == PassStage.SKY || stage == PassStage.HAND) {
+                    DrawKind kind = VanillaMapping.kindOf(pipeline, stage);
+                    if (kind == null || programs.get(kind) == null) {
+                        continue;
+                    }
+                }
                 build(pipeline);
             }
         }
         AfterglowMod.LOGGER.info("Compiled {} pipeline variants for the {} stage in {} ms", cache.size(),
-            translucentStage ? "translucent" : "opaque", (System.nanoTime() - start) / 1_000_000);
+            stage.name().toLowerCase(java.util.Locale.ROOT), (System.nanoTime() - start) / 1_000_000);
     }
 
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
@@ -159,8 +171,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     public CompiledRenderPipeline get(RenderPipeline original) {
         Object hit = cache.get(original);
         if (hit == null) {
-            // Not a vanilla pipeline: another mod's. Compile once, during this frame.
-            if (!loggedLate) {
+            // Not a vanilla pipeline: another mod's. Or one the sky or hand pass binds that the pack does not draw.
+            // Compile once, during this frame.
+            if (!loggedLate && stage != PassStage.SKY && stage != PassStage.HAND) {
                 loggedLate = true;
                 AfterglowMod.LOGGER.info("Compiling a variant for non-vanilla pipeline {} on first use", original.getLocation());
             }
@@ -206,7 +219,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
 
     private void build(RenderPipeline original) throws PackException {
         List<ColorTargetState> states = original.getColorTargetStates();
-        DrawKind kind = VanillaMapping.kindOf(original);
+        DrawKind kind = VanillaMapping.kindOf(original, stage);
         GbufferProgram program = kind == null ? null : programs.get(kind);
         if (states.size() != 1 || (targets.length <= 1 && program == null)) {
             cache.put(original, NONE);
@@ -221,7 +234,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                 variantStates[0] = !written ? new ColorTargetState(base.blendFunction(), base.format(), ColorTargetState.WRITE_NONE)
                     : program == null ? base
                     : new ColorTargetState(blendOf(blendFor(program, 0), base.blendFunction()), base.format(), base.writeMask());
-            } else if (written && translucentStage) {
+            } else if (written && stage == PassStage.TRANSLUCENT) {
                 // A translucent program's extra buffers blend as the frame does unless the pack says otherwise.
                 variantStates[slot] = new ColorTargetState(blendOf(blendFor(program, targets[slot]), states.get(0).blendFunction()),
                     formats[targets[slot]], ColorTargetState.WRITE_ALL);

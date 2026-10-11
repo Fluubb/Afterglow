@@ -1,6 +1,15 @@
 package dev.afterglow.mod.mixin;
 
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.afterglow.mod.AfterglowMod;
+import dev.afterglow.mod.GbufferPass;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+import org.joml.Vector4fc;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import dev.afterglow.mod.PackManager;
 import net.minecraft.client.renderer.SkyRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -10,6 +19,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(SkyRenderer.class)
 abstract class SkyRendererMixin {
+    /** The sky has a pass of its own before the main one. require = 0: if a game update moves it, the game draws the sky. */
+    @Redirect(method = "render", require = 0, at = @At(value = "INVOKE",
+        target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
+    private RenderPass afterglow$openSkyPass(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
+                                             Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
+        return GbufferPass.openSky(encoder, label, color, clear, depth, depthClear);
+    }
+
+    @Inject(method = "render", at = @At("RETURN"), require = 0)
+    private void afterglow$skyPassDone(CallbackInfo ci) {
+        GbufferPass.close();
+    }
+
     /** A pack with sun=false draws its own sun, or none. require = 0: if a game update moves the method, the game's sun stays. */
     @Inject(method = "renderSun", at = @At("HEAD"), cancellable = true, require = 0)
     private void afterglow$packHidesSun(CallbackInfo ci) {
