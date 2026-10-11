@@ -213,7 +213,17 @@ public final class PassRunner implements AutoCloseable {
         return !pack.deferredPrograms().isEmpty();
     }
 
+    /** The game's OpenGL renderer tracks this many texture units and fails badly past them; Vulkan has no such limit. */
+    private static final int OPENGL_TEXTURE_UNITS = 12;
+
     private void init() throws PackException {
+        if (device.getDeviceInfo().backendName().toLowerCase(java.util.Locale.ROOT).contains("opengl")) {
+            Optional<String> over = dev.afterglow.core.SamplerBudget.firstOver(pack, OPENGL_TEXTURE_UNITS);
+            if (over.isPresent()) {
+                throw new PackException(over.get() + "; use the Vulkan renderer, or switch off pack options until it fits "
+                    + "(config/afterglow-options.txt lists them)", null, 0);
+            }
+        }
         mainFormat = mainTarget.getColorTexture().getFormat();
 
         used[0] = true;
