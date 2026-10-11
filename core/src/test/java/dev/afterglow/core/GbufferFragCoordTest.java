@@ -121,7 +121,8 @@ class GbufferFragCoordTest {
             }
             """);
         write(tmp, "shaders/gbuffers_weather.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
-        write(tmp, "shaders/gbuffers_particles.vsh", "void main() { gl_Position = ftransform();\n  gl_Position . z = max(gl_Position.z, (0.5 + 0.5)) ; }\n");
+        write(tmp, "shaders/gbuffers_particles.vsh", "void main() { gl_Position = ftransform();\n  gl_Position . z = max(0.25, (0.5 + 0.5)) ;\n"
+            + "  gl_Position.z = gl_Position.z * 0.2;\n  for (int i = 0; i < 1; gl_Position.z = 0.5) { i++; }\n  gl_Position.z = 0.1, gl_Position.x = 0.0; }\n");
         write(tmp, "shaders/gbuffers_particles.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
         write(tmp, "shaders/gbuffers_terrain.vsh", "void main() { gl_Position = ftransform(); gl_Position.z = 0.25; }\n");
         write(tmp, "shaders/gbuffers_terrain.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
@@ -134,7 +135,9 @@ class GbufferFragCoordTest {
         assertTrue(pack.warnings().stream().noneMatch(w -> w.contains("is not used")), pack.warnings().toString());
         java.util.function.Function<DrawKind, GbufferProgram> of =
             kind -> pack.gbufferPrograms().stream().filter(g -> g.kind() == kind).findFirst().orElseThrow();
-        String helper = "float afterglow_legacyClipZ(float z, float w)";
+        // The whole line: scale and offset swapped would be a different conversion.
+        String helper = "float afterglow_legacyClipZ(float z, float w) { return (z - w * afterglow_u_afterglowClipOffset)"
+            + " / afterglow_u_afterglowClipScale; }";
 
         GbufferProgram weather = of.apply(DrawKind.WEATHER);
         assertTrue(weather.vertexSource().contains(helper), weather.vertexSource());
@@ -144,7 +147,11 @@ class GbufferFragCoordTest {
         assertTrue(weather.usesUniformBlock());
 
         String particles = of.apply(DrawKind.PARTICLE).vertexSource();
-        assertTrue(particles.contains("afterglow_legacyClipZ(max(gl_Position.z, (0.5 + 0.5)) , gl_Position.w);"), particles);
+        assertTrue(particles.contains("afterglow_legacyClipZ(max(0.25, (0.5 + 0.5)) , gl_Position.w);"), particles);
+        // A value computed from the game's own depth is not a legacy value; nor is anything the scan cannot bound.
+        assertTrue(particles.contains("gl_Position.z = gl_Position.z * 0.2;"), particles);
+        assertTrue(particles.contains("gl_Position.z = 0.5) { i++; }"), particles);
+        assertTrue(particles.contains("gl_Position.z = 0.1, gl_Position.x = 0.0;"), particles);
         assertTrue(of.apply(DrawKind.TERRAIN).vertexSource().contains("afterglow_legacyClipZ(0.25, gl_Position.w);"));
 
         // A program that leaves the depth alone gets no helper, and the shadow pass keeps the legacy convention.
@@ -166,6 +173,11 @@ class GbufferFragCoordTest {
         assertEquals(1f * w, (-w - w * state.afterglowClipOffset()) / state.afterglowClipScale(), 0f);
         assertTrue(UniformLayout.STANDARD.has("afterglowClipScale") && UniformLayout.STANDARD.has("afterglowClipOffset"));
         assertEquals(928, UniformLayout.STANDARD.size(), "the two floats fit in the block's padding");
+        // OpenGL's own convention, -1 to 1 and not reversed: the conversion is the identity.
+        Matrix4f legacy = new Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 256f, false);
+        FrameState plain = FrameStates.compute(new FrameInputs(1920, 1080, legacy, false, new Matrix4f(), new Vector3f(),
+            256f, 6000L, 0f, 0, 0, 0.016f, 1f, 8f, 136f, null, 0, 240, 0.5f, 192f, null), null);
+        assertEquals(0.3f, (0.3f - w * plain.afterglowClipOffset()) / plain.afterglowClipScale(), 0f);
     }
 
     @Test

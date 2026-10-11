@@ -156,7 +156,9 @@ public final class GlslRewriter {
 
     /**
      * Wraps the value of every plain assignment to gl_Position.z in a conversion from the legacy clip convention
-     * to the game's. A comparison or a compound assignment is left alone. Returns whether there was one.
+     * to the game's. A comparison or a compound assignment is left alone, and so is a value computed from
+     * gl_Position itself (it is in the game's convention already) or one that does not end at a semicolon of its
+     * own statement. Returns whether there was one.
      */
     private static boolean convertClipZ(List<Token> tokens) {
         boolean any = false;
@@ -174,15 +176,20 @@ public final class GlslRewriter {
             int value = nextCode(tokens, assign);
             int end = value;
             int depth = 0;
-            while (end >= 0 && end < tokens.size() && !(depth == 0 && isPunct(tokens.get(end), ";"))) {
-                if (isPunct(tokens.get(end), "(")) {
+            boolean plain = value >= 0;
+            while (plain && end < tokens.size() && !(depth == 0 && isPunct(tokens.get(end), ";"))) {
+                Token t = tokens.get(end);
+                if (isPunct(t, "(")) {
                     depth++;
-                } else if (isPunct(tokens.get(end), ")")) {
+                } else if (isPunct(t, ")")) {
                     depth--;
                 }
+                // Inside a for header or a parenthesised expression, a list of expressions, or a read of the position.
+                plain = depth >= 0 && !(depth == 0 && isPunct(t, ",")) && !t.text().equals("gl_Position")
+                    && t.kind() != Kind.DIRECTIVE;
                 end++;
             }
-            if (value < 0 || end >= tokens.size()) {
+            if (!plain || end >= tokens.size()) {
                 continue;
             }
             tokens.addAll(end, List.of(new Token(Kind.PUNCT, ","), new Token(Kind.SPACE, " "), new Token(Kind.IDENT, "gl_Position"),

@@ -386,6 +386,15 @@ public final class PackCompiler {
         }
     }
 
+    /** True when the program selected for a kind may be left out: a stand-in for a later kind, or any program of the newest. */
+    private static boolean mayBeLeftOut(DrawKind kind, String programName) {
+        return (!programName.equals(ProgramSelector.specific(kind)) && kind.standInMayFail()) || kind.anyProgramMayFail();
+    }
+
+    private static boolean writes(PassDirectives directives, int buffer) {
+        return java.util.Arrays.stream(directives.drawBuffers()).anyMatch(b -> b == buffer);
+    }
+
     private static Gbuffers compileGbufferKinds(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
                                                 String macros, Map<Integer, BufferFormat> formats, Set<String> unknown,
                                                 List<String> warnings, boolean shadowPass, Set<DrawKind> leftToTheGame)
@@ -443,7 +452,16 @@ public final class PackCompiler {
             for (int i = kinds.size() - 1; i >= 0; i--) {
                 DrawKind kind = kinds.get(i);
                 String name = selected.get(kind).name();
-                if ((!name.equals(ProgramSelector.specific(kind)) && kind.standInMayFail()) || kind.anyProgramMayFail()) {
+                if (!mayBeLeftOut(kind, name)) {
+                    continue;
+                }
+                // Leaving a kind out only helps when its program brings a buffer no other program of the stage writes.
+                boolean helps = false;
+                for (int buffer : gbufferDirectives.get(name).drawBuffers()) {
+                    helps |= buffer != 0 && kinds.stream().filter(k -> !selected.get(k).name().equals(name))
+                        .noneMatch(k -> writes(gbufferDirectives.get(selected.get(k).name()), buffer));
+                }
+                if (helps) {
                     throw new KindUnusable(kind, name + " is not used for " + kind.description() + ": " + message);
                 }
             }
@@ -496,6 +514,19 @@ public final class PackCompiler {
                     // Anything attached to the open pass cannot be read in it: its targets and its depth.
                     int slot = SamplerNames.resolve(sampler);
                     if (slot >= 0 && java.util.Arrays.binarySearch(targets, slot) >= 0) {
+                        // A program that worked before a later kind put this buffer among the stage's attachments
+                        // keeps working: the later kind is left out. Buffer 0 is attached in every stage anyway.
+                        if (!mayBeLeftOut(kind, program.name()) && slot != 0) {
+                            for (Map.Entry<DrawKind, ShaderPack.ProgramSource> other : selected.entrySet()) {
+                                String otherName = other.getValue().name();
+                                if (other.getKey().stage() == kind.stage() && mayBeLeftOut(other.getKey(), otherName)
+                                        && writes(gbufferDirectives.get(otherName), slot)) {
+                                    throw new KindUnusable(other.getKey(), otherName + " is not used for "
+                                        + other.getKey().description() + ": it writes colour buffer " + slot + ", which "
+                                        + program.name() + " reads");
+                                }
+                            }
+                        }
                         throw new PackException("sampler " + sampler + " reads colour buffer " + slot
                             + ", which the gbuffer pass is writing", fragmentFile, 0);
                     }
@@ -566,8 +597,7 @@ public final class PackCompiler {
                     List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
                     readsBlockId, blends));
             } catch (PackException e) {
-                boolean standIn = !program.name().equals(ProgramSelector.specific(kind));
-                if ((standIn && kind.standInMayFail()) || kind.anyProgramMayFail()) {
+                if (mayBeLeftOut(kind, program.name())) {
                     throw new KindUnusable(kind, program.name() + " is not used for " + kind.description() + ": " + e.getMessage());
                 }
                 throw e;

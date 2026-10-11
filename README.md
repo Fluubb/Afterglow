@@ -133,25 +133,29 @@ One published pack has been tried so far. It runs in part.
   has not been seen. Sky grading and tone mapping are there as before. In the user's screenshots
   taken before this slice, the pack's fog and light shafts are there under water, small particles there show as
   dark squares, and a cow and another mob are lit by the pack's entity program; in one the game saved, so is the
-  player in third person. Since slice 10 the particles of a lingering-potion cloud are drawn by the pack: they keep
-  their swirl shapes and are lit and fogged with the scene, where the game's own stood out in flat blue. Rain is
-  the pack's: thin, faint streaks composited by `composite1` from the data `gbuffers_weather` writes to
-  `colortex12`, where the game's were bright blue bars. The player in third person is whole and lit by the pack
+  player in third person. Since slice 10 the particles of a lingering-potion cloud are drawn by the pack's
+  `gbuffers_textured`: in the first pictures they keep their swirl shapes and are lit and fogged with the scene,
+  where the game's own (in the pictures taken with the pack off) are flat blue. In a later, closer picture they
+  come out two ways: some flat blue, and some as grey, dithered rectangles the size of the particle's quad with
+  the swirl faintly inside. The pack does grey and dither what it takes for water particles, by colour; why the
+  clear part of the quad shows is not known. Rain is the pack's: thin, faint streaks composited by `composite1`
+  from the data `gbuffers_weather` writes to `colortex12`, where the game's are bright blue bars. Opaque particles
+  (rain splashes) go to `gbuffers_textured` in the opaque stage; that route is seen in the test pack only. The player in third person is whole and lit by the pack
   through `gbuffers_entities_translucent`. Nobody has looked under water since, so whether the dark squares are
   gone is not known. Checked from screenshots at 854x480, around midday and at midnight, standing by a lake; a
   sunrise, snow, and the hand, particles or rain in motion have not been looked at.
 - Load time in slice 10, three runs one after another on a machine that was slower that evening than in slice 9:
-  3.7 and 4.2 seconds with this slice, 3.4 with the slice 9 build between them; so the three new programs cost
-  roughly 0.3 to 0.8 seconds, and the two-second budget is missed by more. The hand pass now has 14 variants
+  3.7 and 4.2 seconds with this slice, 3.4 with the slice 9 build between them. The two runs of the same build
+  differ by 0.5 seconds, so what the four new kinds cost is not resolved; the two-second budget is missed either way. The hand pass now has 14 variants
   (0.5 to 0.6 seconds; 7 and 0.3 before). In slice 9: 2.3 to 2.4 seconds from opening the zip to the programs being ready (2,274 and 2,423 ms), over the
   budget of two seconds; a copy of the pack without its sky and hand programs took 2.0 (1,994 ms) in the same
   sitting. The game then compiles pipeline variants, which freezes the first frame: 102 for each stage of the main
   pass (1.1 seconds for the opaque stage and 0.4 to 0.5 for the translucent one in these runs; up to 4.7 and 1.2 in
   slice 8's), 4 for the sky pass (0.1 to 0.3 seconds) and 7 for the hand pass (0.2 to 0.4).
 - Frame time in slice 10, in an 854x480 window in rain, the same three runs: windows of 2,000 frames averaged
-  10.6 to 13.9 ms with this slice and 10.0 to 13.1 ms with the slice 9 build. The spread within a run is larger
-  than the difference between the builds, so the cost of the new programs is not resolved; it is not more than
-  about 1.5 ms. It has not been measured at 3440x1440.
+  10.6 to 13.9 ms with this slice (and one window of 41 ms, taken for a disturbance) and 10.0 to 13.1 ms with
+  the slice 9 build. The spread within a run is larger than the difference between the builds, so the cost of the
+  new programs is not resolved. It has not been measured at 3440x1440.
 - Frame time in slice 9 at 3440x1440 on the development machine, two runs one after another looking along the lake: 19.4 ms
   at the pack's defaults and 18.8 ms for the copy without its sky and hand programs, so those two stages cost about
   0.6 ms. (The hand's depth is merged in both, so its cost is not in that difference.) In slice 8, from the same
@@ -192,8 +196,13 @@ What still differs from the pack on Iris:
   intends. Armour on mobs is one more, by reading the game's pipelines: it has not been in a picture.
 - Entities drawn with a blending pipeline, the player among them, are drawn after the pack's deferred programs,
   because that is where the game draws them.
-- An assignment such as `gl_Position.z *= 0.5` in a geometry program is not converted between depth conventions;
-  only a plain assignment is. Complementary has none of the first kind in the programs Afterglow runs.
+- Only a plain assignment of a value of the pack's own to `gl_Position.z` is converted between depth conventions.
+  A compound assignment is applied as written, in the game's reversed depth: Complementary's small depth biases
+  against flickering (`gl_Position.z -= 0.000002` in `gbuffers_textured`, and others in its terrain and entity
+  programs) therefore push the wrong way. They are tiny and no effect has been seen. An assignment computed from
+  `gl_Position` itself, inside a `for` header, or inside a macro is left alone too.
+- A new kind that would write a colour buffer an older program of the same stage reads is left to the game, with
+  a warning, so that the older program keeps working.
 - The hand is drawn after the pack's deferred programs and after translucent terrain, where Iris draws it before
   them: what the deferred programs add to solid things (ambient occlusion, reflections on a held item) does not
   reach the hand. Its depth is put in the hand's range afterwards, for the composite programs; inside

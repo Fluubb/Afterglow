@@ -86,14 +86,15 @@ class ParticleStageTest {
     void theTestPackCompilesInTheTwoStagesOfTheMainPass() throws Exception {
         CompiledPack pack = compile(PACK);
         assertNull(pack.gbufferError());
-        // The one particle program serves opaque particles in the opaque stage and translucent ones after it.
-        assertArrayEquals(new int[] {0, 4, 5, 6}, pack.translucentTargets());
+        // Opaque particles are drawn in the opaque stage, translucent ones after it, each by its own program.
+        assertArrayEquals(new int[] {0, 5, 6, 7}, pack.translucentTargets());
         assertArrayEquals(new int[] {0, 4}, pack.gbufferTargets());
         assertArrayEquals(new int[0], pack.skyTargets());
         assertArrayEquals(new int[0], pack.handTargets());
         assertEquals(List.of(DrawKind.PARTICLE, DrawKind.TRANSLUCENT_PARTICLE, DrawKind.WEATHER, DrawKind.TRANSLUCENT_ENTITY),
             pack.gbufferPrograms().stream().map(GbufferProgram::kind).toList());
-        assertEquals("gbuffers_particles", of(pack, DrawKind.TRANSLUCENT_PARTICLE).orElseThrow().programName());
+        assertEquals("gbuffers_particles", of(pack, DrawKind.PARTICLE).orElseThrow().programName());
+        assertEquals("gbuffers_particles_translucent", of(pack, DrawKind.TRANSLUCENT_PARTICLE).orElseThrow().programName());
         assertArrayEquals(new int[] {0, 5}, of(pack, DrawKind.WEATHER).orElseThrow().drawBuffers());
         assertTrue(pack.warnings().isEmpty(), pack.warnings().toString());
     }
@@ -234,6 +235,57 @@ class ParticleStageTest {
         // Its one output goes to the stage's second attachment.
         assertTrue(weather.fragmentSource().contains("layout(location = 1) out vec4 afterglow_out0;"), weather.fragmentSource());
         assertTrue(pack.programs().get(0).samplers().contains("colortex13"));
+    }
+
+    @Test
+    void aNewKindThatWritesWhatAnOlderProgramReadsIsLeftToTheGame(@TempDir Path a, @TempDir Path b) throws Exception {
+        // Both packs loaded before the new kinds existed. The entity program now also draws translucent entities,
+        // which would put buffer 2 among the translucent stage's attachments, where the water program reads it.
+        program(a, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
+        program(a, "gbuffers_water", GbufferSamplersTest.fragment("0", "colortex2"));
+        program(a, "gbuffers_entities", GbufferSamplersTest.fragment("02"));
+        CompiledPack pack = compile(a);
+        assertNull(pack.gbufferError());
+        assertEquals(List.of(DrawKind.TERRAIN, DrawKind.ENTITY, DrawKind.TRANSLUCENT_TERRAIN),
+            pack.gbufferPrograms().stream().map(GbufferProgram::kind).toList());
+        assertArrayEquals(new int[] {0}, pack.translucentTargets());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.equals("gbuffers_entities is not used for translucent entities: "
+            + "it writes colour buffer 2, which gbuffers_water reads")), pack.warnings().toString());
+
+        // The same through opaque particles: the shared program writes what the terrain program reads.
+        program(b, "gbuffers_terrain", GbufferSamplersTest.fragment("0", "colortex3"));
+        program(b, "gbuffers_entities", GbufferSamplersTest.fragment("0"));
+        program(b, "gbuffers_textured", GbufferSamplersTest.fragment("03"));
+        CompiledPack shared = compile(b);
+        assertNull(shared.gbufferError());
+        assertTrue(shared.gbufferPrograms().stream().anyMatch(g -> g.kind() == DrawKind.TERRAIN));
+        assertTrue(of(shared, DrawKind.PARTICLE).isEmpty());
+        assertArrayEquals(new int[] {0}, shared.gbufferTargets());
+        assertTrue(shared.warnings().stream().anyMatch(w -> w.startsWith("gbuffers_textured is not used for particles: it writes colour buffer 3")),
+            shared.warnings().toString());
+    }
+
+    @Test
+    void twoStrictProgramsThatClashAreStillTheGbufferError(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0", "colortex3"));
+        program(tmp, "gbuffers_entities", GbufferSamplersTest.fragment("03"));
+        Files.writeString(tmp.resolve("shaders/final.fsh"), FINAL);
+        assertNotNull(compile(tmp).gbufferError());
+    }
+
+    @Test
+    void theAttachmentLimitDropsOnlyAKindThatHelps(@TempDir Path tmp) throws Exception {
+        program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
+        program(tmp, "gbuffers_water", GbufferSamplersTest.fragment("01234567"));
+        program(tmp, "gbuffers_weather", "/* RENDERTARGETS: 12 */\nvoid main() { gl_FragData[0] = vec4(1.0); }\n");
+        program(tmp, "gbuffers_entities_translucent", GbufferSamplersTest.fragment("0"));
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        // Translucent entities add no buffer of their own: dropping them would not help, and they stay.
+        assertTrue(of(pack, DrawKind.TRANSLUCENT_ENTITY).isPresent() && of(pack, DrawKind.WEATHER).isEmpty());
+        assertEquals(8, pack.translucentTargets().length);
+        assertTrue(pack.warnings().stream().noneMatch(w -> w.startsWith("gbuffers_entities_translucent is not used")),
+            pack.warnings().toString());
     }
 
     @Test
