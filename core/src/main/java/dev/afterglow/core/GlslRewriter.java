@@ -324,15 +324,14 @@ public final class GlslRewriter {
             if (layout != null) {
                 outputs.add(0);
                 header.append(layout.fragmentPrelude());
-                // The generated main runs this before the pack's code.
-                if (!usesFragCoord) {
-                    header.append("#define AFTERGLOW_SET_FRAGCOORD\n");
-                } else if (layout.ownDepth()) {
-                    header.append("vec4 afterglow_FragCoord;\n#define AFTERGLOW_SET_FRAGCOORD afterglow_FragCoord = gl_FragCoord;\n");
-                } else {
-                    header.append("vec4 afterglow_FragCoord;\n#define AFTERGLOW_SET_FRAGCOORD afterglow_FragCoord = vec4(gl_FragCoord.xy, ")
+                // An expression, not a variable filled in by main: packs initialise globals from gl_FragCoord,
+                // and global initialisers run before main.
+                if (usesFragCoord && layout.ownDepth()) {
+                    header.append("#define afterglow_FragCoord gl_FragCoord\n");
+                } else if (usesFragCoord) {
+                    header.append("#define afterglow_FragCoord vec4(gl_FragCoord.xy, ")
                         .append("gl_FragCoord.z * ").append(UniformLayout.MEMBER_PREFIX).append("afterglowDepthScale + ")
-                        .append(UniformLayout.MEMBER_PREFIX).append("afterglowDepthOffset, gl_FragCoord.w);\n");
+                        .append(UniformLayout.MEMBER_PREFIX).append("afterglowDepthOffset, gl_FragCoord.w)\n");
                 }
             }
             for (int output : outputs) {

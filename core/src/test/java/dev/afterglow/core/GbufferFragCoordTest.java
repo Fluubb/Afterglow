@@ -64,6 +64,23 @@ class GbufferFragCoordTest {
     }
 
     @Test
+    void aGlobalInitialisedFromTheFragmentCoordinateSeesTheRealOne(@TempDir Path tmp) throws Exception {
+        // Packs do this (Complementary: "ivec2 texelCoord = ivec2(gl_FragCoord.xy);"). Global initialisers run
+        // before main, so the converted coordinate must be an expression, not a variable that main fills in.
+        write(tmp, "shaders/gbuffers_terrain.vsh", VERTEX);
+        write(tmp, "shaders/gbuffers_terrain.fsh", """
+            ivec2 texelCoord = ivec2(gl_FragCoord.xy);
+            float depthHere = gl_FragCoord.z;
+            void main() { gl_FragData[0] = vec4(vec2(texelCoord) / 100.0, depthHere, 1.0); }
+            """);
+        GbufferProgram program = compile(tmp).gbufferPrograms().get(0);
+        String source = program.fragmentSource();
+        assertTrue(source.contains("#define afterglow_FragCoord vec4(gl_FragCoord.xy, " + CONVERSION + ", gl_FragCoord.w)"), source);
+        assertFalse(source.contains("afterglow_FragCoord ="), "nothing may assign it: " + source);
+        assertFalse(source.contains("vec4 afterglow_FragCoord;"), source);
+    }
+
+    @Test
     void aProgramThatDoesNotReadItIsUntouched(@TempDir Path tmp) throws Exception {
         write(tmp, "shaders/gbuffers_terrain.vsh", VERTEX);
         write(tmp, "shaders/gbuffers_terrain.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
@@ -80,7 +97,7 @@ class GbufferFragCoordTest {
         CompiledPack pack = compile(tmp);
         assertNull(pack.shadowError());
         assertFalse(pack.shadowProgram().fragmentSource().contains("afterglowDepthScale"), pack.shadowProgram().fragmentSource());
-        assertTrue(pack.shadowProgram().fragmentSource().contains("afterglow_FragCoord = gl_FragCoord;"));
+        assertTrue(pack.shadowProgram().fragmentSource().contains("#define afterglow_FragCoord gl_FragCoord\n"));
     }
 
     @Test

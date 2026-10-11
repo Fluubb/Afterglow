@@ -376,6 +376,12 @@ public final class PassRunner implements AutoCloseable {
      */
     private static final boolean NO_SHADOW_PASS = Boolean.getBoolean("afterglow.noShadowPass");
 
+    /**
+     * -Dafterglow.noComposites=true: the composite and final programs are not run, so the screen shows the frame as
+     * the gbuffer, deferred and translucent programs left it. For finding out which stage a wrong picture comes from.
+     */
+    private static final boolean NO_COMPOSITES = Boolean.getBoolean("afterglow.noComposites");
+
     /** Copies a depth texture as it is into a colour texture a later pass can sample while the first is attached. */
     void copyShadowDepth(CommandEncoder encoder, GpuTextureView from, GpuTextureView to) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -658,7 +664,9 @@ public final class PassRunner implements AutoCloseable {
 
     /** The composites and final, at the end of the level. */
     void run() {
-        runStage(pack.programs(), programPipelines, "composite", false);
+        if (!NO_COMPOSITES) {
+            runStage(pack.programs(), programPipelines, "composite", false);
+        }
         if (SHOW_SHADOW_MAP != null && shadowPass != null && shadowPass.drawn()) {
             blit(device.createCommandEncoder(), shadowPass.view(SamplerNames.resolve(SHOW_SHADOW_MAP)), blitToMain,
                 mainTarget.getColorTextureView());

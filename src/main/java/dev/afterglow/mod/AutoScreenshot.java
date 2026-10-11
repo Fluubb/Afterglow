@@ -48,6 +48,11 @@ final class AutoScreenshot {
             if (pitch != null && Minecraft.getInstance().player != null) {
                 Minecraft.getInstance().player.setXRot((float) parse(pitch));
             }
+            // -Dafterglow.screenshotTurn=DEGREES turns the player that far to the right of where they were looking.
+            String turn = System.getProperty("afterglow.screenshotTurn");
+            if (turn != null && Minecraft.getInstance().player != null) {
+                Minecraft.getInstance().player.setYRot(Minecraft.getInstance().player.getYRot() + (float) parse(turn));
+            }
         }
         String name = System.getProperty("afterglow.screenshotName", "shot");
         if (taken == 0) {

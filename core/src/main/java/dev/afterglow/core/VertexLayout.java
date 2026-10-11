@@ -162,7 +162,6 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
     private static final String EPILOGUE = """
 
         void main() {
-            AFTERGLOW_SET_FRAGCOORD
             afterglow_main();
         #ifndef AFTERGLOW_NO_ALPHA_TEST
         #ifdef AFTERGLOW_ALPHA_TEST
