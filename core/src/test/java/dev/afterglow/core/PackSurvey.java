@@ -260,7 +260,7 @@ class PackSurvey {
                          PackOptions.Checked checked, Map<String, String> macros, ShadercValidator validator) {
         ShaderPack single = new ShaderPack("survey", List.of(), List.of(),
             List.of(new ShaderPack.ProgramSource(name, vertex, fragment)), "", options, checked.accepted(), macros,
-            List.of(), "");
+            List.of(), "", PackTextures.NONE);
         try {
             PackCompiler.CompiledPack compiled = PackCompiler.compile(single, validator, VanillaStandIns.INCLUDES);
             unknownUniforms.addAll(compiled.unknownUniforms());

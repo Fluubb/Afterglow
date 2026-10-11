@@ -25,7 +25,8 @@ public final class ShaderPackLoader {
                 sources.put(path, files.read(path).orElse(""));
             }
         }
-        PackOptions options = PackOptions.discover(sources, files.read("shaders/shaders.properties").orElse(null));
+        String shadersProperties = files.read("shaders/shaders.properties").orElse(null);
+        PackOptions options = PackOptions.discover(sources, shadersProperties);
         PackOptions.Checked checked = options.check(context.optionOverrides());
         warnings.addAll(checked.rejected());
         Map<String, String> accepted = checked.accepted();
@@ -71,10 +72,21 @@ public final class ShaderPackLoader {
             warnings.addAll(result.warnings());
         }
 
+        // 5. The pack's textures, from shaders.properties with its conditionals evaluated the same way.
+        PackTextures textures = PackTextures.NONE;
+        if (shadersProperties != null) {
+            MacroTable macros = new MacroTable(context.macros());
+            options.macroValues(accepted).forEach(macros::define);
+            Preprocessor.Result result = Preprocessor.process(shadersProperties, macros, "shaders/shaders.properties");
+            warnings.addAll(result.warnings());
+            textures = PackTextures.parse(result.text(), files);
+            warnings.addAll(textures.warnings());
+        }
+
         files.setTransform(null);
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
-            usedFolder[0] ? folder : "");
+            usedFolder[0] ? folder : "", textures);
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */

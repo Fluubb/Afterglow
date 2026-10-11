@@ -104,6 +104,15 @@ public final class PackFiles implements AutoCloseable {
         this.transform = transform;
     }
 
+    /** A file's bytes, or nothing when it does not exist inside the pack. Not passed through the text transform. */
+    public Optional<byte[]> readBytes(String path) throws IOException {
+        Path p = root.resolve(path).normalize();
+        if (!p.startsWith(root) || !Files.isRegularFile(p)) {
+            return Optional.empty();
+        }
+        return Optional.of(Files.readAllBytes(p));
+    }
+
     @Override
     public void close() throws IOException {
         if (owner != null) {

@@ -36,12 +36,13 @@ public final class PackCompiler {
 
     /**
      * deferredPrograms run after opaque geometry, programs at the end of the level.
+     * textures are passed through from the pack unchanged.
      * gbufferError is null unless the pack's gbuffer programs were skipped; it then says why.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
                                List<GbufferProgram> gbufferPrograms, int[] gbufferTargets, String gbufferError,
-                               BlockProperties blockProperties, List<String> warnings) {}
+                               BlockProperties blockProperties, List<String> warnings, PackTextures textures) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -77,7 +78,7 @@ public final class PackCompiler {
             ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
         return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties,
-            List.copyOf(warnings));
+            List.copyOf(warnings), pack.textures());
     }
 
     /** Full-screen programs of one stage, rewritten and validated in order. */
