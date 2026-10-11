@@ -1,16 +1,22 @@
 package dev.afterglow.mod.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import dev.afterglow.mod.BlockBitsHolder;
 import dev.afterglow.mod.BlockIds;
 import dev.afterglow.mod.MeshTimer;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.FluidRenderer;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -53,6 +59,29 @@ abstract class SectionCompilerMixin {
             AFTERGLOW_BITS.get()[0] = BlockIds.bitsFor(state);
         }
         return state;
+    }
+
+    /**
+     * A block that holds a fluid without being one (seagrass, kelp, anything waterlogged) is meshed twice: its
+     * fluid, then its model. The fluid's vertices carry the fluid's ID, as they do in OptiFine and Iris, so the
+     * pack shades that water like any other.
+     */
+    @WrapOperation(method = "compile", require = 0, at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/block/FluidRenderer;tesselate(Lnet/minecraft/client/renderer/block/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/client/renderer/block/FluidRenderer$Output;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V"))
+    private void afterglow$fluidBlock(FluidRenderer renderer, BlockAndTintGetter level, BlockPos pos, FluidRenderer.Output output,
+                                      BlockState state, FluidState fluid, Operation<Void> original) {
+        if (!BlockIds.active()) {
+            original.call(renderer, level, pos, output, state, fluid);
+            return;
+        }
+        int[] bits = AFTERGLOW_BITS.get();
+        int block = bits[0];
+        bits[0] = BlockIds.bitsFor(fluid.createLegacyBlock());
+        try {
+            original.call(renderer, level, pos, output, state, fluid);
+        } finally {
+            bits[0] = block;
+        }
     }
 
     /** Once per layer per section: after that the builder already has its holder. */
