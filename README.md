@@ -3,15 +3,16 @@
 Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses only the game's
 backend-neutral graphics API, so it also works when the game runs on OpenGL.
 
-Status: slice 6. A pack's gbuffer programs can sample its noise texture, colour buffers the pass is not writing,
+Status: slice 7. A pack's `shadow` program draws terrain from the sun or moon into a shadow map that its other
+programs can sample, so a published pack runs with its shadows on. A pack's gbuffer programs can sample its noise texture, colour buffers the pass is not writing,
 and its own stage textures, so a published pack can shade terrain and entities itself. A pack's deferred programs run between opaque and translucent geometry, its noise texture and
 stage textures from `shaders.properties` are used, and the legacy `gl_Fog` built-in is provided. Preprocessor conditionals in pack sources and in `block.properties` are evaluated, pack options
 take their defaults or overrides from the config file, and programs are read from per-dimension folders. Terrain drawn by a pack's gbuffer programs has correct face normals, tangents and
 mid-texture coordinates, and block IDs from the pack's `block.properties`. Terrain vertices are unchanged in
 size: the normal, tangent and mid-texture coordinate are computed in the vertex shader from the quad's
 corners, and the block ID is stored in spare bits of the lightmap coordinate. Entities have normals but no
-tangents. Water, sky, clouds, particles and the hand still use vanilla shading. Shadow passes and an in-game options
-screen are not supported.
+tangents. Water, sky, clouds, particles and the hand still use vanilla shading. Only terrain casts shadows. An in-game
+options screen is not supported.
 
 ## Requirements
 
@@ -33,6 +34,7 @@ An option name or value the pack does not have is reported in chat and ignored.
 If a pack fails, a chat message says why and the game renders normally. Details are in the log.
 If only a pack's gbuffer programs fail, the pack still runs its `composite` and `final` programs, and chat says
 the gbuffer programs were skipped.
+If only its shadow program fails, the pack runs without shadows and chat says so.
 
 ## Build
 
@@ -62,6 +64,13 @@ saves `screenshots/afterglow-auto-shot.png` ten seconds into the world. `-Dafter
 the name, `-Dafterglow.screenshotCompare=true` then turns the pack off and saves a second picture of the same
 view, and `-Dafterglow.screenshotPitch=-40` tilts the view up first.
 
+Start it with `-Dafterglow.noShadowPass=true` to leave a pack's shadow map undrawn (it then reads as fully lit),
+to see what the shadows add or if the shadow pass is too slow. `-Dafterglow.showShadowMap=shadowtex0` (or
+`shadowtex1`, `shadowcolor0`, `shadowcolor1`) shows that shadow texture over the whole screen.
+
+`testpacks/afterglow-shadow-test` exercises the shadow pass: shadows on terrain, tinted under water and glass,
+with the shadow map shown in a corner. The left half of the screen finds its place in the map from the vertex
+position and the right half from `gl_FragCoord`; the two halves must join without a seam.
 `testpacks/afterglow-test` is a small pack that exercises depth, buffer flipping and uniforms.
 `testpacks/afterglow-gbuffer-textures-test` exercises pack textures in gbuffer programs.
 `testpacks/afterglow-deferred-test` exercises the deferred stage, depth without translucents, pack textures and
@@ -74,40 +83,53 @@ One published pack has been tried so far. It runs in part.
 
 **Complementary Reimagined r5.9.3** (written for Iris), on Minecraft 26.3 with Vulkan:
 
-- How to run it: set `"pack"` to the zip and add `"options": {"SHADOW_QUALITY": "-1"}` to `config/afterglow.json`.
-  With the pack's default (shadows on) it stops at its shadow samplers, because Afterglow has no shadow pass.
-- Result: it loads with no errors. `gbuffers_terrain` and `gbuffers_entities` run in the game's main pass, then
-  `deferred1`, `composite`, `composite1`, `composite3` to `composite7` and `final`. The pack's `gbuffers_basic` and
+- How to run it: set `"pack"` to the zip in `config/afterglow.json`. No option overrides are needed.
+- Result: it loads with no errors at its default settings. Its `shadow` program draws terrain into the shadow map
+  before the game's main pass; `gbuffers_terrain` and `gbuffers_entities` run in the main pass; then `deferred1`,
+  `composite`, `composite1`, `composite3` to `composite7` and `final`. The pack's `gbuffers_basic` and
   `gbuffers_textured` also compile but are not used: Afterglow has two kinds of draw, terrain and entities, and
   the pack's specific programs take both.
-- What is on screen: terrain lit by the pack (warm sunlight on lit faces, darker shaded sides and caves), the
-  pack's volumetric clouds, sun glare, sky grading and tone mapping. Entities go through the pack's program too,
-  but none has been in a picture yet. Water, the hand, the sky itself and vanilla's flat clouds are still drawn
-  by the game. Checked from screenshots the game saved itself, with the pack on and off from the same view;
-  nobody has looked at it in motion yet.
-- Load time: 1,505 ms from opening the zip to the programs being ready, against a budget of two seconds. The game
-  then compiles 102 pipeline variants for the gbuffer programs, which freezes the first frame: 1.2 seconds in
-  one run and 4.7 in another.
-- Frame time: 5.9 ms with the pack against about 1.0 ms without, at 3440x1440 on the development machine.
+- What is on screen: terrain lit by the pack (warm sunlight on lit faces, darker shaded sides and caves), with
+  shadows cast by terrain: a tree's trunk and the ground beside it are dark under its canopy, and pits are darker
+  at their edges. The pack's volumetric clouds, sun glare, sky grading and tone mapping are there as before. No
+  light shafts were visible in the views tried. Entities go through the pack's program too, but none has been in
+  a picture yet. Water, the hand, the sky itself and vanilla's flat clouds are still drawn by the game. Checked
+  from screenshots the game saved itself, around midday, comparing the same view with the shadow pass on and with
+  `-Dafterglow.noShadowPass=true`; nobody has looked at it in motion yet.
+- Load time: 1.5 to 1.7 seconds from opening the zip to the programs being ready, against a budget of two
+  seconds. The game then compiles 102 pipeline variants for the gbuffer programs, which freezes the first frame:
+  between 1.0 and 4.7 seconds across runs.
+- Frame time at 3440x1440 on the development machine: 18.3 ms at the pack's defaults, 17.3 ms with the shadow map
+  not drawn (`-Dafterglow.noShadowPass=true`), 7.5 ms with `"options": {"SHADOW_QUALITY": "-1"}`, and about 1.0 ms
+  without the pack. So drawing the shadow map costs about a millisecond; the rest is what the pack's own programs
+  do when shadows are on.
+- On OpenGL the pack does not load at its defaults: with shadows on its `composite1` samples 15 textures, and the
+  game's OpenGL renderer has 12 texture units. Afterglow says so and leaves the pack off. With
+  `"options": {"SHADOW_QUALITY": "-1"}` it loads on OpenGL as before.
 
 What still differs from the pack on Iris:
 
+- Only terrain casts shadows. Entities, the player and block entities such as chests cast none.
+- Terrain the camera has never looked at casts no shadow: the game builds a section's mesh only once it has been
+  in view. Shadows from behind the player appear after the player has turned round once.
+- The pack's `shadowcomp` program and its coloured-lighting voxel map are not run (they are off at the pack's
+  defaults), and `shadow.culling` and the other shadow settings of `shaders.properties` are ignored: the shadow
+  pass draws every face.
+- A shadow map lookup is compared in the shader, four texels blended, in place of a hardware comparison sampler:
+  the game's graphics API has none.
 - The pack's gbuffer programs draw into the game's 8-bit colour target, where the pack asks for a floating-point
   one, so light brighter than white is clipped before the pack's tone mapping. The log says so at load.
 - `specular` reads as black in the gbuffer programs: Afterglow has no specular or normal maps.
-- Water, the hand, block entities, glint, beacon beams, lines and weather are shaded by the game: the pack has
-  separate programs for them that Afterglow does not load. Things drawn by the game sit in a picture the pack
-  then tone-maps as if it had lit them, so they can look flatter or brighter than the pack intends.
-- The sky is vanilla's: the pack draws its own in `gbuffers_skybasic`, which Afterglow does not load. The same
-  goes for its water, hand, weather, cloud, block entity, glint, beacon and line programs.
-- Vanilla's flat clouds are drawn as well as the pack's.
-- No shadows, and none of what the pack builds on them (light shafts, coloured lighting).
-- `colortex12` reads as black in `composite1`; Afterglow has colour buffers 0 to 7.
+- Water, the hand, the sky, clouds, weather, block entities, translucent entities, glint, beacon beams and lines
+  are drawn by the game: the pack has separate programs for them that Afterglow does not load. Things drawn by
+  the game sit in a picture the pack then tone-maps as if it had lit them, so they can look flatter or brighter
+  than the pack intends. Vanilla's flat clouds are drawn as well as the pack's.
+- `colortex12` and `colortex13` read as black in `composite1`; Afterglow has colour buffers 0 to 7.
 - `cloudHeight` is fixed at 192, the vanilla overworld level.
-- 42 uniforms the running programs read are still zero: `moonPhase`, `nightVision`, `blindness`,
+- 38 uniforms the running programs read are still zero: `moonPhase`, `nightVision`, `blindness`,
   `darknessFactor`, `darknessLightFactor`, `maxBlindnessDarkness`, `playerMood`, `heavyFog`, `isElytraFlying`,
-  the held-item and entity IDs, `atlasSize`, `eyePosition`, `relativeEyePosition`, `playerLookVector`,
-  `entityColor`, `lightningBoltPosition`, the shadow matrices, the split camera positions, `velocity`, `starter`
+  the held-item, entity and block-entity IDs, `atlasSize`, `eyePosition`, `relativeEyePosition`,
+  `playerLookVector`, `entityColor`, `lightningBoltPosition`, the split camera positions, `velocity`, `starter`
   and the biome flags (`inDry`, `inRainy`, `inSnowy` and seven named biomes). Zero is the right value for most
   of them most of the time; the biome flags and `moonPhase` are the ones most likely to show.
 - Seven uniforms are provided by name using Complementary's own formulas from its `shaders.properties`
@@ -117,7 +139,7 @@ What still differs from the pack on Iris:
 
 What the pack relies on that Afterglow does not provide yet, from reading its files:
 
-- A shadow pass (`shadow` program, `shadowtex0/1`, `shadowcolor0/1`, shadow matrices).
+- Shadows cast by entities, and the `shadowcomp` program.
 - Gbuffer programs for water, hand, sky, clouds, weather, block entities, translucent entities, glint, beacon
   beams and lines.
 - More colour buffers (`colortex8`, `colortex12`, `colortex13`).
