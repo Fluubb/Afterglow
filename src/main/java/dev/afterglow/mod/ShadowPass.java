@@ -49,12 +49,12 @@ public final class ShadowPass implements AutoCloseable {
 
     private final PassRunner runner;
     private final ShadowSettings settings;
-    private final ShadowVariants variants;
+    private ShadowVariants variants;
     private final ProjectionMatrixBuffer projection = new ProjectionMatrixBuffer("afterglow shadow");
-    private final GpuTexture depth;
-    private final GpuTextureView depthView;
-    private final GpuTexture depthOpaque;
-    private final GpuTextureView depthOpaqueView;
+    private GpuTexture depth;
+    private GpuTextureView depthView;
+    private GpuTexture depthOpaque;
+    private GpuTextureView depthOpaqueView;
     private final GpuTexture[] color = new GpuTexture[2];
     private final GpuTextureView[] colorView = new GpuTextureView[2];
     private final ObjectArrayList<RenderSection> casters = new ObjectArrayList<>();
@@ -68,20 +68,21 @@ public final class ShadowPass implements AutoCloseable {
             throws PackException {
         this.runner = runner;
         this.settings = settings;
-        int size = settings.resolution();
-        depth = device.createTexture("afterglow shadowtex0", USAGE, GpuFormat.D32_FLOAT, size, size, 1, 1);
-        depthView = device.createTextureView(depth);
-        depthOpaque = device.createTexture("afterglow shadowtex1", USAGE, GpuFormat.R32_FLOAT, size, size, 1, 1);
-        depthOpaqueView = device.createTextureView(depthOpaque);
-        GpuFormat[] formats = {GpuFormat.valueOf(settings.color0Format().name()), GpuFormat.valueOf(settings.color1Format().name())};
-        for (int i = 0; i < 2; i++) {
-            color[i] = device.createTexture("afterglow shadowcolor" + i, USAGE, formats[i], size, size, 1, 1);
-            colorView[i] = device.createTextureView(color[i]);
-        }
-        variants = new ShadowVariants(program, formats[0], formats[1], generation, device.getDeviceInfo().isZZeroToOne());
         try {
+            int size = settings.resolution();
+            depth = device.createTexture("afterglow shadowtex0", USAGE, GpuFormat.D32_FLOAT, size, size, 1, 1);
+            depthView = device.createTextureView(depth);
+            depthOpaque = device.createTexture("afterglow shadowtex1", USAGE, GpuFormat.R32_FLOAT, size, size, 1, 1);
+            depthOpaqueView = device.createTextureView(depthOpaque);
+            GpuFormat[] formats = {GpuFormat.valueOf(settings.color0Format().name()), GpuFormat.valueOf(settings.color1Format().name())};
+            for (int i = 0; i < 2; i++) {
+                color[i] = device.createTexture("afterglow shadowcolor" + i, USAGE, formats[i], size, size, 1, 1);
+                colorView[i] = device.createTextureView(color[i]);
+            }
+            variants = new ShadowVariants(program, formats[0], formats[1], generation, device.getDeviceInfo().isZZeroToOne());
             variants.warm();
         } catch (PackException | RuntimeException e) {
+            // Nothing half-built may outlive a failed set-up: the pack keeps running without its shadow pass.
             close();
             throw e;
         }
@@ -135,11 +136,11 @@ public final class ShadowPass implements AutoCloseable {
         GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         RenderSystem.backupProjectionMatrix();
-        // The pack's shadow program un-projects ftransform() with the shadow matrices: it must be given exactly those.
-        RenderSystem.setProjectionMatrix(projection.getBuffer(projectionScratch.set(state.shadowProjection())),
-            ProjectionType.ORTHOGRAPHIC);
         active = this;
         try {
+            // The pack's shadow program un-projects ftransform() with the shadow matrices: it must be given exactly those.
+            RenderSystem.setProjectionMatrix(projection.getBuffer(projectionScratch.set(state.shadowProjection())),
+                ProjectionType.ORTHOGRAPHIC);
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
                     .withColorAttachment(colorView[0], CLEAR_WHITE).withColorAttachment(colorView[1], CLEAR_WHITE)
                     .withDepthAttachment(depthView, OptionalDouble.of(1.0)).build())) {
@@ -184,7 +185,9 @@ public final class ShadowPass implements AutoCloseable {
         if (active == this) {
             active = null;
         }
-        variants.close();
+        if (variants != null) {
+            variants.close();
+        }
         for (AutoCloseable resource : new AutoCloseable[] {depthView, depth, depthOpaqueView, depthOpaque,
                 colorView[0], color[0], colorView[1], color[1], projection}) {
             if (resource != null) {

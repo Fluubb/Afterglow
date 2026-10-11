@@ -102,11 +102,24 @@ public final class GlslRewriter {
             return afterglow_shadowTap(s, ivec2(floor(c.xy * vec2(size))), hi, c.z);
         #endif
         }
-        float afterglow_shadowCompare(sampler2D s, vec3 c, float lod) { return afterglow_shadowCompare(s, c); }
+        float afterglow_shadowCompareLod(sampler2D s, vec3 c, float lod) { return afterglow_shadowCompare(s, c); }
         vec4 afterglow_shadow2D(sampler2D s, vec3 c) { return vec4(afterglow_shadowCompare(s, c)); }
         vec4 afterglow_shadow2D(sampler2D s, vec3 c, float lod) { return vec4(afterglow_shadowCompare(s, c)); }
+        vec4 afterglow_shadowCompare(sampler2D s, vec2 c) { return texture(s, c); }
+        vec4 afterglow_shadowCompareLod(sampler2D s, vec2 c, float lod) { return textureLod(s, c, lod); }
         """;
-    private static final Set<String> COMPARING_CALLS = Set.of("texture", "textureLod");
+    /**
+     * Calls are matched by the name of their first argument, and a pack may use the same parameter name for a
+     * comparison sampler in one function and an ordinary one in another: the vec2 forms above keep those working.
+     * The forms with a bias exist in the fragment stage only.
+     */
+    private static final String SHADOW_HELPER_FRAGMENT = """
+        float afterglow_shadowCompare(sampler2D s, vec3 c, float bias) { return afterglow_shadowCompare(s, c); }
+        vec4 afterglow_shadowCompare(sampler2D s, vec2 c, float bias) { return texture(s, c, bias); }
+        """;
+    private static final Map<String, String> COMPARING_CALLS =
+        Map.of("texture", "afterglow_shadowCompare", "textureLod", "afterglow_shadowCompareLod");
+    private static final Pattern SAMPLER_ALIAS = Pattern.compile("^#\\s*define\\s+(\\w+)\\s+(\\w+)\\s*$");
 
     public static final String DEFAULT_VERTEX = "#version 330\n" + SEPARATE_OBJECTS + "\n" + VERTEX_PRELUDE + """
         layout(location = 0) out vec2 texcoord;
@@ -173,8 +186,8 @@ public final class GlslRewriter {
                     tokens.set(i, new Token(Kind.DIRECTIVE, renameDirective(t.text(), renames, stage, outputs, comparisonSamplers)));
                 }
             } else if (t.kind() == Kind.IDENT) {
-                if (COMPARING_CALLS.contains(t.text()) && comparisonSamplers.contains(firstArgumentName(tokens, i))) {
-                    tokens.set(i, new Token(Kind.IDENT, "afterglow_shadowCompare"));
+                if (COMPARING_CALLS.containsKey(t.text()) && comparisonSamplers.contains(firstArgumentName(tokens, i))) {
+                    tokens.set(i, new Token(Kind.IDENT, COMPARING_CALLS.get(t.text())));
                     continue;
                 }
                 if (layout != null) {
@@ -331,8 +344,12 @@ public final class GlslRewriter {
                 }
             }
         }
-        if (uses.containsKey("afterglow_shadow2D") || uses.containsKey("afterglow_shadowCompare")) {
+        if (uses.containsKey("afterglow_shadow2D") || uses.containsKey("afterglow_shadowCompare")
+                || uses.containsKey("afterglow_shadowCompareLod")) {
             header.append(SHADOW_HELPER);
+            if (stage == Stage.FRAGMENT) {
+                header.append(SHADOW_HELPER_FRAGMENT);
+            }
         }
         header.append("#line 1\n");
         String body = GlslLexer.join(tokens);
@@ -641,6 +658,15 @@ public final class GlslRewriter {
                 }
             }
         }
+        // A macro that only names a comparison sampler stands for it wherever it is sampled.
+        for (Token t : tokens) {
+            if (t.kind() == Kind.DIRECTIVE) {
+                Matcher alias = SAMPLER_ALIAS.matcher(t.text().strip());
+                if (alias.matches() && names.contains(alias.group(2))) {
+                    names.add(alias.group(1));
+                }
+            }
+        }
         return names;
     }
 
@@ -672,8 +698,10 @@ public final class GlslRewriter {
     private static String renameDirective(String text, Map<String, String> renames, Stage stage, Set<Integer> outputs,
                                           Set<String> comparisonSamplers) {
         for (String sampler : comparisonSamplers) {
-            text = text.replaceAll("\\b(?:texture|textureLod)(\\s*\\(\\s*)" + Pattern.quote(sampler) + "\\b",
-                "afterglow_shadowCompare$1" + Matcher.quoteReplacement(sampler));
+            for (Map.Entry<String, String> call : COMPARING_CALLS.entrySet()) {
+                text = text.replaceAll("\\b" + call.getKey() + "(\\s*\\(\\s*)" + Pattern.quote(sampler) + "\\b",
+                    call.getValue() + "$1" + Matcher.quoteReplacement(sampler));
+            }
         }
         if (stage == Stage.FRAGMENT) {
             Matcher m = FRAG_DATA.matcher(text);

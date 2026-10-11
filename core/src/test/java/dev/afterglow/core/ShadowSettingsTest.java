@@ -85,4 +85,42 @@ class ShadowSettingsTest {
             () -> parse(new ArrayList<>(), "const int shadowcolor0Format = RGBA7;\n"));
         assertTrue(e.getMessage().contains("RGBA7"), e.getMessage());
     }
+
+    @Test
+    void commentedOutConstantsAreNotRead() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        ShadowSettings s = parse(warnings, """
+            // const int shadowMapResolution = 3000;
+            const int shadowMapResolution = 2048;
+            /* const float shadowDistance = 64.0; */
+            const float shadowDistance = 192.0;
+            /*
+            const float sunPathRotation = 77.0;
+            */
+            """);
+        assertEquals(2048, s.resolution());
+        assertEquals(192f, s.distance());
+        assertEquals(0f, s.sunPathRotation());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
+    @Test
+    void bufferFormatsAreReadFromBlockCommentsWherePacksDeclareThem() throws Exception {
+        ShadowSettings s = parse(new ArrayList<>(), """
+            /*
+            const int shadowcolor0Format = RGBA16F;
+            */
+            // const int shadowcolor1Format = RGBA16F;
+            """);
+        assertEquals(BufferFormat.RGBA16_FLOAT, s.color0Format());
+        assertEquals(BufferFormat.RGBA8_UNORM, s.color1Format());
+    }
+
+    @Test
+    void aCommentInsideTheDeclarationDoesNotGetInTheWay() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        ShadowSettings s = parse(warnings, "const float sunPathRotation = -40.0 /* tilt */;");
+        assertEquals(-40f, s.sunPathRotation());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
 }

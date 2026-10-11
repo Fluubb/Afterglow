@@ -130,8 +130,43 @@ class ShadowCompileTest {
     @Test
     void aBadShadowResolutionFailsThePack(@TempDir Path tmp) throws Exception {
         write(tmp, "shaders/final.fsh", "const int shadowMapResolution = 1000;\n" + FINAL);
+        write(tmp, "shaders/shadow.vsh", VERTEX);
+        write(tmp, "shaders/shadow.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
         PackException e = assertThrows(PackException.class, () -> compile(tmp));
         assertTrue(e.getMessage().contains("shadowMapResolution"), e.getMessage());
+    }
+
+    @Test
+    void badShadowSettingsDoNotStopAPackThatHasNoShadowPass(@TempDir Path tmp) throws Exception {
+        write(tmp, "shaders/final.fsh", """
+            const int shadowMapResolution = 1000;
+            /* const int shadowcolor0Format = RGBA7; */
+            uniform sampler2D colortex0;
+            void main() { gl_FragColor = texture2D(colortex0, vec2(0.5)); }
+            """);
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.shadowProgram());
+        assertEquals(ShadowSettings.DEFAULT, pack.shadow());
+        assertEquals(1, pack.warnings().size(), pack.warnings().toString());
+        assertTrue(pack.warnings().get(0).contains("shadowMapResolution"), pack.warnings().get(0));
+    }
+
+    @Test
+    void aShadowConstantBehindAConditionalFollowsTheLiveBranch(@TempDir Path tmp) throws Exception {
+        write(tmp, "shaders/final.fsh", FINAL);
+        write(tmp, "shaders/shadow.vsh", VERTEX);
+        write(tmp, "shaders/shadow.fsh", """
+            #define QUALITY 2
+            #if QUALITY > 1
+            const int shadowMapResolution = 4096;
+            #else
+            const int shadowMapResolution = 512;
+            #endif
+            void main() { gl_FragData[0] = vec4(1.0); }
+            """);
+        CompiledPack pack = compile(tmp);
+        assertEquals(4096, pack.shadow().resolution());
+        assertTrue(pack.warnings().isEmpty(), pack.warnings().toString());
     }
 
     @Test

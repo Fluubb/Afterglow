@@ -99,10 +99,11 @@ One published pack has been tried so far. It runs in part.
 - Load time: 1.5 to 1.7 seconds from opening the zip to the programs being ready, against a budget of two
   seconds. The game then compiles 102 pipeline variants for the gbuffer programs, which freezes the first frame:
   between 1.0 and 4.7 seconds across runs.
-- Frame time at 3440x1440 on the development machine: 18.3 ms at the pack's defaults, 17.3 ms with the shadow map
-  not drawn (`-Dafterglow.noShadowPass=true`), 7.5 ms with `"options": {"SHADOW_QUALITY": "-1"}`, and about 1.0 ms
-  without the pack. So drawing the shadow map costs about a millisecond; the rest is what the pack's own programs
-  do when shadows are on.
+- Frame time at 3440x1440 on the development machine, four runs one after another from the same view: 18.3 ms at
+  the pack's defaults, 17.3 ms with the shadow map not drawn (`-Dafterglow.noShadowPass=true`), 14.9 ms with
+  `"options": {"SHADOW_QUALITY": "-1"}`, and 4.3 ms with the pack switched off. So shadows cost about 3.4 ms, of
+  which drawing the shadow map is about one. These figures vary a good deal between sessions (earlier runs of the
+  same configurations gave about half as much), so only compare numbers taken together.
 - On OpenGL the pack does not load at its defaults: with shadows on its `composite1` samples 15 textures, and the
   game's OpenGL renderer has 12 texture units. Afterglow says so and leaves the pack off. With
   `"options": {"SHADOW_QUALITY": "-1"}` it loads on OpenGL as before.

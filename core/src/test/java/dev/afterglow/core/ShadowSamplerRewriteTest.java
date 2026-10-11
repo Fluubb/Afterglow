@@ -79,7 +79,7 @@ class ShadowSamplerRewriteTest {
             }
             """);
         assertTrue(r.source().contains("afterglow_shadowCompare(shadowtex0, vec3(texcoord, 0.5))"), r.source());
-        assertTrue(r.source().contains("afterglow_shadowCompare(shadowtex0, vec3(texcoord, 0.5), 0.0)"), r.source());
+        assertTrue(r.source().contains("afterglow_shadowCompareLod(shadowtex0, vec3(texcoord, 0.5), 0.0)"), r.source());
         assertCompiles(r.source());
     }
 
@@ -186,5 +186,40 @@ class ShadowSamplerRewriteTest {
             """);
         assertTrue(r.samplers().isEmpty());
         assertFalse(r.source().contains("mystery"), r.source());
+    }
+
+    @Test
+    void aParameterNameSharedWithAnOrdinarySamplerStillCompiles() throws Exception {
+        GlslRewriter.Result r = fragment("""
+            #version 330
+            uniform sampler2DShadow shadowtex1;
+            uniform sampler2D colortex1;
+            in vec2 texcoord;
+            float lit(sampler2DShadow s, vec3 p) {
+                return texture(s, p);
+            }
+            vec4 colour(sampler2D s, vec2 uv) {
+                return texture(s, uv) + textureLod(s, uv, 0.0);
+            }
+            void main() {
+                gl_FragColor = colour(colortex1, texcoord) * lit(shadowtex1, vec3(texcoord, 0.5));
+            }
+            """);
+        assertCompiles(r.source());
+    }
+
+    @Test
+    void aMacroThatNamesTheShadowMapIsComparedThroughToo() throws Exception {
+        GlslRewriter.Result r = fragment("""
+            #version 330
+            uniform sampler2DShadow shadowtex1;
+            in vec2 texcoord;
+            #define SHADOW_MAP shadowtex1
+            void main() {
+                gl_FragColor = vec4(texture(SHADOW_MAP, vec3(texcoord, 0.5)));
+            }
+            """);
+        assertTrue(r.source().contains("afterglow_shadowCompare(SHADOW_MAP, vec3(texcoord, 0.5))"), r.source());
+        assertCompiles(r.source());
     }
 }

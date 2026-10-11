@@ -31,18 +31,11 @@ public record ShadowSettings(int resolution, float distance, float sunPathRotati
     public static ShadowSettings parse(List<String> sources, List<String> warnings) throws PackException {
         Map<String, String> values = new LinkedHashMap<>();
         for (String source : sources) {
-            Matcher m = CONSTANT.matcher(source);
-            while (m.find()) {
-                String name = m.group(1);
-                String value = m.group(2).strip();
-                String first = values.putIfAbsent(name, value);
-                if (first != null && !first.equals(value)) {
-                    String warning = name + " is declared as " + first + " and as " + value + "; using " + first;
-                    if (!warnings.contains(warning)) {
-                        warnings.add(warning);
-                    }
-                }
-            }
+            // Sources keep their comments, and packs leave old declarations commented out. Buffer formats are the
+            // exception: they are not GLSL constants, so packs declare them inside block comments.
+            String withoutLineComments = source.replaceAll("//[^\\n]*", "");
+            collect(withoutLineComments.replaceAll("(?s)/\\*.*?\\*/", " "), false, values, warnings);
+            collect(withoutLineComments, true, values, warnings);
         }
         int resolution = DEFAULT.resolution;
         String declared = values.get("shadowMapResolution");
@@ -60,6 +53,25 @@ public record ShadowSettings(int resolution, float distance, float sunPathRotati
             floatOf(values, "shadowDistanceRenderMul", DEFAULT.distanceRenderMul, warnings),
             "true".equals(values.get("shadowHardwareFiltering")),
             format(values, "shadowcolor0Format"), format(values, "shadowcolor1Format"));
+    }
+
+    /** Records the first value of each constant in text: the buffer formats, or everything but them. */
+    private static void collect(String text, boolean formats, Map<String, String> values, List<String> warnings) {
+        Matcher m = CONSTANT.matcher(text);
+        while (m.find()) {
+            String name = m.group(1);
+            if (name.endsWith("Format") != formats) {
+                continue;
+            }
+            String value = m.group(2).strip();
+            String first = values.putIfAbsent(name, value);
+            if (first != null && !first.equals(value)) {
+                String warning = name + " is declared as " + first + " and as " + value + "; using " + first;
+                if (!warnings.contains(warning)) {
+                    warnings.add(warning);
+                }
+            }
+        }
     }
 
     private static float floatOf(Map<String, String> values, String name, float fallback, List<String> warnings) {

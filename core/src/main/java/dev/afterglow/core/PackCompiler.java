@@ -60,7 +60,17 @@ public final class PackCompiler {
         Map<Integer, BufferFormat> formats = new HashMap<>();
         Set<String> unknown = new LinkedHashSet<>();
         List<String> warnings = new ArrayList<>(pack.warnings());
-        ShadowSettings shadowSettings = ShadowSettings.parse(shadowSources(pack), warnings);
+        ShadowSettings shadowSettings;
+        try {
+            shadowSettings = ShadowSettings.parse(shadowSources(pack), warnings);
+        } catch (PackException e) {
+            if (pack.shadowProgram() != null) {
+                throw e;
+            }
+            // Nothing will be drawn with these settings: they must not stop a pack that has no shadow pass.
+            warnings.add(e.getMessage() + "; ignored, because the pack has no shadow pass");
+            shadowSettings = ShadowSettings.DEFAULT;
+        }
         String macros = macroDefines(pack.macros()) + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "");
 
         // The shadow program first: when it cannot be used, the other programs are warned that there is no
