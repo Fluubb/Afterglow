@@ -2,10 +2,11 @@ package dev.afterglow.core;
 
 /**
  * What a pack's gbuffer program can read for one kind of draw: vanilla's vertex attributes and uniform
- * blocks, exposed under the names the rewriter maps legacy built-ins to.
+ * blocks, exposed under the names the rewriter maps legacy built-ins to. vertexEpilogue is GLSL that runs
+ * after the pack's vertex main.
  */
 public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetchPrelude, String fragmentPrelude,
-                           String atlasEpilogue, String fragmentEpilogue) {
+                           String atlasEpilogue, String fragmentEpilogue, String vertexEpilogue) {
     /** The uniform name of the terrain vertex buffer bound as a texel buffer. */
     public static final String TEXEL_BUFFER = "AfterglowQuads";
 
@@ -165,13 +166,34 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
 
     public static VertexLayout of(DrawKind kind) {
         return kind == DrawKind.TERRAIN
-            ? new VertexLayout(kind, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE)
-            : new VertexLayout(kind, ENTITY, "", "", "", EPILOGUE);
+            ? new VertexLayout(kind, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE, TERRAIN_ATLAS_EPILOGUE, EPILOGUE, "")
+            : new VertexLayout(kind, ENTITY, "", "", "", EPILOGUE, "");
     }
 
     /** Terrain with per-quad normal, tangent and mid-texture coordinate. Needs the texel buffer bound. */
     public static VertexLayout terrainQuadFetch() {
         return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
-            TERRAIN_ATLAS_EPILOGUE, EPILOGUE);
+            TERRAIN_ATLAS_EPILOGUE, EPILOGUE, "");
+    }
+
+    /**
+     * A shadow program writes its own clip position with the shadow matrices, which are in the legacy
+     * convention (z from -w to w). A backend whose depth range is 0..1 needs it mapped after the pack's main.
+     */
+    private static final String SHADOW_CLIP = """
+        #ifdef AFTERGLOW_Z_ZERO_TO_ONE
+            gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+        #endif
+        """;
+
+    /** Terrain drawn into the shadow map. */
+    public static VertexLayout shadow() {
+        return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE,
+            TERRAIN_ATLAS_EPILOGUE, EPILOGUE, SHADOW_CLIP);
+    }
+
+    public static VertexLayout shadowQuadFetch() {
+        return new VertexLayout(DrawKind.TERRAIN, TERRAIN + TERRAIN_COMPUTED, QUAD_FETCH, TERRAIN_FRAGMENT_PRELUDE,
+            TERRAIN_ATLAS_EPILOGUE, EPILOGUE, SHADOW_CLIP);
     }
 }

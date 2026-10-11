@@ -331,7 +331,7 @@ public final class GlslRewriter {
                 wrapper.append("    ").append(input[1]).append(" = ").append(input[0]).append('(')
                     .append(SUPPLIED.get(input[1])).append(");\n");
             }
-            wrapper.append("    afterglow_main();\n}\n");
+            wrapper.append("    afterglow_main();\n").append(layout.vertexEpilogue()).append("}\n");
             body = body + wrapper;
         }
         return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings, fetch);

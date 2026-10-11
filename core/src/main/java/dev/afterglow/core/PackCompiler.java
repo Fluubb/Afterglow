@@ -38,11 +38,14 @@ public final class PackCompiler {
      * deferredPrograms run after opaque geometry, programs at the end of the level.
      * textures are passed through from the pack unchanged.
      * gbufferError is null unless the pack's gbuffer programs were skipped; it then says why.
+     * shadowProgram is null when the pack has no shadow pass; its draw buffers name shadow colour targets.
+     * shadowError is null unless the shadow program was skipped; it then says why.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
                                List<GbufferProgram> gbufferPrograms, int[] gbufferTargets, String gbufferError,
-                               BlockProperties blockProperties, List<String> warnings, PackTextures textures) {}
+                               BlockProperties blockProperties, List<String> warnings, PackTextures textures,
+                               GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError) {}
 
     private static final Pattern ERROR_LINE = Pattern.compile(":(\\d+): error: (.*)");
 
@@ -56,17 +59,32 @@ public final class PackCompiler {
             throws PackException {
         Map<Integer, BufferFormat> formats = new HashMap<>();
         Set<String> unknown = new LinkedHashSet<>();
-        String macros = macroDefines(pack.macros());
+        List<String> warnings = new ArrayList<>(pack.warnings());
+        ShadowSettings shadowSettings = ShadowSettings.parse(shadowSources(pack), warnings);
+        String macros = macroDefines(pack.macros()) + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "");
 
-        List<CompiledProgram> deferred = compilePost(pack.deferredPrograms(), validator, macros, formats, unknown);
-        List<CompiledProgram> programs = compilePost(pack.programs(), validator, macros, formats, unknown);
+        // The shadow program first: when it cannot be used, the other programs are warned that there is no
+        // shadow pass. The pack still runs; a pack always has something else to draw with.
+        GbufferProgram shadowProgram = null;
+        String shadowError = null;
+        if (pack.shadowProgram() != null) {
+            try {
+                shadowProgram = compileShadow(pack.shadowProgram(), validator, vanillaIncludes, macros, unknown, warnings);
+            } catch (PackException e) {
+                shadowError = e.getMessage();
+            }
+        }
+        boolean shadowPass = shadowProgram != null;
+
+        List<CompiledProgram> deferred =
+            compilePost(pack.deferredPrograms(), validator, macros, formats, unknown, shadowPass, warnings);
+        List<CompiledProgram> programs = compilePost(pack.programs(), validator, macros, formats, unknown, shadowPass, warnings);
         // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
         // nothing else to run, the gbuffer error is the pack's error.
         Gbuffers gbuffers;
-        List<String> warnings = new ArrayList<>(pack.warnings());
         String gbufferError = null;
         try {
-            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, formats, unknown, warnings);
+            gbuffers = compileGbuffers(pack, validator, vanillaIncludes, macros, formats, unknown, warnings, shadowPass);
         } catch (PackException e) {
             if (programs.isEmpty() && deferred.isEmpty()) {
                 throw e;
@@ -74,17 +92,141 @@ public final class PackCompiler {
             gbuffers = new Gbuffers(List.of(), new int[0], false);
             gbufferError = e.getMessage();
         }
-        BlockProperties blockProperties = gbuffers.readsBlockId() && !pack.blockProperties().isEmpty()
+        boolean readsBlockId = gbuffers.readsBlockId() || (shadowProgram != null && shadowProgram.readsBlockId());
+        BlockProperties blockProperties = readsBlockId && !pack.blockProperties().isEmpty()
             ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
         return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets(), gbufferError, blockProperties,
-            List.copyOf(warnings), pack.textures());
+            List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError);
+    }
+
+    /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
+    private static List<String> shadowSources(ShaderPack pack) {
+        List<ShaderPack.ProgramSource> all = new ArrayList<>();
+        if (pack.shadowProgram() != null) {
+            all.add(pack.shadowProgram());
+        }
+        all.addAll(pack.gbufferPrograms());
+        all.addAll(pack.deferredPrograms());
+        all.addAll(pack.programs());
+        List<String> texts = new ArrayList<>();
+        for (ShaderPack.ProgramSource program : all) {
+            if (program.vertex() != null) {
+                texts.add(program.vertex().text());
+            }
+            texts.add(program.fragment().text());
+        }
+        return texts;
+    }
+
+    private static void warnAboutShadowSamplers(String program, Set<String> samplers, boolean shadowPass, List<String> warnings) {
+        if (shadowPass) {
+            return;
+        }
+        for (String sampler : samplers) {
+            if (SamplerNames.isShadow(SamplerNames.resolve(sampler))) {
+                String warning = program + " samples " + sampler + ", but the pack has no shadow pass; it reads as fully lit";
+                if (!warnings.contains(warning)) {
+                    warnings.add(warning);
+                }
+            }
+        }
+    }
+
+    /** The shadow program: terrain drawn into the shadow map's two colour targets. */
+    private static GbufferProgram compileShadow(ShaderPack.ProgramSource program, Validator validator,
+                                                Map<String, String> vanillaIncludes, String macros, Set<String> unknown,
+                                                List<String> warnings) throws PackException {
+        String vertexFile = "shaders/shadow.vsh";
+        String fragmentFile = "shaders/shadow.fsh";
+        PassDirectives directives;
+        try {
+            directives = PassDirectives.parse(program.fragment().text());
+        } catch (PackException e) {
+            throw new PackException(e.getMessage(), fragmentFile, 0);
+        }
+        int[] drawBuffers = directives.drawBuffers();
+        for (int buffer : drawBuffers) {
+            if (buffer > 1) {
+                throw new PackException("the shadow program writes shadowcolor" + buffer
+                    + "; Afterglow has shadowcolor0 and shadowcolor1", fragmentFile, 0);
+            }
+        }
+        GlslRewriter.Result vertex;
+        GlslRewriter.Result fragment;
+        try {
+            vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, VertexLayout.shadow(), new int[0],
+                GlslRewriter.Varyings.NONE);
+        } catch (PackException e) {
+            throw new PackException(e.getMessage(), vertexFile, 0);
+        }
+        try {
+            // Attachment n of the shadow pass is shadowcolor n.
+            fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, VertexLayout.shadow(), drawBuffers,
+                vertex.varyings());
+        } catch (PackException e) {
+            throw new PackException(e.getMessage(), fragmentFile, 0);
+        }
+        String vertexSource = withDefines(vertex.source(), macros);
+        String fragmentSource = withDefines(fragment.source(), macros);
+        Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
+        samplers.addAll(fragment.samplers());
+        for (String sampler : samplers) {
+            if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+                continue;
+            }
+            int slot = SamplerNames.resolve(sampler);
+            if (SamplerNames.isShadow(slot)) {
+                throw new PackException("sampler " + sampler + " reads the shadow map, which the shadow pass is writing",
+                    fragmentFile, 0);
+            }
+            if (slot == SamplerNames.UNSUPPORTED || slot == SamplerNames.DEPTH || slot == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
+                String warning = "shadow samples " + sampler + ", which Afterglow does not provide there; it reads as black";
+                if (!warnings.contains(warning)) {
+                    warnings.add(warning);
+                }
+            }
+        }
+        List<String> forms = List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n",
+            "#define MULTIDRAW_TERRAIN\n#define AFTERGLOW_Z_ZERO_TO_ONE\n");
+        for (String defines : forms) {
+            check(validator, IncludeExpander.expand(withDefines(fragmentSource, defines), vanillaIncludes),
+                Stage.FRAGMENT, "shadow", program.fragment(), fragmentFile);
+            check(validator, IncludeExpander.expand(withDefines(vertexSource, defines), vanillaIncludes),
+                Stage.VERTEX, "shadow", program.vertex(), vertexFile);
+        }
+        String quadFetchVertex = null;
+        GlslRewriter.Result fetch;
+        try {
+            fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, VertexLayout.shadowQuadFetch(),
+                new int[0], GlslRewriter.Varyings.NONE);
+        } catch (PackException e) {
+            throw new PackException(e.getMessage(), vertexFile, 0);
+        }
+        if (fetch.usesQuadFetch()) {
+            String fetchSource = withDefines(fetch.source(), macros);
+            try {
+                for (String defines : forms) {
+                    check(validator, IncludeExpander.expand(withDefines(fetchSource, defines), vanillaIncludes),
+                        Stage.VERTEX, "shadow", program.vertex(), vertexFile);
+                }
+                quadFetchVertex = fetchSource;
+            } catch (PackException e) {
+                warnings.add("shadow: per-quad normals, tangents and mid-texture coordinates are off: " + e.getMessage());
+            }
+        }
+        unknown.addAll(vertex.unknownUniforms());
+        unknown.addAll(fragment.unknownUniforms());
+        return new GbufferProgram(DrawKind.TERRAIN, "shadow", vertexSource, fragmentSource, drawBuffers,
+            List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
+            vertex.source().contains("mc_Entity = "));
     }
 
     /** Full-screen programs of one stage, rewritten and validated in order. */
     private static List<CompiledProgram> compilePost(List<ShaderPack.ProgramSource> sources, Validator validator,
                                                      String macros, Map<Integer, BufferFormat> formats,
-                                                     Set<String> unknown) throws PackException {
+                                                     Set<String> unknown, boolean shadowPass, List<String> warnings)
+            throws PackException {
         List<CompiledProgram> programs = new ArrayList<>();
         for (ShaderPack.ProgramSource program : sources) {
             String fragmentFile = "shaders/" + program.name() + ".fsh";
@@ -117,6 +259,7 @@ public final class PackCompiler {
                 usesBlock |= vertex.usesUniformBlock();
                 unknown.addAll(vertex.unknownUniforms());
             }
+            warnAboutShadowSamplers(program.name(), samplers, shadowPass, warnings);
             programs.add(new CompiledProgram(program.name(), vertexSource, fragmentSource, drawBuffers,
                 List.copyOf(samplers), usesBlock));
         }
@@ -126,8 +269,8 @@ public final class PackCompiler {
     private record Gbuffers(List<GbufferProgram> programs, int[] targets, boolean readsBlockId) {}
 
     private static Gbuffers compileGbuffers(ShaderPack pack, Validator validator, Map<String, String> vanillaIncludes,
-                                            Map<Integer, BufferFormat> formats, Set<String> unknown,
-                                            List<String> warnings)
+                                            String macros, Map<Integer, BufferFormat> formats, Set<String> unknown,
+                                            List<String> warnings, boolean shadowPass)
             throws PackException {
         // Gbuffer programs: first decide the pass's attachments, then rewrite each program for each kind.
         Map<String, ShaderPack.ProgramSource> byName = new LinkedHashMap<>();
@@ -159,7 +302,6 @@ public final class PackCompiler {
             targets.add(0);
         }
         int[] gbufferTargets = targets.stream().mapToInt(Integer::intValue).toArray();
-        String macros = macroDefines(pack.macros());
 
         List<GbufferProgram> gbufferPrograms = new ArrayList<>();
         boolean anyReadsBlockId = false;
@@ -213,6 +355,7 @@ public final class PackCompiler {
                     }
                 }
             }
+            warnAboutShadowSamplers(program.name(), samplers, shadowPass, warnings);
             // Validate the forms vanilla compiles: terrain with and without multi-draw, both with a cutout.
             List<String> forms = kind == DrawKind.TERRAIN
                 ? List.of("#define ALPHA_CUTOUT 0.5\n", "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.5\n")

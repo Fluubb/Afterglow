@@ -103,7 +103,7 @@ class PackSurvey {
 
             for (String name : names) {
                 boolean post = POST.matcher(name).matches();
-                boolean gbuffer = ProgramSelector.GBUFFER_NAMES.contains(name);
+                boolean gbuffer = ProgramSelector.GBUFFER_NAMES.contains(name) || name.equals("shadow");
                 if (!post && !gbuffer) {
                     notLoaded.add(name);
                     continue;
@@ -258,13 +258,23 @@ class PackSurvey {
     /** Gbuffer programs go through the real compiler one at a time, so each reports its first blocker. */
     private void gbuffer(String name, ResolvedSource vertex, ResolvedSource fragment, PackOptions options,
                          PackOptions.Checked checked, Map<String, String> macros, ShadercValidator validator) {
-        ShaderPack single = new ShaderPack("survey", List.of(), List.of(),
-            List.of(new ShaderPack.ProgramSource(name, vertex, fragment)), "", options, checked.accepted(), macros,
-            List.of(), "", PackTextures.NONE, null);
+        ShaderPack.ProgramSource source = new ShaderPack.ProgramSource(name, vertex, fragment);
+        boolean shadow = name.equals("shadow");
+        // The shadow program is compiled beside a do-nothing final, so that only its own blockers are reported.
+        ResolvedSource nothing = new ResolvedSource("void main() { gl_FragColor = vec4(0.0); }", List.of());
+        ShaderPack single = new ShaderPack("survey", List.of(),
+            shadow ? List.of(new ShaderPack.ProgramSource("final", null, nothing)) : List.of(),
+            shadow ? List.of() : List.of(source), "", options, checked.accepted(), macros,
+            List.of(), "", PackTextures.NONE, shadow ? source : null);
         try {
             PackCompiler.CompiledPack compiled = PackCompiler.compile(single, validator, VanillaStandIns.INCLUDES);
             unknownUniforms.addAll(compiled.unknownUniforms());
-            if (compiled.gbufferPrograms().isEmpty()) {
+            if (shadow) {
+                if (compiled.shadowError() != null) {
+                    fail(name, "shadow (first blocker only): " + compiled.shadowError().replaceFirst("^\\S+:\\d+: ", ""),
+                        compiled.shadowError().split(" ")[0]);
+                }
+            } else if (compiled.gbufferPrograms().isEmpty()) {
                 fail(name, "gbuffer: no draw kind selects this program", name);
             }
         } catch (PackException e) {
