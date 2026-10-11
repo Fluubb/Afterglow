@@ -99,6 +99,9 @@ public final class UniformLayout {
         // Not pack uniforms: what the rewriter converts gl_FragCoord.z with in geometry programs.
         add("afterglowDepthScale", Type.FLOAT, FrameState::afterglowDepthScale);
         add("afterglowDepthOffset", Type.FLOAT, FrameState::afterglowDepthOffset);
+        // What the rewriter converts a clip z the pack assigns itself with. Appended, in the block's padding.
+        add("afterglowClipScale", Type.FLOAT, FrameState::afterglowClipScale);
+        add("afterglowClipOffset", Type.FLOAT, FrameState::afterglowClipOffset);
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {

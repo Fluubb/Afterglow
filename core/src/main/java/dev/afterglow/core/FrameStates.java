@@ -57,7 +57,7 @@ public final class FrameStates {
             previous == null ? dt : ease(previous.frameTimeSmooth(), dt, dt, 5f, 5f),
             shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
             shadowMatrices.projection(), shadowMatrices.projectionInverse(),
-            convention.depthScale(), convention.depthOffset());
+            convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset());
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */

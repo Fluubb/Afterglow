@@ -110,6 +110,65 @@ class GbufferFragCoordTest {
     }
 
     @Test
+    void aClipDepthThePackWritesItselfIsConvertedFromTheLegacyConvention(@TempDir Path tmp) throws Exception {
+        // Complementary's rain: drawn at legacy clip z 0, in front of nearly everything, and sorted by distance later.
+        write(tmp, "shaders/gbuffers_weather.vsh", """
+            void main() {
+                gl_Position = ftransform();
+                if (gl_Position.z == 0.0) gl_Position.w = 1.0;
+                gl_Position.z = 0.0;
+                gl_Position.z *= 1.0;
+            }
+            """);
+        write(tmp, "shaders/gbuffers_weather.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
+        write(tmp, "shaders/gbuffers_particles.vsh", "void main() { gl_Position = ftransform();\n  gl_Position . z = max(gl_Position.z, (0.5 + 0.5)) ; }\n");
+        write(tmp, "shaders/gbuffers_particles.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
+        write(tmp, "shaders/gbuffers_terrain.vsh", "void main() { gl_Position = ftransform(); gl_Position.z = 0.25; }\n");
+        write(tmp, "shaders/gbuffers_terrain.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
+        write(tmp, "shaders/gbuffers_entities.vsh", VERTEX);
+        write(tmp, "shaders/gbuffers_entities.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
+        write(tmp, "shaders/shadow.vsh", "void main() { gl_Position = ftransform(); gl_Position.z = 0.5; }\n");
+        write(tmp, "shaders/shadow.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertTrue(pack.warnings().stream().noneMatch(w -> w.contains("is not used")), pack.warnings().toString());
+        java.util.function.Function<DrawKind, GbufferProgram> of =
+            kind -> pack.gbufferPrograms().stream().filter(g -> g.kind() == kind).findFirst().orElseThrow();
+        String helper = "float afterglow_legacyClipZ(float z, float w)";
+
+        GbufferProgram weather = of.apply(DrawKind.WEATHER);
+        assertTrue(weather.vertexSource().contains(helper), weather.vertexSource());
+        assertTrue(weather.vertexSource().contains("gl_Position.z = afterglow_legacyClipZ(0.0, gl_Position.w);"), weather.vertexSource());
+        // A comparison and a compound assignment are not assignments of a legacy value.
+        assertTrue(weather.vertexSource().contains("if (gl_Position.z == 0.0)") && weather.vertexSource().contains("gl_Position.z *= 1.0;"));
+        assertTrue(weather.usesUniformBlock());
+
+        String particles = of.apply(DrawKind.PARTICLE).vertexSource();
+        assertTrue(particles.contains("afterglow_legacyClipZ(max(gl_Position.z, (0.5 + 0.5)) , gl_Position.w);"), particles);
+        assertTrue(of.apply(DrawKind.TERRAIN).vertexSource().contains("afterglow_legacyClipZ(0.25, gl_Position.w);"));
+
+        // A program that leaves the depth alone gets no helper, and the shadow pass keeps the legacy convention.
+        assertFalse(of.apply(DrawKind.ENTITY).vertexSource().contains("afterglow_legacyClipZ"));
+        assertFalse(pack.shadowProgram().vertexSource().contains("afterglow_legacyClipZ"));
+    }
+
+    @Test
+    void theClipConversionIsTheInverseOfTheConventions() {
+        Matrix4f reversed = new Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 256f, 0.05f, true);
+        FrameState state = FrameStates.compute(new FrameInputs(1920, 1080, reversed, true, new Matrix4f(), new Vector3f(),
+            256f, 6000L, 0f, 0, 0, 0.016f, 1f, 8f, 136f, null, 0, 240, 0.5f, 192f, null), null);
+        assertEquals(-2f, state.afterglowClipScale());
+        assertEquals(1f, state.afterglowClipOffset());
+        // Legacy clip z 0 with w 2 is the middle of the depth range: stored depth 0.5 either way round.
+        float w = 2f;
+        assertEquals(0.5f * w, (0f - w * state.afterglowClipOffset()) / state.afterglowClipScale(), 0f);
+        // The legacy near plane (z = -w) is the game's 1 when depth is reversed.
+        assertEquals(1f * w, (-w - w * state.afterglowClipOffset()) / state.afterglowClipScale(), 0f);
+        assertTrue(UniformLayout.STANDARD.has("afterglowClipScale") && UniformLayout.STANDARD.has("afterglowClipOffset"));
+        assertEquals(928, UniformLayout.STANDARD.size(), "the two floats fit in the block's padding");
+    }
+
+    @Test
     void theConversionFollowsTheGamesDepthConvention() {
         // Reversed depth from 0 to 1, as the game uses on this renderer: legacy depth is 1 - stored depth.
         Matrix4f reversed = new Matrix4f().setPerspective((float) Math.toRadians(70), 16f / 9f, 256f, 0.05f, true);

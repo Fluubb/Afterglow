@@ -154,6 +154,55 @@ public final class GlslRewriter {
         return rewrite(source, stage, layout, outputLocations, upstream);
     }
 
+    /**
+     * Wraps the value of every plain assignment to gl_Position.z in a conversion from the legacy clip convention
+     * to the game's. A comparison or a compound assignment is left alone. Returns whether there was one.
+     */
+    private static boolean convertClipZ(List<Token> tokens) {
+        boolean any = false;
+        for (int i = 0; i < tokens.size(); i++) {
+            if (!(tokens.get(i).kind() == Kind.IDENT && tokens.get(i).text().equals("gl_Position"))) {
+                continue;
+            }
+            int dot = nextCode(tokens, i);
+            int member = dot < 0 ? -1 : nextCode(tokens, dot);
+            int assign = member < 0 ? -1 : nextCode(tokens, member);
+            if (assign < 0 || !isPunct(tokens.get(dot), ".") || !tokens.get(member).text().equals("z")
+                    || !isPunct(tokens.get(assign), "=") || assign + 1 >= tokens.size() || isPunct(tokens.get(assign + 1), "=")) {
+                continue;
+            }
+            int value = nextCode(tokens, assign);
+            int end = value;
+            int depth = 0;
+            while (end >= 0 && end < tokens.size() && !(depth == 0 && isPunct(tokens.get(end), ";"))) {
+                if (isPunct(tokens.get(end), "(")) {
+                    depth++;
+                } else if (isPunct(tokens.get(end), ")")) {
+                    depth--;
+                }
+                end++;
+            }
+            if (value < 0 || end >= tokens.size()) {
+                continue;
+            }
+            tokens.addAll(end, List.of(new Token(Kind.PUNCT, ","), new Token(Kind.SPACE, " "), new Token(Kind.IDENT, "gl_Position"),
+                new Token(Kind.PUNCT, "."), new Token(Kind.IDENT, "w"), new Token(Kind.PUNCT, ")")));
+            tokens.addAll(value, List.of(new Token(Kind.IDENT, "afterglow_legacyClipZ"), new Token(Kind.PUNCT, "(")));
+            any = true;
+        }
+        return any;
+    }
+
+    /** The index of the next token that is not white space or a comment, or -1. */
+    private static int nextCode(List<Token> tokens, int from) {
+        for (int i = from + 1; i < tokens.size(); i++) {
+            if (tokens.get(i).kind() != Kind.SPACE && tokens.get(i).kind() != Kind.COMMENT) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                   Varyings upstream) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
@@ -168,6 +217,8 @@ public final class GlslRewriter {
         Set<Integer> outputs = new TreeSet<>();
         int atlasCalls = 0;
         Map<String, String> aliases = null;
+        // A geometry program that assigns gl_Position.z a value of its own means it in the legacy convention.
+        boolean convertsClipZ = stage == Stage.VERTEX && layout != null && !layout.ownDepth() && convertClipZ(tokens);
 
         // 1. #version and #extension leave the body; everything else is renamed in place.
         int version = 330;
@@ -291,6 +342,7 @@ public final class GlslRewriter {
         }
         boolean usesFragCoord = uses.containsKey("afterglow_FragCoord");
         usesBlock |= usesFragCoord && !layout.ownDepth();
+        usesBlock |= convertsClipZ;
         boolean usesFog = uses.containsKey("afterglow_Fog");
         usesBlock |= usesFog;
 
@@ -319,6 +371,11 @@ public final class GlslRewriter {
             }
             for (String[] input : packInputs) {
                 header.append(input[0]).append(' ').append(input[1]).append(";\n");
+            }
+            if (convertsClipZ) {
+                header.append("float afterglow_legacyClipZ(float z, float w) { return (z - w * ")
+                    .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipOffset) / ")
+                    .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipScale; }\n");
             }
         } else {
             if (layout != null) {

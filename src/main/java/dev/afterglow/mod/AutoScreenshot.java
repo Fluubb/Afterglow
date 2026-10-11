@@ -92,7 +92,11 @@ final class AutoScreenshot {
 
     private static void grab(Path gameDir, String file) {
         try {
-            Screenshot.grab(gameDir.toFile(), file, Minecraft.getInstance().gameRenderer.mainRenderTarget(), DOWNSCALE,
+            var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            // The game refuses a size the factor does not divide: a window of an odd size is saved whole.
+            int downscale = target.width % DOWNSCALE == 0 && target.height % DOWNSCALE == 0 ? DOWNSCALE : 1;
+            AfterglowMod.LOGGER.info("Automatic screenshot of {}x{} at 1/{}", target.width, target.height, downscale);
+            Screenshot.grab(gameDir.toFile(), file, target, downscale,
                 message -> AfterglowMod.LOGGER.info("Automatic screenshot: {}", message.getString()));
         } catch (RuntimeException e) {
             AfterglowMod.LOGGER.warn("Automatic screenshot failed", e);
