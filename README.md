@@ -135,10 +135,12 @@ One published pack has been tried so far. It runs in part.
   dark squares, and a cow and another mob are lit by the pack's entity program; in one the game saved, so is the
   player in third person. Since slice 10 the particles of a lingering-potion cloud are drawn by the pack's
   `gbuffers_textured`: in the first pictures they keep their swirl shapes and are lit and fogged with the scene,
-  where the game's own (in the pictures taken with the pack off) are flat blue. In a later, closer picture they
-  come out two ways: some flat blue, and some as grey, dithered rectangles the size of the particle's quad with
-  the swirl faintly inside. The pack does grey and dither what it takes for water particles, by colour; why the
-  clear part of the quad shows is not known. Rain is the pack's: thin, faint streaks composited by `composite1`
+  where the game's own (in the pictures taken with the pack off) are flat blue. In a closer picture each
+  swirl comes out in two parts, some texels flat blue and the rest grey and dithered. That is the pack's own rule,
+  not a fault in how it is run: a cloud summoned with no potion has the colour of water (#385DC6), and the pack greys and
+  dithers whatever it takes for a water particle by colour. Only the sprite's white texels pass that colour test;
+  its darker ones stay blue. The grey rectangles are the large texels of particles close to the camera, and the
+  clear part of a quad is not drawn. A cloud given a red colour is drawn whole, with no grey. Rain is the pack's: thin, faint streaks composited by `composite1`
   from the data `gbuffers_weather` writes to `colortex12`, where the game's are bright blue bars. Opaque particles
   (rain splashes) go to `gbuffers_textured` in the opaque stage; that route is seen in the test pack only. The player in third person is whole and lit by the pack
   through `gbuffers_entities_translucent`. Nobody has looked under water since, so whether the dark squares are
