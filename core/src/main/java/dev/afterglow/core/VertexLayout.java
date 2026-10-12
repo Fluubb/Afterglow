@@ -314,6 +314,113 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         #endif
         """;
 
+    /** Sodium's uniform block for terrain, as its own shaders declare it. */
+    private static final String SODIUM_GLOBALS = """
+        layout(std140) uniform u_Globals {
+            mat4 u_ProjectionMatrix;
+            mat4 u_ModelViewMatrix;
+            vec4 u_FogColor;
+            vec2 u_EnvironmentFog;
+            vec2 u_RenderFog;
+            vec2 u_TexelSize;
+            vec2 u_TexCoordShrink;
+            float u_FadePeriodInv;
+            bool u_UseRGSS;
+        };
+        """;
+
+    /**
+     * Sodium's terrain vertex: a position packed into two words (twenty bits a coordinate, in a section drawn
+     * from -8 to 24), a texture coordinate of fifteen bits and a bias bit, the light as two bytes that already
+     * hold the half-texel offset, and the section's place in its region. The four attributes after those are
+     * Afterglow's, written by the vertex type the mod gives Sodium.
+     */
+    private static final String SODIUM_INPUTS = SODIUM_GLOBALS + """
+        #ifdef VULKAN
+        layout(push_constant) uniform afterglow_SodiumRegion {
+            vec3 u_RegionOffset;
+            int u_CurrentTime;
+            uint u_RegionID;
+        };
+        #else
+        uniform vec3 u_RegionOffset;
+        #endif
+        layout(location = 0) in uvec2 a_Position;
+        layout(location = 1) in vec4 a_Color;
+        layout(location = 2) in uvec2 a_TexCoord;
+        layout(location = 3) in uvec4 a_LightAndData;
+        layout(location = 4) in vec4 a_AfterglowNormal;
+        layout(location = 5) in vec4 a_AfterglowTangent;
+        layout(location = 6) in vec2 a_AfterglowMidTex;
+        layout(location = 7) in uvec2 a_AfterglowBlock;
+        #define ModelViewMat u_ModelViewMatrix
+        #define ProjMat u_ProjectionMatrix
+        vec3 afterglow_sodiumPosition() {
+            uvec3 hi = (uvec3(a_Position.x) >> uvec3(0u, 10u, 20u)) & 0x3FFu;
+            uvec3 lo = (uvec3(a_Position.y) >> uvec3(0u, 10u, 20u)) & 0x3FFu;
+            vec3 local = vec3((hi << 10u) | lo) * (32.0 / 1048576.0) - 8.0;
+            vec3 section = vec3((uvec3(a_LightAndData.w) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u)) * 16.0;
+            return local + section + u_RegionOffset;
+        }
+        vec2 afterglow_sodiumUv() {
+            vec2 bias = mix(vec2(-1.0), vec2(1.0), bvec2(a_TexCoord >> 15u));
+            return bias * u_TexCoordShrink + vec2(a_TexCoord & 32767u) / 32768.0;
+        }
+        #define afterglow_Vertex vec4(afterglow_sodiumPosition(), 1.0)
+        #define afterglow_MultiTexCoord1 vec4(vec2(a_LightAndData.xy) - 8.0, 0.0, 1.0)
+        vec4 afterglow_entity() {
+            int id = int(a_AfterglowBlock.x);
+            return vec4(id == 0 ? -1.0 : float(id), 0.0, 0.0, 0.0);
+        }
+        #define afterglow_Color a_Color
+        #define afterglow_MultiTexCoord0 vec4(afterglow_sodiumUv(), 0.0, 1.0)
+        """;
+
+    /** The per-quad values, which a Sodium vertex carries itself: nothing is read from the vertex buffer. */
+    private static final String SODIUM_QUADS = """
+        vec3 afterglow_quadNormal() {
+            float len = length(a_AfterglowNormal.xyz);
+            return len > 0.0 ? a_AfterglowNormal.xyz / len : vec3(0.0, 1.0, 0.0);
+        }
+        vec4 afterglow_quadTangent() {
+            float len = length(a_AfterglowTangent.xyz);
+            return len > 0.0 ? vec4(a_AfterglowTangent.xyz / len, a_AfterglowTangent.w < 0.0 ? -1.0 : 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+        }
+        vec4 afterglow_quadMidUv() {
+            return vec4(a_AfterglowMidTex, 0.0, 1.0);
+        }
+        """;
+
+    private static final String SODIUM_FRAGMENT_PRELUDE = SODIUM_GLOBALS + """
+        #include <minecraft:texture_sampling.glsl>
+        vec4 afterglow_sampleAtlas(vec2 uv);
+        vec4 afterglow_sampleAtlas(vec2 uv, float bias);
+        """;
+
+    private static final String SODIUM_ATLAS_EPILOGUE = """
+
+        vec4 afterglow_sampleAtlas(vec2 uv) { return sampleNearest(Sampler0, uv, u_TexelSize); }
+        vec4 afterglow_sampleAtlas(vec2 uv, float bias) { return afterglow_sampleAtlas(uv); }
+        """;
+
+    /** Sodium binds the block atlas and the lightmap under its own names. */
+    private static final String SODIUM_SAMPLERS = "#define Sampler0 u_BlockTex\n#define Sampler2 u_LightTex\n";
+
+    /**
+     * A terrain program's vertex or fragment source, as built for the game's own terrain, turned into the one
+     * that draws Sodium's: the same pack code over Sodium's vertex data and uniforms.
+     */
+    public static String forSodium(String terrainSource) {
+        boolean vertex = terrainSource.contains(TERRAIN_INPUTS);
+        if (!vertex && !terrainSource.contains(TERRAIN_FRAGMENT_PRELUDE)) {
+            throw new IllegalArgumentException("not a terrain program's source");
+        }
+        String source = terrainSource.replace(TERRAIN_INPUTS, SODIUM_INPUTS).replace(QUAD_FETCH, SODIUM_QUADS)
+            .replace(TERRAIN_FRAGMENT_PRELUDE, SODIUM_FRAGMENT_PRELUDE).replace(TERRAIN_ATLAS_EPILOGUE, SODIUM_ATLAS_EPILOGUE);
+        int firstLineEnd = source.indexOf('\n') + 1;
+        return source.substring(0, firstLineEnd) + SODIUM_SAMPLERS + source.substring(firstLineEnd);
+    }
+
     /** Terrain drawn into the shadow map. */
     public static VertexLayout shadow() {
         return new VertexLayout(DrawKind.TERRAIN, SHADOW_TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE,
