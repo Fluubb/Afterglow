@@ -2,6 +2,7 @@ package dev.afterglow.mod;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.afterglow.core.BlockProperties;
+import dev.afterglow.core.IrisSelection;
 import dev.afterglow.core.LoadContext;
 import dev.afterglow.core.PackCompiler;
 import dev.afterglow.core.PackCompiler.CompiledPack;
@@ -23,6 +24,17 @@ public final class PackManager {
     private final Path gameDir;
     private final Path configFile;
     private final AfterglowConfig config;
+    private final Path shaderpacks;
+    private final Path irisFile;
+    /** True for the whole session when Iris is installed and running: Afterglow then loads nothing. */
+    private final boolean standingBy;
+    /** What Iris's files say, or null when the choice is afterglow.json's. */
+    private IrisSelection selection;
+    /** The pack in use (a file or folder name in shaderpacks/, empty for none) and its option overrides. */
+    private String packName = "";
+    private java.util.Map<String, String> options = java.util.Map.of();
+    private long irisStamp;
+    private int framesSincePoll;
 
     private PassRunner runner;
     private int generation;
@@ -67,6 +79,70 @@ public final class PackManager {
             loaded = new AfterglowConfig();
         }
         this.config = loaded;
+        this.shaderpacks = gameDir.resolve("shaderpacks");
+        this.irisFile = gameDir.resolve("config").resolve("iris.properties");
+        this.standingBy = IrisCompat.irisRunsPacks(gameDir);
+        if (standingBy) {
+            AfterglowMod.LOGGER.info("Iris is installed and running: it draws the shader pack, and Afterglow stands by. "
+                + "With the game set to Vulkan, Afterglow runs the pack chosen in Iris.");
+        }
+        readSelection();
+        if (IrisCompat.INSTALLED && !standingBy) {
+            AfterglowMod.LOGGER.info(selection == null
+                ? "Iris is installed but has no config/iris.properties yet: the pack comes from config/afterglow.json"
+                : "Iris is installed and stood aside for Vulkan: running its pack choice ("
+                    + (packName.isEmpty() ? "none" : packName) + (selection.enabled() ? ")" : ", shaders switched off)"));
+        }
+    }
+
+    /** Whether a loaded pack draws: Afterglow's own switch, and Iris's when the choice is Iris's. */
+    private boolean on() {
+        return config.enabled && (selection == null || selection.enabled());
+    }
+
+    /**
+     * Takes the pack and its options from Iris when Iris is installed and has a config file, else from
+     * afterglow.json. Options in afterglow.json are laid over Iris's, for a setting only Afterglow needs.
+     */
+    private void readSelection() {
+        selection = IrisCompat.INSTALLED ? IrisSelection.read(irisFile, shaderpacks) : null;
+        if (selection == null) {
+            packName = config.pack;
+            options = config.options;
+        } else {
+            packName = selection.pack();
+            options = new java.util.LinkedHashMap<>(selection.options());
+            options.putAll(config.options);
+        }
+        irisStamp = IrisSelection.stamp(irisFile, shaderpacks, packName);
+    }
+
+    /** Once a second or so: has the player changed the pack, its options or the switch in Iris? */
+    private void pollIris() {
+        if (!IrisCompat.INSTALLED || ++framesSincePoll < 60) {
+            return;
+        }
+        framesSincePoll = 0;
+        if (IrisSelection.stamp(irisFile, shaderpacks, packName) == irisStamp) {
+            return;
+        }
+        IrisSelection before = selection;
+        boolean wasOn = on();
+        readSelection();
+        if (selection == null ? before == null : before != null && selection.pack().equals(before.pack())
+                && selection.options().equals(before.options())) {
+            // Only the switch can have changed. Block IDs live in the chunk meshes: they follow the pack on and off.
+            if (on() != wasOn) {
+                pendingMessage = on() ? "enabled" : "disabled";
+                if (on() && runner != null) {
+                    BlockIds.install(activeTable);
+                } else {
+                    BlockIds.clear();
+                }
+            }
+            return;
+        }
+        requestReload();
     }
 
     /** Called when the player asks for a reload, or the game reloads its resources. */
@@ -86,14 +162,17 @@ public final class PackManager {
         }
         // If the previous frame ended abnormally the flag may still be set; no pass is open here.
         GbufferPass.close();
-        pollKeys();
-        if (!config.pack.isEmpty() && !currentDimension().equals(loadedDimension)) {
+        if (!standingBy) {
+            pollKeys();
+            pollIris();
+        }
+        if (!packName.isEmpty() && !currentDimension().equals(loadedDimension)) {
             reloadRequested = true;
         }
         if (reloadRequested) {
             reload();
         }
-        if (runner != null && config.enabled) {
+        if (runner != null && on()) {
             try {
                 runner.beginFrame(camera);
             } catch (RuntimeException e) {
@@ -101,12 +180,12 @@ public final class PackManager {
             }
         }
         // Entities and block entities are marked for the pack only while it draws geometry.
-        EntityMarks.beginFrame(runner != null && config.enabled && runner.hasGbuffers() ? activeEntityIds : null);
+        EntityMarks.beginFrame(runner != null && on() && runner.hasGbuffers() ? activeEntityIds : null);
     }
 
     /** The runner whose buffers the main pass should attach this frame, or null. */
     public PassRunner activeGbufferRunner() {
-        return runner != null && config.enabled && runner.hasGbuffers() && runner.buffersReady() ? runner : null;
+        return runner != null && on() && runner.hasGbuffers() && runner.buffersReady() ? runner : null;
     }
 
     private boolean shadowHookWarned;
@@ -118,7 +197,7 @@ public final class PackManager {
     /** Called from the hook that opens the game's main pass, before that pass exists. Never throws. */
     public void beforeMainPass(net.minecraft.client.renderer.LevelRenderer level,
                                com.mojang.renderpearl.api.commands.CommandEncoder encoder) {
-        if (runner == null || !config.enabled || !runner.buffersReady() || !runner.hasShadows()) {
+        if (runner == null || !on() || !runner.buffersReady() || !runner.hasShadows()) {
             return;
         }
         try {
@@ -149,7 +228,7 @@ public final class PackManager {
             redirectWarned = true;
             AfterglowMod.LOGGER.warn("The main pass hook did not run; gbuffer programs are skipped and the pack runs as post-processing only");
         }
-        if (runner != null && config.enabled && runner.hasTranslucentStage() && !classicHookSeen && !classicHookWarned) {
+        if (runner != null && on() && runner.hasTranslucentStage() && !classicHookSeen && !classicHookWarned) {
             classicHookWarned = true;
             AfterglowMod.LOGGER.warn("The transparency hook did not run; translucent terrain is drawn by the game and the pack's water program is not used");
         }
@@ -158,7 +237,7 @@ public final class PackManager {
             AfterglowMod.LOGGER.warn("The main pass hook did not run; the pack runs without its shadow pass and reads the shadow map as fully lit");
         }
         depthCaptured = false;
-        if (runner != null && config.enabled) {
+        if (runner != null && on()) {
             try {
                 runner.captureDepth(camera);
                 depthCaptured = true;
@@ -173,11 +252,11 @@ public final class PackManager {
         // Taken every frame, used or not: that is what keeps one frame's hand out of the next.
         com.mojang.renderpearl.api.textures.GpuTextureView handDepth = GbufferPass.takeHandDepth();
         if (FrameTimer.ENABLED) {
-            timer.frame(runner == null ? "" : config.pack, config.enabled);
+            timer.frame(runner == null ? "" : packName, on());
         }
         // The sky is not drawn in every dimension and the hand not in every view, so a hook that has not run yet
         // proves nothing at first. After this many frames with the pack on it is worth saying once.
-        if (runner != null && config.enabled && ++framesWithPack == 600) {
+        if (runner != null && on() && ++framesWithPack == 600) {
             if (runner.hasStage(dev.afterglow.core.PassStage.SKY) && !GbufferPass.skyHookSeen) {
                 AfterglowMod.LOGGER.warn("The sky hook has not run in 600 frames; if a sky has been on screen, the game is drawing it and the pack's sky programs are not used");
             }
@@ -185,7 +264,7 @@ public final class PackManager {
                 AfterglowMod.LOGGER.warn("The hand hook has not run in 600 frames; if the hand has been on screen, the game is drawing it and the pack cannot tell it from the world");
             }
         }
-        if (runner != null && config.enabled && depthCaptured) {
+        if (runner != null && on() && depthCaptured) {
             try {
                 if (handDepth != null) {
                     runner.mergeHandDepth(frameCamera, handDepth);
@@ -229,6 +308,7 @@ public final class PackManager {
                 config.options = fresh.options;
                 config.defines = fresh.defines;
                 config.undefines = fresh.undefines;
+                readSelection();
                 requestReload();
             }
         }
@@ -237,9 +317,9 @@ public final class PackManager {
             if (!configUnreadable) {
                 config.save(configFile);
             }
-            pendingMessage = config.enabled ? "enabled" : "disabled";
+            pendingMessage = on() ? "enabled" : config.enabled ? "enabled, but shaders are switched off in Iris" : "disabled";
             // Block IDs live in the chunk meshes: they follow the pack on and off.
-            if (config.enabled && runner != null) {
+            if (on() && runner != null) {
                 BlockIds.install(activeTable);
             } else {
                 BlockIds.clear();
@@ -256,20 +336,20 @@ public final class PackManager {
         String dimension = currentDimension();
         loadedDimension = dimension;
         closeRunner();
-        if (config.pack.isEmpty()) {
+        if (packName.isEmpty() || standingBy) {
             activeTable = BlockProperties.EMPTY;
             BlockIds.clear();
             return;
         }
-        try (PackFiles files = PackFiles.openNamed(gameDir.resolve("shaderpacks"), config.pack);
+        try (PackFiles files = PackFiles.openNamed(shaderpacks, packName);
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
-            ShaderPack pack = ShaderPackLoader.load(config.pack, files,
-                new LoadContext(dimension, config.options, StandardMacros.build(config)));
+            ShaderPack pack = ShaderPackLoader.load(packName, files,
+                new LoadContext(dimension, options, StandardMacros.build(config)));
             long readMs = (System.nanoTime() - start) / 1_000_000;
             // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.
             for (String warning : pack.warnings()) {
-                AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
+                AfterglowMod.LOGGER.warn("Pack {}: {}", packName, warning);
             }
             // The options are known once the pack is read: report them even if a program then fails to compile,
             // because switching an option off is how a player gets past a feature Afterglow lacks.
@@ -285,13 +365,13 @@ public final class PackManager {
                 compiled = PackCompiler.compile(pack, timed, VanillaIncludes.load());
             } finally {
                 AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms ({} ms reading, the rest rewriting and validating; {} sources validated in {} ms of processor time, {} repeats)",
-                    config.pack, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs,
+                    packName, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs,
                     timed.validated.get(), timed.nanos.get() / 1_000_000, timed.repeats.get());
             }
             runner = PassRunner.create(compiled, ++generation);
             activeTable = compiled.blockProperties();
             activeEntityIds = compiled.entityIds();
-            if (config.enabled) {
+            if (on()) {
                 BlockIds.install(activeTable);
             } else {
                 BlockIds.clear();
@@ -300,26 +380,26 @@ public final class PackManager {
                 if (pack.warnings().contains(warning)) {
                     continue;
                 }
-                AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
+                AfterglowMod.LOGGER.warn("Pack {}: {}", packName, warning);
             }
             for (String warning : compiled.blockProperties().warnings()) {
-                AfterglowMod.LOGGER.warn("Pack {}: {}", config.pack, warning);
+                AfterglowMod.LOGGER.warn("Pack {}: {}", packName, warning);
             }
             if (!compiled.unknownUniforms().isEmpty()) {
                 AfterglowMod.LOGGER.warn("Pack {} reads uniforms Afterglow does not provide (they are zero): {}",
-                    config.pack, compiled.unknownUniforms());
+                    packName, compiled.unknownUniforms());
             }
-            AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", config.pack, compiled.programs().size());
-            pendingMessage = "loaded " + config.pack;
+            AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", packName, compiled.programs().size());
+            pendingMessage = "loaded " + packName;
             if (compiled.gbufferError() != null) {
-                AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", config.pack, compiled.gbufferError());
-                pendingMessage = "loaded " + config.pack + " without its gbuffer programs: " + compiled.gbufferError()
+                AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", packName, compiled.gbufferError());
+                pendingMessage = "loaded " + packName + " without its gbuffer programs: " + compiled.gbufferError()
                     + " (see the log)";
             }
             String shadowProblem = compiled.shadowError() != null ? compiled.shadowError() : runner.shadowFailure();
             if (shadowProblem != null) {
-                AfterglowMod.LOGGER.warn("Pack {} runs without its shadow pass: {}", config.pack, shadowProblem);
-                pendingMessage = "loaded " + config.pack + " without its shadow pass: " + shadowProblem + " (see the log)";
+                AfterglowMod.LOGGER.warn("Pack {} runs without its shadow pass: {}", packName, shadowProblem);
+                pendingMessage = "loaded " + packName + " without its shadow pass: " + shadowProblem + " (see the log)";
             }
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             // LinkageError: the shader validator's native library could not be loaded.
@@ -331,8 +411,8 @@ public final class PackManager {
         closeRunner();
         activeTable = BlockProperties.EMPTY;
         BlockIds.clear();
-        AfterglowMod.LOGGER.error("Pack {} failed: {}", config.pack, reason, cause);
-        pendingMessage = "pack " + config.pack + " failed: " + reason + " (see the log)";
+        AfterglowMod.LOGGER.error("Pack {} failed: {}", packName, reason, cause);
+        pendingMessage = "pack " + packName + " failed: " + reason + " (see the log)";
     }
 
     private void closeRunner() {
@@ -367,7 +447,7 @@ public final class PackManager {
         Path file = gameDir.resolve("config").resolve("afterglow-options.txt");
         try {
             Files.createDirectories(file.getParent());
-            Files.writeString(file, "# Pack: " + config.pack + "\n" + pack.options().report(pack.acceptedOverrides()),
+            Files.writeString(file, "# Pack: " + packName + "\n" + pack.options().report(pack.acceptedOverrides()),
                 StandardCharsets.UTF_8);
         } catch (IOException e) {
             AfterglowMod.LOGGER.warn("Could not write {}", file, e);
@@ -376,7 +456,7 @@ public final class PackManager {
 
     /** True while an enabled pack draws translucent terrain itself: the main pass then has a second stage. */
     public boolean wantsTranslucentStage() {
-        return runner != null && config.enabled && runner.hasTranslucentStage() && runner.buffersReady() && frameCamera != null;
+        return runner != null && on() && runner.hasTranslucentStage() && runner.buffersReady() && frameCamera != null;
     }
 
     /**
@@ -385,20 +465,20 @@ public final class PackManager {
      */
     public boolean forcesClassicTransparency() {
         classicHookSeen = true;
-        return runner != null && config.enabled && runner.hasTranslucentStage();
+        return runner != null && on() && runner.hasTranslucentStage();
     }
 
     /** True while an enabled pack asks for the game's clouds to be left out. */
     public boolean hidesClouds() {
-        return runner != null && config.enabled && runner.settings().cloudsOff();
+        return runner != null && on() && runner.settings().cloudsOff();
     }
 
     public boolean hidesSun() {
-        return runner != null && config.enabled && runner.settings().sunOff();
+        return runner != null && on() && runner.settings().sunOff();
     }
 
     public boolean hidesMoon() {
-        return runner != null && config.enabled && runner.settings().moonOff();
+        return runner != null && on() && runner.settings().moonOff();
     }
 
     /** Called where the main pass is split: the deferred programs when there are any, else only the depth capture. */
@@ -406,7 +486,7 @@ public final class PackManager {
         if (wantsDeferred()) {
             runDeferred();
         }
-        if (runner != null && config.enabled && runner.hasTranslucentStage() && !deferredCapturedDepth()) {
+        if (runner != null && on() && runner.hasTranslucentStage() && !deferredCapturedDepth()) {
             try {
                 runner.captureDepthBeforeTranslucents(frameCamera);
             } catch (RuntimeException e) {
@@ -422,7 +502,7 @@ public final class PackManager {
 
     /** Whether the deferred programs still have to run this frame. */
     public boolean wantsDeferred() {
-        return runner != null && config.enabled && runner.hasDeferred() && runner.buffersReady() && !deferredRan
+        return runner != null && on() && runner.hasDeferred() && runner.buffersReady() && !deferredRan
             && frameCamera != null;
     }
 

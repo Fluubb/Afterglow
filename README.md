@@ -51,6 +51,30 @@ If only a pack's gbuffer programs fail, the pack still runs its `composite` and 
 the gbuffer programs were skipped.
 If only its shadow program fails, the pack runs without shadows and chat says so.
 
+## With other mods
+
+Tried with Iris 1.11.7, Sodium 0.9.2, Lithium 0.26.2 and Fabric API 0.162.0 for 26.3, one pack by a lake.
+
+**Iris.** The two mods share the work by graphics API. Iris runs only on OpenGL: with the game set to Vulkan it
+leaves its own renderer out at start-up. Afterglow follows Iris's decision.
+
+- On OpenGL with Iris installed, Iris draws the shader pack and Afterglow loads nothing; its keys do nothing.
+- On Vulkan with Iris installed, Afterglow runs the pack chosen in Iris: the pack and the shaders switch from
+  `config/iris.properties`, and the pack's option changes from `shaderpacks/NAME.txt`. `"pack"` in
+  `config/afterglow.json` is not used then. `"options"` there are laid over Iris's, for a setting only Afterglow
+  needs, and `"enabled"` (the toggle key) still switches Afterglow off on its own.
+- A change to Iris's files is picked up within about a second, without the reload key.
+- Iris's shader pack screen does not open on Vulkan (Iris offers to switch to OpenGL in its place), so a pack
+  is chosen and its options set while the game is on OpenGL. Afterglow has no screen of its own yet.
+- If Iris is installed but has never written `config/iris.properties`, the pack comes from `afterglow.json`.
+
+**Lithium.** Nothing changes.
+
+**Sodium.** Not supported yet. Nothing crashes, but Sodium draws terrain through its own pipelines, which
+Afterglow leaves alone: on Vulkan the terrain and water are not shaded by the pack and cast no shadows, while the
+sky, entities, the hand, particles and the full-screen programs run. On OpenGL with Sodium and without Iris the
+screen is black while a pack is on; switch the pack off with the toggle key.
+
 ## Build
 
     ./gradlew build        # mod jar in build/libs
