@@ -70,10 +70,24 @@ leaves its own renderer out at start-up. Afterglow follows Iris's decision.
 
 **Lithium.** Nothing changes.
 
-**Sodium.** Not supported yet. Nothing crashes, but Sodium draws terrain through its own pipelines, which
-Afterglow leaves alone: on Vulkan the terrain and water are not shaded by the pack and cast no shadows, while the
-sky, entities, the hand, particles and the full-screen programs run. On OpenGL with Sodium and without Iris the
-screen is black while a pack is on; switch the pack off with the toggle key.
+**Sodium.** Its terrain is drawn by the pack's programs, on Vulkan and on OpenGL: `gbuffers_terrain` for its
+solid and cutout pipelines and `gbuffers_water` for its translucent one, with the normal, the tangent, the
+mid-texture coordinate and the block ID a pack reads. Seen with Complementary by the lake on both graphics APIs,
+where the picture is the one Afterglow draws without Sodium, and with `afterglow-terrain-test`, whose four panels
+match the ones drawn without Sodium (the normals exactly; block IDs and tangents but for a fraction of a percent
+of pixels).
+
+- **Terrain casts no shadows with Sodium yet.** The shadow pass draws the game's own terrain sections, and with
+  Sodium there are none: the shadow map stays empty and a pack lights everything as if nothing were in the way.
+- How it works: Sodium's terrain vertex is given sixteen more bytes (20 to 36) for those four values, written as
+  each quad is meshed. This is decided once at start-up and stays whether a pack is on or off, so Sodium's
+  terrain takes more graphics memory with Afterglow installed. Sodium's own shader ignores the added bytes.
+- It rests on three hooks into Sodium 0.9.2 and on the layout of its vertex and uniforms. Each hook is optional:
+  if a Sodium update moves one, its terrain goes back to Sodium's own shader and the rest of the pack still runs.
+- When Iris is the one running packs (OpenGL), Sodium's vertex is left as Iris wants it.
+- A pack's terrain program is compiled for Sodium's pipelines the first time each is bound, during that frame.
+- Not looked at: chunk fade-in (the pack's program does not fade), Sodium with improved transparency on, and
+  anything in motion.
 
 ## Build
 
