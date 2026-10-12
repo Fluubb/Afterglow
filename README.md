@@ -38,9 +38,17 @@ options screen is not supported.
 ## Use
 
 1. Put a pack folder or zip in `shaderpacks/` in the game directory.
-2. Set `"pack"` in `config/afterglow.json` to its file name.
-3. In a world, F9 reloads the pack and F10 turns the effect on and off. Change the keys with `reloadKey` and
-   `toggleKey` in the config file; the values are SDL scancodes (66 is F9, 67 is F10).
+2. In a world, press F8 for the shader pack screen, pick the pack and press Done. The screen lists every zip
+   and every folder with a `shaders` folder in it, has a button that switches shaders on and off, and applies the
+   choice on Done (or on a double click). The choice is kept as `"pack"` and `"enabled"` in
+   `config/afterglow.json`, which can also be set by hand.
+3. F9 reloads the pack and F10 turns the effect on and off. Change the keys with `menuKey`, `reloadKey` and
+   `toggleKey` in the config file; the values are SDL scancodes (65 is F8, 66 is F9, 67 is F10).
+
+The screen opens only in a world, and it does not change a pack's options yet. It has been seen open with four
+packs listed; picking a pack was tested through a developer option that makes the same call as Done
+(`-Dafterglow.packScreen=pick:NAME`; `-Dafterglow.packScreen=open` opens the screen a few seconds into the
+world), not by clicking.
 
 A pack's options are listed in `config/afterglow-options.txt` after it loads. To change one, add it under
 `"options"` in `config/afterglow.json`, for example `"options": {"SHADOW_QUALITY": "-1"}`, and press F9.
@@ -64,8 +72,10 @@ leaves its own renderer out at start-up. Afterglow follows Iris's decision.
   `config/afterglow.json` is not used then. `"options"` there are laid over Iris's, for a setting only Afterglow
   needs, and `"enabled"` (the toggle key) still switches Afterglow off on its own.
 - A change to Iris's files is picked up within about a second, without the reload key.
-- Iris's shader pack screen does not open on Vulkan (Iris offers to switch to OpenGL in its place), so a pack
-  is chosen and its options set while the game is on OpenGL. Afterglow has no screen of its own yet.
+- Iris's shader pack screen does not open on Vulkan (Iris offers to switch to OpenGL in its place). Afterglow's
+  own screen (F8) does, and with Iris installed it writes the choice into `config/iris.properties`, keeping the
+  file's other lines, so that Iris runs the same pack when the game is next on OpenGL. A pack's options are
+  still set in Iris's screen, on OpenGL.
 - If Iris is installed but has never written `config/iris.properties`, the pack comes from `afterglow.json`.
 
 **Lithium.** Nothing changes.

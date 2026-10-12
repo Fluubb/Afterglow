@@ -42,6 +42,13 @@ public final class PackManager {
     private boolean depthCaptured;
     private boolean reloadKeyWasDown;
     private boolean toggleKeyWasDown;
+    private boolean menuKeyWasDown;
+    /**
+     * -Dafterglow.packScreen=open shows the shader pack screen a few seconds into the world, and
+     * -Dafterglow.packScreen=pick:NAME makes the choice that screen would, without anyone at the keyboard.
+     */
+    private static final String SCREEN_TEST = System.getProperty("afterglow.packScreen", "");
+    private int framesForScreenTest;
     private String pendingMessage;
     private String pendingWarning;
     private static final String CONFIG_UNREADABLE =
@@ -325,8 +332,76 @@ public final class PackManager {
                 BlockIds.clear();
             }
         }
+        boolean menuDown = InputConstants.isKeyDown(config.menuKey);
+        boolean testOpens = !SCREEN_TEST.isEmpty() && ++framesForScreenTest == 300;
+        Minecraft mc = Minecraft.getInstance();
+        if ((menuDown && !menuKeyWasDown || testOpens && SCREEN_TEST.equals("open")) && mc.gui.screen() == null) {
+            mc.gui.setScreen(new PackScreen(this));
+        }
+        if (testOpens && SCREEN_TEST.startsWith("pick:")) {
+            choose(SCREEN_TEST.substring(5), true);
+        }
         reloadKeyWasDown = reloadDown;
         toggleKeyWasDown = toggleDown;
+        menuKeyWasDown = menuDown;
+    }
+
+    // ---- the shader pack screen ----
+
+    /** The packs in the shaderpacks folder. */
+    List<String> availablePacks() {
+        return dev.afterglow.core.PackList.find(shaderpacks);
+    }
+
+    /** The pack in use, by its name in the shaderpacks folder; empty for none. */
+    String currentPack() {
+        return packName;
+    }
+
+    boolean shadersOn() {
+        return on();
+    }
+
+    /** One line under the list: where the choice is kept. */
+    String screenNote() {
+        return IrisCompat.INSTALLED ? "The choice is shared with Iris, which runs it on OpenGL"
+            : "Pack options are set in config/afterglow.json";
+    }
+
+    /**
+     * Takes a choice made on the screen: kept in Iris's file when Iris is installed, so both mods run the same
+     * pack, and in afterglow.json otherwise.
+     */
+    void choose(String pack, boolean enabled) {
+        boolean packChanged = !pack.equals(packName);
+        boolean wasOn = on();
+        config.enabled = enabled;
+        if (IrisCompat.INSTALLED) {
+            try {
+                IrisSelection.write(irisFile, pack, enabled);
+            } catch (IOException | RuntimeException e) {
+                AfterglowMod.LOGGER.error("Could not write {}", irisFile, e);
+                pendingMessage = "the choice could not be saved for Iris: " + e.getMessage() + " (see the log)";
+                return;
+            }
+        } else {
+            config.pack = pack;
+        }
+        if (!configUnreadable) {
+            config.save(configFile);
+        }
+        readSelection();
+        if (packChanged) {
+            requestReload();
+        } else if (on() != wasOn) {
+            pendingMessage = on() ? "enabled" : "disabled";
+            // Block IDs live in the chunk meshes: they follow the pack on and off.
+            if (on() && runner != null) {
+                BlockIds.install(activeTable);
+            } else {
+                BlockIds.clear();
+            }
+        }
     }
 
     private void reload() {

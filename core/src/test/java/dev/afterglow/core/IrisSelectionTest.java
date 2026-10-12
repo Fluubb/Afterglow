@@ -77,6 +77,32 @@ class IrisSelectionTest {
     }
 
     @Test
+    void aChoiceIsWrittenWhereIrisReadsItAndTheOtherLinesAreKept() throws IOException {
+        Path file = config("enableShaders=false\nmaxShadowRenderDistance=32\nshaderPack=Old.zip\ncolorSpace=SRGB\n");
+        IrisSelection.write(file, "New Pack.zip", true);
+        assertEquals(new IrisSelection("New Pack.zip", true, Map.of()), IrisSelection.read(file, dir));
+        String text = Files.readString(file);
+        assertTrue(text.contains("maxShadowRenderDistance=32"), text);
+        assertTrue(text.contains("colorSpace=SRGB"), text);
+        IrisSelection.write(file, "", false);
+        assertEquals(new IrisSelection("", false, Map.of()), IrisSelection.read(file, dir));
+    }
+
+    @Test
+    void aChoiceMakesTheFileWhenThereIsNone() throws IOException {
+        Path file = dir.resolve("config").resolve("iris.properties");
+        IrisSelection.write(file, "Pack.zip", true);
+        assertEquals(new IrisSelection("Pack.zip", true, Map.of()), IrisSelection.read(file, dir));
+    }
+
+    @Test
+    void aFileThatCannotBeReadIsNotWrittenOver() throws IOException {
+        Path file = config("shaderPack=\\u12\n");
+        assertThrows(IOException.class, () -> IrisSelection.write(file, "Pack.zip", true));
+        assertEquals("shaderPack=\\u12\n", Files.readString(file));
+    }
+
+    @Test
     void theBackendTheGameIsSetToStartOn() throws IOException {
         Path options = dir.resolve("options.txt");
         assertFalse(IrisSelection.prefersVulkan(options));

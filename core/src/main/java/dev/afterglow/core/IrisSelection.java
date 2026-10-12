@@ -38,6 +38,26 @@ public record IrisSelection(String pack, boolean enabled, Map<String, String> op
         return new IrisSelection(pack, enabled, options);
     }
 
+    /**
+     * Writes a choice of pack and the shaders switch into Iris's config file, keeping every other line of it, so
+     * that Iris and Afterglow go on agreeing. Makes the file when there is none.
+     */
+    public static void write(Path configFile, String pack, boolean enabled) throws IOException {
+        Properties config = load(configFile);
+        if (config == null) {
+            if (Files.isRegularFile(configFile)) {
+                throw new IOException(configFile.getFileName() + " cannot be read, so it is left as it is");
+            }
+            config = new Properties();
+        }
+        config.setProperty("shaderPack", pack);
+        config.setProperty("enableShaders", Boolean.toString(enabled));
+        Files.createDirectories(configFile.getParent());
+        try (java.io.Writer writer = Files.newBufferedWriter(configFile, StandardCharsets.ISO_8859_1)) {
+            config.store(writer, "This file stores configuration options for Iris, such as the currently active shaderpack");
+        }
+    }
+
     /** A number that changes when either of the files a selection is read from does. */
     public static long stamp(Path configFile, Path shaderpacks, String pack) {
         return modified(configFile) * 31 + (pack.isEmpty() ? 0 : modified(optionFile(shaderpacks, pack)));

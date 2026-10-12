@@ -21,6 +21,8 @@ public final class AfterglowConfig {
     /** Key codes as used by InputConstants (SDL scancodes). 66 is F9, 67 is F10. */
     public int reloadKey = 66;
     public int toggleKey = 67;
+    /** Opens the shader pack screen. 65 is F8. */
+    public int menuKey = 65;
     /** Shader pack option overrides, by option name. See config/afterglow-options.txt for the loaded pack's options. */
     public Map<String, String> options = new LinkedHashMap<>();
     /** Extra macros to define for pack sources, and standard macros to leave out. For experiments. */
