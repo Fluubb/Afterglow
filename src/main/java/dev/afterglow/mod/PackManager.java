@@ -49,6 +49,11 @@ public final class PackManager {
      */
     private static final String SCREEN_TEST = System.getProperty("afterglow.packScreen", "");
     private int framesForScreenTest;
+    /** The options of the pack that was read last, what they are set to, and the pack's names for them. */
+    private List<dev.afterglow.core.PackOptions.Option> loadedOptions = List.of();
+    private java.util.Map<String, String> loadedValues = java.util.Map.of();
+    private dev.afterglow.core.PackLabels loadedLabels = dev.afterglow.core.PackLabels.NONE;
+    private String optionsOf = "";
     private String pendingMessage;
     private String pendingWarning;
     private static final String CONFIG_UNREADABLE =
@@ -341,6 +346,19 @@ public final class PackManager {
         if (testOpens && SCREEN_TEST.startsWith("pick:")) {
             choose(SCREEN_TEST.substring(5), true);
         }
+        if (testOpens && SCREEN_TEST.equals("options") && mc.gui.screen() == null && hasOptions()) {
+            mc.gui.setScreen(new PackOptionsScreen(null, this));
+        }
+        if (testOpens && SCREEN_TEST.startsWith("option:") && hasOptions()) {
+            // NAME=VALUE: every other option stays as it is.
+            java.util.Map<String, String> values = new java.util.LinkedHashMap<>();
+            for (dev.afterglow.core.PackOptions.Option option : loadedOptions) {
+                values.put(option.name(), optionValue(option));
+            }
+            String[] pair = SCREEN_TEST.substring(7).split("=", 2);
+            values.put(pair[0], pair[1]);
+            applyOptions(values);
+        }
         reloadKeyWasDown = reloadDown;
         toggleKeyWasDown = toggleDown;
         menuKeyWasDown = menuDown;
@@ -362,10 +380,65 @@ public final class PackManager {
         return on();
     }
 
+    /** True when the pack in use has been read and has options to show. */
+    boolean hasOptions() {
+        return !packName.isEmpty() && optionsOf.equals(packName) && !loadedOptions.isEmpty();
+    }
+
+    List<dev.afterglow.core.PackOptions.Option> packOptions() {
+        return loadedOptions;
+    }
+
+    dev.afterglow.core.PackLabels packLabels() {
+        return loadedLabels;
+    }
+
+    /** What an option of the loaded pack is set to. */
+    String optionValue(dev.afterglow.core.PackOptions.Option option) {
+        return loadedValues.getOrDefault(option.name(), option.defaultValue());
+    }
+
+    /**
+     * Takes every option's value from the options screen. What differs from the pack's default is kept: in the
+     * file Iris keeps a pack's options in when Iris is installed, and under "options" in afterglow.json otherwise.
+     */
+    void applyOptions(java.util.Map<String, String> values) {
+        java.util.Map<String, String> changed = new java.util.LinkedHashMap<>();
+        for (dev.afterglow.core.PackOptions.Option option : loadedOptions) {
+            String value = values.get(option.name());
+            if (value != null && !value.equals(option.defaultValue()) && option.allowed().contains(value)) {
+                changed.put(option.name(), value);
+            }
+        }
+        if (changed.equals(loadedValues)) {
+            return;
+        }
+        // An option set on the screen is no longer set by hand as well, wherever it is kept.
+        for (dev.afterglow.core.PackOptions.Option option : loadedOptions) {
+            config.options.remove(option.name());
+        }
+        if (IrisCompat.INSTALLED && selection != null) {
+            try {
+                IrisSelection.writeOptions(shaderpacks, packName, changed);
+            } catch (IOException | RuntimeException e) {
+                AfterglowMod.LOGGER.error("Could not write the options of {} for Iris", packName, e);
+                pendingMessage = "the options could not be saved for Iris: " + e.getMessage() + " (see the log)";
+                return;
+            }
+        } else {
+            config.options.putAll(changed);
+        }
+        if (!configUnreadable) {
+            config.save(configFile);
+        }
+        readSelection();
+        requestReload();
+    }
+
     /** One line under the list: where the choice is kept. */
     String screenNote() {
-        return IrisCompat.INSTALLED ? "The choice is shared with Iris, which runs it on OpenGL"
-            : "Pack options are set in config/afterglow.json";
+        return IrisCompat.INSTALLED ? "The choice and the options are shared with Iris, which runs them on OpenGL"
+            : "The choice and the options are kept in config/afterglow.json";
     }
 
     /**
@@ -429,6 +502,10 @@ public final class PackManager {
             // The options are known once the pack is read: report them even if a program then fails to compile,
             // because switching an option off is how a player gets past a feature Afterglow lacks.
             writeOptionReport(pack);
+            loadedOptions = pack.options().options();
+            loadedValues = pack.acceptedOverrides();
+            loadedLabels = dev.afterglow.core.PackLabels.read(files);
+            optionsOf = packName;
             List<String> rejected = pack.warnings().stream().filter(w -> w.startsWith("option ")).toList();
             if (!rejected.isEmpty()) {
                 pendingWarning = rejected.size() == 1 ? rejected.get(0)

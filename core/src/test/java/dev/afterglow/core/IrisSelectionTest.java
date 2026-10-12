@@ -103,6 +103,18 @@ class IrisSelectionTest {
     }
 
     @Test
+    void optionChangesAreWrittenWhereIrisReadsThem() throws IOException {
+        Path file = config("shaderPack=Pack.zip\n");
+        IrisSelection.writeOptions(dir, "Pack.zip", Map.of("SHADOW_QUALITY", "-1", "BLOOM", "false"));
+        assertEquals(Map.of("SHADOW_QUALITY", "-1", "BLOOM", "false"), IrisSelection.read(file, dir).options());
+        IrisSelection.writeOptions(dir, "Pack.zip", Map.of());
+        assertFalse(Files.exists(dir.resolve("Pack.zip.txt")));
+        assertEquals(Map.of(), IrisSelection.read(file, dir).options());
+        // Nothing to remove is not an error.
+        IrisSelection.writeOptions(dir, "Pack.zip", Map.of());
+    }
+
+    @Test
     void theBackendTheGameIsSetToStartOn() throws IOException {
         Path options = dir.resolve("options.txt");
         assertFalse(IrisSelection.prefersVulkan(options));

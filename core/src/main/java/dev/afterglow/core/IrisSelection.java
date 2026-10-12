@@ -58,6 +58,23 @@ public record IrisSelection(String pack, boolean enabled, Map<String, String> op
         }
     }
 
+    /**
+     * Writes a pack's option changes where Iris keeps them: every option that differs from the pack's default,
+     * and nothing else. With no changes the file is removed, as a pack never configured has none.
+     */
+    public static void writeOptions(Path shaderpacks, String pack, Map<String, String> changed) throws IOException {
+        Path file = optionFile(shaderpacks, pack);
+        if (changed.isEmpty()) {
+            Files.deleteIfExists(file);
+            return;
+        }
+        Properties options = new Properties();
+        changed.forEach(options::setProperty);
+        try (java.io.Writer writer = Files.newBufferedWriter(file, StandardCharsets.ISO_8859_1)) {
+            options.store(writer, null);
+        }
+    }
+
     /** A number that changes when either of the files a selection is read from does. */
     public static long stamp(Path configFile, Path shaderpacks, String pack) {
         return modified(configFile) * 31 + (pack.isEmpty() ? 0 : modified(optionFile(shaderpacks, pack)));

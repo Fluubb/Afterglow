@@ -45,10 +45,20 @@ options screen is not supported.
 3. F9 reloads the pack and F10 turns the effect on and off. Change the keys with `menuKey`, `reloadKey` and
    `toggleKey` in the config file; the values are SDL scancodes (65 is F8, 66 is F9, 67 is F10).
 
-The screen opens only in a world, and it does not change a pack's options yet. It has been seen open with four
-packs listed; picking a pack was tested through a developer option that makes the same call as Done
-(`-Dafterglow.packScreen=pick:NAME`; `-Dafterglow.packScreen=open` opens the screen a few seconds into the
-world), not by clicking.
+"Options..." on that screen lists the options of the pack in use, one to a row, under the names the pack gives
+them in its `shaders/lang/en_US.lang` (the name of the define where it gives none). The button on a row steps
+through the option's values, and the right mouse button steps back; an option that is not at the pack's default
+is yellow; the box at the top searches names and labels; "Reset All" puts every option back. Done applies them
+and reloads the pack. What differs from the defaults is kept under `"options"` in `config/afterglow.json`.
+
+- The options are one flat list: the pack's own screens and sub-screens (`screen=` in `shaders.properties`),
+  its profiles and its sliders are not used.
+- Only the pack in use has options to show. Pick another pack and press Done first.
+- Both screens open only in a world.
+- The pack screen was clicked through by the user. The options screen has been seen open with Complementary's
+  options and labels; setting an option was tested through a developer option that makes the same call as Done
+  (`-Dafterglow.packScreen=option:NAME=VALUE`), not by clicking. `-Dafterglow.packScreen=open` and `=options`
+  open the screens a few seconds into the world, and `=pick:NAME` chooses a pack.
 
 A pack's options are listed in `config/afterglow-options.txt` after it loads. To change one, add it under
 `"options"` in `config/afterglow.json`, for example `"options": {"SHADOW_QUALITY": "-1"}`, and press F9.
@@ -74,8 +84,9 @@ leaves its own renderer out at start-up. Afterglow follows Iris's decision.
 - A change to Iris's files is picked up within about a second, without the reload key.
 - Iris's shader pack screen does not open on Vulkan (Iris offers to switch to OpenGL in its place). Afterglow's
   own screen (F8) does, and with Iris installed it writes the choice into `config/iris.properties`, keeping the
-  file's other lines, so that Iris runs the same pack when the game is next on OpenGL. A pack's options are
-  still set in Iris's screen, on OpenGL.
+  file's other lines, so that Iris runs the same pack when the game is next on OpenGL. A pack's options set on
+  Afterglow's screen go where Iris keeps them (`shaderpacks/NAME.txt`), and an option set there is taken out of
+  `"options"` in `afterglow.json`.
 - If Iris is installed but has never written `config/iris.properties`, the pack comes from `afterglow.json`.
 
 **Lithium.** Nothing changes.
