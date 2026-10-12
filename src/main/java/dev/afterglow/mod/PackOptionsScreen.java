@@ -1,12 +1,9 @@
 package dev.afterglow.mod;
 
-import dev.afterglow.core.PackLabels;
 import dev.afterglow.core.PackOptions;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -24,34 +21,28 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The options of the loaded pack, one to a row: its name and a button that steps through its values (the right
- * mouse button steps back). An option that is not at the pack's default is shown in yellow. Applied on Done.
+ * Every option of the loaded pack in one list that can be searched, one to a row: its name and a button that
+ * steps through its values (the right mouse button steps back). An option that is not at the pack's default is
+ * shown in yellow. It is the whole options screen for a pack that lays out none of its own, and "All Options"
+ * for one that does.
  */
 final class PackOptionsScreen extends Screen {
     private static final int FOOTER_HEIGHT = 33;
     private static final int BUTTON_WIDTH = 130;
-    private static final int CHANGED = 0xFFFFFF55;
-    private static final int PLAIN = 0xFFFFFFFF;
 
     private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
     private final Screen parent;
-    private final PackManager packs;
-    private final List<PackOptions.Option> options;
-    private final PackLabels labels;
-    /** Every option's value as the screen has it now, by name. */
-    private final Map<String, String> values = new LinkedHashMap<>();
+    private final OptionEdits edits;
+    /** True when leaving this screen applies the changes; false when a screen under it does. */
+    private final boolean applies;
     private OptionList list;
     private EditBox search;
 
-    PackOptionsScreen(Screen parent, PackManager packs) {
-        super(Component.literal("Options of " + packs.currentPack()));
+    PackOptionsScreen(Screen parent, OptionEdits edits, boolean applies) {
+        super(Component.literal((applies ? "Options of " : "All options of ") + edits.packName));
         this.parent = parent;
-        this.packs = packs;
-        this.options = packs.packOptions();
-        this.labels = packs.packLabels();
-        for (PackOptions.Option option : options) {
-            values.put(option.name(), packs.optionValue(option));
-        }
+        this.edits = edits;
+        this.applies = applies;
         this.layout.setFooterHeight(FOOTER_HEIGHT);
     }
 
@@ -60,10 +51,8 @@ final class PackOptionsScreen extends Screen {
         LinearLayout header = layout.addToHeader(LinearLayout.vertical().spacing(4));
         header.defaultCellSetting().alignHorizontallyCenter();
         header.addChild(new StringWidget(title, font));
-        String typed = search == null ? "" : search.getValue();
         search = header.addChild(new EditBox(font, 0, 0, 200, 15, Component.empty()));
         search.setHint(Component.literal("Search..."));
-        search.setValue(typed);
         search.setResponder(text -> {
             if (list != null) {
                 list.show(text);
@@ -71,18 +60,13 @@ final class PackOptionsScreen extends Screen {
         });
         layout.setHeaderHeight(12 + 9 + 15);
         list = layout.addToContents(new OptionList(minecraft));
-        list.show(typed);
+        list.show("");
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
         buttons.addChild(Button.builder(Component.literal("Reset All"), button -> {
-            for (PackOptions.Option option : options) {
-                values.put(option.name(), option.defaultValue());
-            }
+            edits.resetAll();
             list.show(search.getValue());
         }).build());
-        buttons.addChild(Button.builder(CommonComponents.GUI_DONE, button -> {
-            packs.applyOptions(values);
-            onClose();
-        }).build());
+        buttons.addChild(Button.builder(applies ? CommonComponents.GUI_DONE : CommonComponents.GUI_BACK, button -> onClose()).build());
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
     }
@@ -106,6 +90,9 @@ final class PackOptionsScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (applies) {
+            edits.apply();
+        }
         minecraft.gui.setScreen(parent);
     }
 
@@ -118,9 +105,9 @@ final class PackOptionsScreen extends Screen {
         void show(String text) {
             String wanted = text.toLowerCase(Locale.ROOT);
             List<Row> rows = new ArrayList<>();
-            for (PackOptions.Option option : options) {
+            for (PackOptions.Option option : edits.options) {
                 if (wanted.isEmpty() || option.name().toLowerCase(Locale.ROOT).contains(wanted)
-                        || labels.option(option.name()).toLowerCase(Locale.ROOT).contains(wanted)) {
+                        || edits.labels.option(option.name()).toLowerCase(Locale.ROOT).contains(wanted)) {
                     rows.add(new Row(option));
                 }
             }
@@ -140,32 +127,26 @@ final class PackOptionsScreen extends Screen {
             Row(PackOptions.Option option) {
                 this.option = option;
                 this.button = Button.builder(Component.empty(), pressed -> step(1)).width(BUTTON_WIDTH).build();
-                String comment = labels.comment(option.name());
+                String comment = edits.labels.comment(option.name());
                 button.setTooltip(Tooltip.create(Component.literal(comment.isEmpty() ? option.name() : option.name() + ": " + comment)));
                 refresh();
             }
 
-            private boolean changed() {
-                return !values.get(option.name()).equals(option.defaultValue());
-            }
-
             private void step(int by) {
-                List<String> allowed = option.allowed();
-                int at = allowed.indexOf(values.get(option.name()));
-                values.put(option.name(), allowed.get(Math.floorMod(at + by, allowed.size())));
+                edits.step(option, by);
                 refresh();
             }
 
             private void refresh() {
-                String value = values.get(option.name());
-                String shown = option.toggle() ? (value.equals("true") ? "On" : "Off") : labels.value(option.name(), value);
-                button.setMessage(Component.literal(shown).withColor(changed() ? CHANGED : PLAIN));
+                button.setMessage(Component.literal(edits.valueText(option))
+                    .withColor(edits.changed(option) ? OptionEdits.CHANGED : OptionEdits.PLAIN));
             }
 
             @Override
             public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
-                String label = font.plainSubstrByWidth(labels.option(option.name()), getContentWidth() - BUTTON_WIDTH - 8);
-                graphics.text(font, label, getContentX(), getContentYMiddle() - 9 / 2, changed() ? CHANGED : PLAIN);
+                String label = font.plainSubstrByWidth(edits.labels.option(option.name()), getContentWidth() - BUTTON_WIDTH - 8);
+                graphics.text(font, label, getContentX(), getContentYMiddle() - 9 / 2,
+                    edits.changed(option) ? OptionEdits.CHANGED : OptionEdits.PLAIN);
                 button.setX(getContentRight() - BUTTON_WIDTH);
                 button.setY(getContentY() + (getContentHeight() - button.getHeight()) / 2);
                 button.extractRenderState(graphics, mouseX, mouseY, a);

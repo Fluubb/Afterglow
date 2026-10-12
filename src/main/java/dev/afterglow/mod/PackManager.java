@@ -53,6 +53,7 @@ public final class PackManager {
     private List<dev.afterglow.core.PackOptions.Option> loadedOptions = List.of();
     private java.util.Map<String, String> loadedValues = java.util.Map.of();
     private dev.afterglow.core.PackLabels loadedLabels = dev.afterglow.core.PackLabels.NONE;
+    private dev.afterglow.core.PackScreens loadedScreens = dev.afterglow.core.PackScreens.NONE;
     private String optionsOf = "";
     private String pendingMessage;
     private String pendingWarning;
@@ -347,7 +348,17 @@ public final class PackManager {
             choose(SCREEN_TEST.substring(5), true);
         }
         if (testOpens && SCREEN_TEST.equals("options") && mc.gui.screen() == null && hasOptions()) {
-            mc.gui.setScreen(new PackOptionsScreen(null, this));
+            mc.gui.setScreen(optionsScreen(null));
+        }
+        if (testOpens && SCREEN_TEST.startsWith("page:") && mc.gui.screen() == null && hasOptions()
+                && loadedScreens.page(SCREEN_TEST.substring(5)) != null) {
+            mc.gui.setScreen(new PackPagesScreen(null, edits(), SCREEN_TEST.substring(5)));
+        }
+        if (testOpens && SCREEN_TEST.equals("profile") && hasOptions()) {
+            OptionEdits edits = edits();
+            edits.nextProfile();
+            AfterglowMod.LOGGER.info("The next profile is {}", edits.profileText());
+            edits.apply();
         }
         if (testOpens && SCREEN_TEST.startsWith("option:") && hasOptions()) {
             // NAME=VALUE: every other option stays as it is.
@@ -385,12 +396,16 @@ public final class PackManager {
         return !packName.isEmpty() && optionsOf.equals(packName) && !loadedOptions.isEmpty();
     }
 
-    List<dev.afterglow.core.PackOptions.Option> packOptions() {
-        return loadedOptions;
+    /** The loaded pack's options, to be changed on a screen and applied when it is left. */
+    OptionEdits edits() {
+        return new OptionEdits(this, packName, loadedOptions, loadedValues, loadedLabels, loadedScreens);
     }
 
-    dev.afterglow.core.PackLabels packLabels() {
-        return loadedLabels;
+    /** The pack's own main options screen when it lays one out, else the list of all its options. */
+    net.minecraft.client.gui.screens.Screen optionsScreen(net.minecraft.client.gui.screens.Screen parent) {
+        OptionEdits edits = edits();
+        return edits.screens.hasPages() ? new PackPagesScreen(parent, edits, dev.afterglow.core.PackScreens.MAIN)
+            : new PackOptionsScreen(parent, edits, true);
     }
 
     /** What an option of the loaded pack is set to. */
@@ -505,6 +520,7 @@ public final class PackManager {
             loadedOptions = pack.options().options();
             loadedValues = pack.acceptedOverrides();
             loadedLabels = dev.afterglow.core.PackLabels.read(files);
+            loadedScreens = dev.afterglow.core.PackScreens.parse(files.read("shaders/shaders.properties").orElse(null));
             optionsOf = packName;
             List<String> rejected = pack.warnings().stream().filter(w -> w.startsWith("option ")).toList();
             if (!rejected.isEmpty()) {

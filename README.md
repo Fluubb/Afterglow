@@ -45,20 +45,31 @@ options screen is not supported.
 3. F9 reloads the pack and F10 turns the effect on and off. Change the keys with `menuKey`, `reloadKey` and
    `toggleKey` in the config file; the values are SDL scancodes (65 is F8, 66 is F9, 67 is F10).
 
-"Options..." on that screen lists the options of the pack in use, one to a row, under the names the pack gives
-them in its `shaders/lang/en_US.lang` (the name of the define where it gives none). The button on a row steps
-through the option's values, and the right mouse button steps back; an option that is not at the pack's default
-is yellow; the box at the top searches names and labels; "Reset All" puts every option back. Done applies them
-and reloads the pack. What differs from the defaults is kept under `"options"` in `config/afterglow.json`.
+"Options..." on that screen opens the options of the pack in use, laid out as the pack asks in its
+`shaders.properties`: its main screen (`screen=`) as a grid with the pack's number of columns, buttons that
+open its further screens (`screen.NAME=`), and its profile button. Names are the ones the pack gives in its
+`shaders/lang/en_US.lang` (the name of the define where it gives none).
 
-- The options are one flat list: the pack's own screens and sub-screens (`screen=` in `shaders.properties`),
-  its profiles and its sliders are not used.
+- A button shows "Name: Value" and steps through the option's values; the right mouse button steps back. An
+  option the pack lists under `sliders=` is a slider with one stop for each value. An option that is not at the
+  pack's default is yellow.
+- "Profile: ..." names the first of the pack's profiles (`profile.NAME=`) that the options agree with, or
+  "Custom", and a click sets what the next profile sets. A profile may name other profiles.
+- "All Options" is every option in one list with a search box, for an option the pack shows on no screen, and it
+  is the whole options screen for a pack that lays out none. "Reset All" puts every option back.
+- Done on the main screen (or Escape) applies the changes and reloads the pack. What differs from the defaults
+  is kept under `"options"` in `config/afterglow.json`.
+- Only `#define` options are options here. One a pack declares as a constant (`const float shadowDistance`,
+  `shadowMapResolution`, `sunPathRotation`) cannot be changed: its place on a screen is left empty, and a profile's
+  setting for it is passed over, both in applying the profile and in telling which profile is in force.
+- A profile's `program.NAME` switches are passed over too, and `screen.NAME.comment` is not shown.
 - Only the pack in use has options to show. Pick another pack and press Done first.
-- Both screens open only in a world.
-- The pack screen was clicked through by the user. The options screen has been seen open with Complementary's
-  options and labels; setting an option was tested through a developer option that makes the same call as Done
-  (`-Dafterglow.packScreen=option:NAME=VALUE`), not by clicking. `-Dafterglow.packScreen=open` and `=options`
-  open the screens a few seconds into the world, and `=pick:NAME` chooses a pack.
+- All of these screens open only in a world.
+- The pack screen and the first options screen were clicked through by the user. The pack's own screens have
+  been seen open (Complementary's main screen and its performance screen, BSL's lighting screen with a slider),
+  and stepping Complementary from its High profile to Very High was tested through a developer option
+  (`-Dafterglow.packScreen=profile`), not by clicking. The others: `=open`, `=options`, `=page:NAME`,
+  `=pick:NAME` and `=option:NAME=VALUE`.
 
 A pack's options are listed in `config/afterglow-options.txt` after it loads. To change one, add it under
 `"options"` in `config/afterglow.json`, for example `"options": {"SHADOW_QUALITY": "-1"}`, and press F9.

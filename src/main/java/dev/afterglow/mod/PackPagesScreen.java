@@ -1,0 +1,276 @@
+package dev.afterglow.mod;
+
+import dev.afterglow.core.PackOptions;
+import dev.afterglow.core.PackScreens;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
+import net.minecraft.client.gui.layouts.LinearLayout;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+
+/**
+ * One of the pack's own option screens, laid out as the pack asks in shaders.properties: a grid of options,
+ * links to further screens, and the profile button. The main screen applies the changes when it is left; a
+ * screen under it only goes back.
+ */
+final class PackPagesScreen extends Screen {
+    private static final int FOOTER_HEIGHT = 33;
+    private static final int GAP = 6;
+    private static final int MAX_CELL = 160;
+    private static final int MIN_CELL = 70;
+
+    private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
+    private final Screen parent;
+    private final OptionEdits edits;
+    private final PackScreens.Page page;
+    private final boolean main;
+    private final List<Runnable> refreshers = new ArrayList<>();
+    private Grid grid;
+
+    PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
+        super(Component.literal(pageName.equals(PackScreens.MAIN) ? "Options of " + edits.packName : edits.labels.screen(pageName)));
+        this.parent = parent;
+        this.edits = edits;
+        this.page = edits.screens.page(pageName);
+        this.main = pageName.equals(PackScreens.MAIN);
+        this.layout.setFooterHeight(FOOTER_HEIGHT);
+    }
+
+    @Override
+    protected void init() {
+        layout.addTitleHeader(title, font);
+        grid = layout.addToContents(new Grid(minecraft));
+        LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
+        if (main) {
+            buttons.addChild(Button.builder(Component.literal("All Options"),
+                button -> minecraft.gui.setScreen(new PackOptionsScreen(this, edits, false))).width(100).build());
+            buttons.addChild(Button.builder(Component.literal("Reset All"), button -> {
+                edits.resetAll();
+                refresh();
+            }).width(100).build());
+            buttons.addChild(Button.builder(CommonComponents.GUI_DONE, button -> onClose()).width(100).build());
+        } else {
+            buttons.addChild(Button.builder(CommonComponents.GUI_BACK, button -> onClose()).width(200).build());
+        }
+        layout.visitWidgets(this::addRenderableWidget);
+        repositionElements();
+    }
+
+    /** Also run when a screen opened over this one is left: what was changed there shows here. */
+    @Override
+    protected void repositionElements() {
+        layout.arrangeElements();
+        if (grid != null) {
+            grid.updateSize(width, layout);
+        }
+        refresh();
+    }
+
+    private void refresh() {
+        refreshers.forEach(Runnable::run);
+    }
+
+    @Override
+    public void onClose() {
+        if (main) {
+            edits.apply();
+        }
+        minecraft.gui.setScreen(parent);
+    }
+
+    private int columns() {
+        return Math.max(1, page.columns());
+    }
+
+    private int cellWidth() {
+        int columns = columns();
+        return Math.max(MIN_CELL, Math.min(MAX_CELL, (width - 40 - (columns - 1) * GAP) / columns));
+    }
+
+    /** The page's cells in order: a widget, or null for an empty cell. */
+    private List<AbstractWidget> cells() {
+        List<AbstractWidget> cells = new ArrayList<>();
+        for (PackScreens.Item item : page.items()) {
+            switch (item.kind()) {
+                case EMPTY -> cells.add(null);
+                case PROFILE -> {
+                    if (!edits.screens.profileNames().isEmpty()) {
+                        Button button = Button.builder(Component.empty(), pressed -> {
+                            edits.nextProfile();
+                            refresh();
+                        }).build();
+                        refreshers.add(() -> button.setMessage(Component.literal("Profile: " + edits.profileText())));
+                        cells.add(button);
+                    }
+                }
+                case LINK -> {
+                    if (edits.screens.page(item.name()) != null) {
+                        cells.add(Button.builder(Component.literal(edits.labels.screen(item.name()) + "..."),
+                            pressed -> minecraft.gui.setScreen(new PackPagesScreen(this, edits, item.name()))).build());
+                    }
+                }
+                case OPTION -> {
+                    // Something the pack names that is not an option here keeps its place, so the columns stay the pack's.
+                    PackOptions.Option option = edits.option(item.name());
+                    cells.add(option == null ? null : optionWidget(option));
+                }
+                case REST -> {
+                    List<String> names = new ArrayList<>();
+                    edits.options.forEach(option -> names.add(option.name()));
+                    for (String name : edits.screens.unplaced(names)) {
+                        cells.add(optionWidget(edits.option(name)));
+                    }
+                }
+            }
+        }
+        return cells;
+    }
+
+    private AbstractWidget optionWidget(PackOptions.Option option) {
+        AbstractWidget widget;
+        if (edits.screens.slider(option.name()) && !option.toggle() && option.allowed().size() > 1) {
+            OptionSlider slider = new OptionSlider(option);
+            refreshers.add(slider::refresh);
+            widget = slider;
+        } else {
+            Button button = Button.builder(Component.empty(), pressed -> {
+                edits.step(option, 1);
+                refresh();
+            }).build();
+            refreshers.add(() -> button.setMessage(edits.text(option)));
+            widget = new OptionButton(button, option).button;
+        }
+        String comment = edits.labels.comment(option.name());
+        widget.setTooltip(Tooltip.create(Component.literal(comment.isEmpty() ? option.name() : option.name() + ": " + comment)));
+        return widget;
+    }
+
+    /** Remembers which option a cycling button belongs to, for the right mouse button. */
+    private final List<OptionButton> optionButtons = new ArrayList<>();
+
+    private final class OptionButton {
+        final Button button;
+        final PackOptions.Option option;
+
+        OptionButton(Button button, PackOptions.Option option) {
+            this.button = button;
+            this.option = option;
+            optionButtons.add(this);
+        }
+    }
+
+    /** A slider with one stop for each value the option may take. */
+    private final class OptionSlider extends AbstractSliderButton {
+        private final PackOptions.Option option;
+
+        OptionSlider(PackOptions.Option option) {
+            super(0, 0, MAX_CELL, 20, Component.empty(), 0);
+            this.option = option;
+            refresh();
+        }
+
+        void refresh() {
+            int at = Math.max(0, option.allowed().indexOf(edits.value(option)));
+            value = at / (double) (option.allowed().size() - 1);
+            updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(edits.text(option));
+        }
+
+        @Override
+        protected void applyValue() {
+            int at = (int) Math.round(value * (option.allowed().size() - 1));
+            edits.set(option, option.allowed().get(Math.max(0, Math.min(option.allowed().size() - 1, at))));
+        }
+    }
+
+    private final class Grid extends ContainerObjectSelectionList<Grid.Row> {
+        Grid(Minecraft minecraft) {
+            super(minecraft, PackPagesScreen.this.width, PackPagesScreen.this.height - 33 - FOOTER_HEIGHT, 33, 24);
+            refreshers.clear();
+            optionButtons.clear();
+            List<AbstractWidget> cells = cells();
+            int columns = columns();
+            boolean any = false;
+            for (int start = 0; start < cells.size(); start += columns) {
+                List<AbstractWidget> row = new ArrayList<>(cells.subList(start, Math.min(cells.size(), start + columns)));
+                boolean empty = row.stream().allMatch(cell -> cell == null);
+                // Packs open a screen with a row of nothing; a list that scrolls has no use for it.
+                if (empty && !any) {
+                    continue;
+                }
+                any = true;
+                addEntry(new Row(row));
+            }
+        }
+
+        @Override
+        public int getRowWidth() {
+            return columns() * cellWidth() + (columns() - 1) * GAP + 8;
+        }
+
+        final class Row extends ContainerObjectSelectionList.Entry<Row> {
+            private final List<AbstractWidget> cells;
+            private final List<AbstractWidget> widgets;
+
+            Row(List<AbstractWidget> cells) {
+                this.cells = cells;
+                this.widgets = cells.stream().filter(cell -> cell != null).toList();
+            }
+
+            @Override
+            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
+                int cell = cellWidth();
+                for (int i = 0; i < cells.size(); i++) {
+                    AbstractWidget widget = cells.get(i);
+                    if (widget != null) {
+                        widget.setWidth(cell);
+                        widget.setX(getContentX() + i * (cell + GAP));
+                        widget.setY(getContentY() + (getContentHeight() - widget.getHeight()) / 2);
+                        widget.extractRenderState(graphics, mouseX, mouseY, a);
+                    }
+                }
+            }
+
+            @Override
+            public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+                if (event.button() == 1) {
+                    for (OptionButton candidate : optionButtons) {
+                        if (widgets.contains(candidate.button) && candidate.button.isMouseOver(event.x(), event.y())) {
+                            candidate.button.playDownSound(Minecraft.getInstance().getSoundManager());
+                            edits.step(candidate.option, -1);
+                            refresh();
+                            return true;
+                        }
+                    }
+                }
+                return super.mouseClicked(event, doubleClick);
+            }
+
+            @Override
+            public List<? extends GuiEventListener> children() {
+                return widgets;
+            }
+
+            @Override
+            public List<? extends NarratableEntry> narratables() {
+                return widgets;
+            }
+        }
+    }
+}

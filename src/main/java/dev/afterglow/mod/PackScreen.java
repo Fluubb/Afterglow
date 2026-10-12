@@ -47,7 +47,7 @@ final class PackScreen extends Screen {
             toggle.setMessage(toggleLabel());
         }).width(100).build());
         Button options = buttons.addChild(Button.builder(Component.literal("Options..."),
-            button -> minecraft.gui.setScreen(new PackOptionsScreen(this, packs))).width(100).build());
+            button -> minecraft.gui.setScreen(packs.optionsScreen(this))).width(100).build());
         // Only the pack in use has been read, so only its options are known.
         options.active = packs.hasOptions();
         buttons.addChild(Button.builder(CommonComponents.GUI_DONE, button -> done()).width(100).build());

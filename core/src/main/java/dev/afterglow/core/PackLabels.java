@@ -8,8 +8,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The names a pack gives its options and their values, from shaders/lang/en_US.lang: lines of the form
- * option.NAME=Label and value.NAME.VALUE=Label. A pack without the file, or an option without a line, keeps the
+ * The names a pack gives its options, their values, its option screens and its profiles, from
+ * shaders/lang/en_US.lang: lines of the form option.NAME=Label, value.NAME.VALUE=Label, screen.NAME=Label and
+ * profile.NAME=Label. A pack without the file, or an option without a line, keeps the
  * name of its define.
  */
 public final class PackLabels {
@@ -47,7 +48,7 @@ public final class PackLabels {
                 continue;
             }
             String key = stripped.substring(0, eq).strip();
-            if (key.startsWith("option.") || key.startsWith("value.")) {
+            if (key.startsWith("option.") || key.startsWith("value.") || key.startsWith("screen.") || key.startsWith("profile.")) {
                 // Colour and style codes are a section sign and one character.
                 String label = stripped.substring(eq + 1).strip().replaceAll("§.", "");
                 if (!label.isEmpty()) {
@@ -66,6 +67,16 @@ public final class PackLabels {
     /** The label of one value of an option, or the value itself. */
     public String value(String name, String value) {
         return lines.getOrDefault("value." + name + "." + value, value);
+    }
+
+    /** The label of one of the pack's option screens, or its name. */
+    public String screen(String name) {
+        return lines.getOrDefault("screen." + name, name);
+    }
+
+    /** The label of a profile, or its name. */
+    public String profile(String name) {
+        return lines.getOrDefault("profile." + name, name);
     }
 
     /** The pack's explanation of an option, or an empty string. */
