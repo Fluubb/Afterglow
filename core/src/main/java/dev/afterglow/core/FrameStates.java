@@ -61,7 +61,7 @@ public final class FrameStates {
             shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
             shadowMatrices.projection(), shadowMatrices.projectionInverse(),
             convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset(),
-            viewBob, viewBob.invert(new Matrix4f()));
+            viewBob, viewBob.invert(new Matrix4f()), in.game());
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */

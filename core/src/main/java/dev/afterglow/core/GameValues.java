@@ -1,0 +1,11 @@
+package dev.afterglow.core;
+
+/**
+ * What packs are told about the player and the place they are in. blindness, nightVision and darknessFactor are
+ * 0 to 1; moonPhase is 0 (full) to 7; biome is the number the BIOME_ macros give the biome at the camera;
+ * temperature is that biome's.
+ */
+public record GameValues(float blindness, float nightVision, float darknessFactor,
+                         int moonPhase, int biome, float temperature) {
+    public static final GameValues NONE = new GameValues(0f, 0f, 0f, 0, 0, 0f);
+}

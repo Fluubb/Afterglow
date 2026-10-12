@@ -141,17 +141,29 @@ public final class GlslRewriter {
     /** upstream holds the locations the vertex stage chose; a fragment stage must reuse them by name. */
     public static Result rewrite(String source, Stage stage, int drawBufferCount, Varyings upstream)
             throws PackException {
+        return rewrite(source, stage, drawBufferCount, upstream, Map.of());
+    }
+
+    /** As above for a pack with custom uniforms: customSlots is each one's slot in the block's pool, by name. */
+    public static Result rewrite(String source, Stage stage, int drawBufferCount, Varyings upstream,
+                                 Map<String, Integer> customSlots) throws PackException {
         int[] locations = new int[drawBufferCount];
         for (int i = 0; i < drawBufferCount; i++) {
             locations[i] = i;
         }
-        return rewrite(source, stage, null, locations, upstream);
+        return rewrite(source, stage, null, locations, upstream, customSlots);
     }
 
     /** Rewrites a gbuffer program stage against vanilla's vertex data for one kind of draw. */
     public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                         Varyings upstream) throws PackException {
-        return rewrite(source, stage, layout, outputLocations, upstream);
+        return rewrite(source, stage, layout, outputLocations, upstream, Map.of());
+    }
+
+    /** As above for a pack with custom uniforms: customSlots is each one's slot in the block's pool, by name. */
+    public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
+                                        Varyings upstream, Map<String, Integer> customSlots) throws PackException {
+        return rewrite(source, stage, layout, outputLocations, upstream, customSlots);
     }
 
     /**
@@ -211,7 +223,7 @@ public final class GlslRewriter {
     }
 
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
-                                  Varyings upstream) throws PackException {
+                                  Varyings upstream, Map<String, Integer> customSlots) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
@@ -325,6 +337,8 @@ public final class GlslRewriter {
         // 3. Loose uniforms at global scope.
         Set<String> samplers = new LinkedHashSet<>();
         Set<String> blockMembers = new LinkedHashSet<>();
+        // A custom uniform the stage declares, with the expression that reads it from the block's pool.
+        Map<String, String> customMembers = new LinkedHashMap<>();
         List<String> unknown = new ArrayList<>();
         int depth = 0;
         for (int i = 0; i < tokens.size(); i++) {
@@ -339,12 +353,15 @@ public final class GlslRewriter {
                     end++;
                 }
                 if (end < tokens.size() && isPunct(tokens.get(end), ";")) {
-                    rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms);
+                    rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms, customSlots, customMembers);
                 }
             }
         }
         boolean usesBlock = false;
         for (String member : blockMembers) {
+            usesBlock |= uses.getOrDefault(member, 0) >= 2;
+        }
+        for (String member : customMembers.keySet()) {
             usesBlock |= uses.getOrDefault(member, 0) >= 2;
         }
         boolean usesFragCoord = uses.containsKey("afterglow_FragCoord");
@@ -369,6 +386,9 @@ public final class GlslRewriter {
             for (String member : blockMembers) {
                 header.append("#define ").append(member).append(' ')
                     .append(UniformLayout.MEMBER_PREFIX).append(member).append('\n');
+            }
+            for (Map.Entry<String, String> custom : customMembers.entrySet()) {
+                header.append("#define ").append(custom.getKey()).append(' ').append(custom.getValue()).append('\n');
             }
         }
         if (usesFog) {
@@ -826,7 +846,8 @@ public final class GlslRewriter {
     /** Rewrites the declaration tokens[start..end], where start is `uniform` and end is `;`. */
     private static void rewriteUniform(List<Token> tokens, int start, int end, Map<String, Integer> uses,
                                        Set<String> samplers, Set<String> blockMembers, List<String> unknown,
-                                       Set<String> comparisonUniforms)
+                                       Set<String> comparisonUniforms, Map<String, Integer> customSlots,
+                                       Map<String, String> customMembers)
             throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
@@ -903,6 +924,19 @@ public final class GlslRewriter {
                 String suffix = suffixes.get(k);
                 if (suffix.isEmpty() && UniformLayout.STANDARD.has(name)) {
                     blockMembers.add(name);
+                    continue;
+                }
+                String swizzle = switch (type) {
+                    case "float", "int", "bool" -> ".x";
+                    case "vec2" -> ".xy";
+                    case "vec3" -> ".xyz";
+                    case "vec4" -> "";
+                    default -> null;
+                };
+                if (suffix.isEmpty() && swizzle != null && customSlots.containsKey(name)) {
+                    // The declared type decides how the slot is read, as the pack's own program would see it.
+                    customMembers.put(name, type + "(" + UniformLayout.MEMBER_PREFIX + CustomUniforms.MEMBER
+                        + customSlots.get(name) + swizzle + ")");
                     continue;
                 }
                 unknown.add(name);

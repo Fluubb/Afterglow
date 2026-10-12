@@ -27,6 +27,8 @@ final class StandardMacros {
             macros.put(macro, "");
         }
 
+        GameReadings.biomeNumbers().forEach((name, number) -> macros.put("BIOME_" + name, String.valueOf(number)));
+
         config.undefines.forEach(macros::remove);
         macros.putAll(config.defines);
         return macros;

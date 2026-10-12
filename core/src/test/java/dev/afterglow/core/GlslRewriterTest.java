@@ -64,10 +64,10 @@ class GlslRewriterTest {
 
     @Test
     void unknownUniformsBecomeZeroedGlobals() throws Exception {
-        Result r = frag("uniform vec3 shadowLightColor;\nuniform float blindness;\nvoid main() {}");
-        assertEquals(List.of("shadowLightColor", "blindness"), r.unknownUniforms());
+        Result r = frag("uniform vec3 shadowLightColor;\nuniform float centerDepthSmooth;\nvoid main() {}");
+        assertEquals(List.of("shadowLightColor", "centerDepthSmooth"), r.unknownUniforms());
         assertTrue(body(r).contains("vec3 shadowLightColor = vec3(0);"));
-        assertTrue(body(r).contains("float blindness = float(0);"));
+        assertTrue(body(r).contains("float centerDepthSmooth = float(0);"));
         assertFalse(body(r).contains("uniform"));
     }
 

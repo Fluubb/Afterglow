@@ -501,6 +501,7 @@ public final class PassRunner implements AutoCloseable {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer data = stack.malloc(UniformLayout.STANDARD.size()).order(ByteOrder.nativeOrder());
             UniformLayout.STANDARD.write(state, data);
+            UniformLayout.STANDARD.writeCustom(pack.customUniforms().evaluate(state), data);
             device.createCommandEncoder().writeToBuffer(uniforms.slice(), data);
         }
     }
@@ -731,7 +732,7 @@ public final class PassRunner implements AutoCloseable {
             clock.advance((now - lastFrameNanos) / 1.0e9, Minecraft.getInstance().isPaused()),
             fogStart, fogEnd, fogColor, blockLight, skyLight, brightness,
             // The vanilla overworld cloud level. The game keeps the real one in a render state this code cannot reach.
-            192f, pack.shadow(), new Matrix4f(ViewBob.current()));
+            192f, pack.shadow(), new Matrix4f(ViewBob.current()), GameReadings.read(camera));
         lastFrameNanos = now;
         return inputs;
     }

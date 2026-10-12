@@ -14,6 +14,7 @@ import org.joml.Vector3fc;
  * eyeBrightnessSmoothExact and caveLight are eased values kept
  * unrounded so that easing does not stall; rainFactor, eyeBrightnessM, eyeBrightnessM2, caveLight and
  * frameTimeSmooth are custom uniforms of Complementary Reimagined, provided by name (see FrameStates).
+ * game is what the mod read about the player and the place they are in.
  */
 public record FrameState(
     float viewWidth, float viewHeight, float aspectRatio, float near, float far,
@@ -30,7 +31,7 @@ public record FrameState(
     float rainFactor, float eyeBrightnessM, float eyeBrightnessM2, float caveLight, float frameTimeSmooth,
     Matrix4fc shadowModelView, Matrix4fc shadowModelViewInverse, Matrix4fc shadowProjection, Matrix4fc shadowProjectionInverse,
     float afterglowDepthScale, float afterglowDepthOffset, float afterglowClipScale, float afterglowClipOffset,
-    Matrix4fc afterglowViewBob, Matrix4fc afterglowViewBobInverse) {
+    Matrix4fc afterglowViewBob, Matrix4fc afterglowViewBobInverse, GameValues game) {
 
     /** gl_Fog.scale: 1 / (end - start), and 0 when there is no distance between them. */
     public float fogScale() {

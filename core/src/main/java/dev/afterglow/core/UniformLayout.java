@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 import org.joml.Matrix4fc;
 import org.joml.Vector2ic;
 import org.joml.Vector3fc;
@@ -15,7 +16,7 @@ public final class UniformLayout {
     public static final String MEMBER_PREFIX = "afterglow_u_";
 
     private enum Type {
-        FLOAT("float", 4, 4), INT("int", 4, 4), IVEC2("ivec2", 8, 8), VEC3("vec3", 12, 16), MAT4("mat4", 64, 16);
+        FLOAT("float", 4, 4), INT("int", 4, 4), IVEC2("ivec2", 8, 8), VEC3("vec3", 12, 16), VEC4("vec4", 16, 16), MAT4("mat4", 64, 16);
 
         final String glsl;
         final int size;
@@ -105,6 +106,17 @@ public final class UniformLayout {
         // What moves the view bobbing from the game's projection into gl_ModelViewMatrix in geometry programs.
         add("afterglowViewBob", Type.MAT4, FrameState::afterglowViewBob);
         add("afterglowViewBobInverse", Type.MAT4, FrameState::afterglowViewBobInverse);
+        // Slice 11: what the game knows about the player and the place they are in.
+        add("blindness", Type.FLOAT, state -> state.game().blindness());
+        add("nightVision", Type.FLOAT, state -> state.game().nightVision());
+        add("darknessFactor", Type.FLOAT, state -> state.game().darknessFactor());
+        add("moonPhase", Type.INT, state -> state.game().moonPhase());
+        add("biome", Type.INT, state -> state.game().biome());
+        add("temperature", Type.FLOAT, state -> state.game().temperature());
+        // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
+        for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
+            add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);
+        }
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {
@@ -123,6 +135,40 @@ public final class UniformLayout {
         return byName.containsKey(name);
     }
 
+    /**
+     * Reads one number of a member from a frame state: the member itself when it is a float or an int, or the
+     * named component (x, y, z or r, g, b) of a vector. Null when there is no such number.
+     */
+    public ToDoubleFunction<FrameState> reader(String name, String component) {
+        Field field = byName.get(name);
+        if (field == null) {
+            return null;
+        }
+        int index = component.length() != 1 ? -1
+            : "xyz".indexOf(component) >= 0 ? "xyz".indexOf(component) : "rgb".indexOf(component);
+        switch (field.type()) {
+            case FLOAT, INT:
+                return component.isEmpty() ? state -> ((Number) field.value().apply(state)).doubleValue() : null;
+            case IVEC2:
+                return index < 0 || index > 1 ? null : state -> {
+                    Vector2ic v = (Vector2ic) field.value().apply(state);
+                    return index == 0 ? v.x() : v.y();
+                };
+            case VEC3:
+                return index < 0 ? null : state -> ((Vector3fc) field.value().apply(state)).get(index);
+            default:
+                return null;
+        }
+    }
+
+    /** Writes the pool of custom uniforms: four floats for each slot, as CustomUniforms.evaluate returns them. */
+    public void writeCustom(float[] pool, ByteBuffer buffer) {
+        int offset = offsetOf(CustomUniforms.MEMBER + 0);
+        for (int i = 0; i < pool.length; i++) {
+            buffer.putFloat(offset + i * 4, pool[i]);
+        }
+    }
+
     public int offsetOf(String name) {
         return byName.get(name).offset();
     }
@@ -139,6 +185,9 @@ public final class UniformLayout {
     public void write(FrameState state, ByteBuffer buffer) {
         for (Field f : fields) {
             Object value = f.value().apply(state);
+            if (value == null) {
+                continue;
+            }
             switch (f.type()) {
                 case FLOAT -> buffer.putFloat(f.offset(), ((Number) value).floatValue());
                 case INT -> buffer.putInt(f.offset(), ((Number) value).intValue());
@@ -153,6 +202,7 @@ public final class UniformLayout {
                     buffer.putFloat(f.offset() + 4, v.y());
                     buffer.putFloat(f.offset() + 8, v.z());
                 }
+                case VEC4 -> throw new IllegalStateException(f.name() + " is not written from the frame state");
                 case MAT4 -> {
                     // Element by element: JOML's ByteBuffer path writes through Unsafe and crashes on heap buffers.
                     float[] m = ((Matrix4fc) value).get(scratch);

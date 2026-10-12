@@ -4,7 +4,11 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.afterglow.mod.AfterglowMod;
+import dev.afterglow.mod.GameReadings;
 import dev.afterglow.mod.GbufferPass;
+import net.minecraft.client.Camera;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.state.level.SkyRenderState;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
@@ -25,6 +29,12 @@ abstract class SkyRendererMixin {
     private RenderPass afterglow$openSkyPass(CommandEncoder encoder, Supplier<String> label, GpuTextureView color,
                                              Optional<Vector4fc> clear, GpuTextureView depth, OptionalDouble depthClear) {
         return GbufferPass.openSky(encoder, label, color, clear, depth, depthClear);
+    }
+
+    /** The moon's phase is worked out for the sky; packs are told it too. require = 0: without it they see a full moon. */
+    @Inject(method = "extractRenderState", at = @At("RETURN"), require = 0)
+    private void afterglow$moonPhase(ClientLevel level, float partialTick, Camera camera, SkyRenderState state, CallbackInfo ci) {
+        GameReadings.moonPhase = state.moonPhase == null ? 0 : state.moonPhase.index();
     }
 
     @Inject(method = "render", at = @At("RETURN"), require = 0)
