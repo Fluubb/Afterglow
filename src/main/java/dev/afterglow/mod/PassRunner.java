@@ -419,10 +419,15 @@ public final class PassRunner implements AutoCloseable {
         return shadowPass != null;
     }
 
+    /** Where the camera is this frame, in full precision: another renderer's terrain is placed from it. */
+    private double cameraX;
+    private double cameraY;
+    private double cameraZ;
+
     /** Called just before the game opens its main pass. */
     void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
         if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
-            shadowPass.render(level, encoder, currentState);
+            shadowPass.render(level, encoder, currentState, cameraX, cameraY, cameraZ);
         }
     }
 
@@ -509,6 +514,9 @@ public final class PassRunner implements AutoCloseable {
 
     /** Called before the level is drawn: the buffers must exist before the main pass opens. */
     void beginFrame(CameraRenderState camera) {
+        cameraX = camera.pos.x;
+        cameraY = camera.pos.y;
+        cameraZ = camera.pos.z;
         depthPreValid = false;
         handDepthValid = false;
         buffersReady = ensureSize();

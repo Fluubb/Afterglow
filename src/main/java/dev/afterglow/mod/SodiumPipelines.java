@@ -36,6 +36,16 @@ public final class SodiumPipelines {
         return kind != null && kind.stage() == stage && pipeline.getColorTargetStates().size() == 1 ? kind : null;
     }
 
+    /** True for any of Sodium's three terrain pipelines, once its vertex carries what a pack reads. */
+    static boolean terrain(RenderPipeline pipeline) {
+        return kindOf(pipeline, PassStage.OPAQUE) != null || kindOf(pipeline, PassStage.TRANSLUCENT) != null;
+    }
+
+    /** What draws Sodium's terrain into the shadow map, or null when the game's own terrain is the one to draw. */
+    static TerrainShadows shadows() {
+        return INSTALLED && vertexTypeApplied ? dev.afterglow.mod.sodium.SodiumShadows.INSTANCE : null;
+    }
+
     /** True for Sodium's pipeline for cutout terrain. */
     static boolean cutout(RenderPipeline pipeline) {
         Identifier location = pipeline.getLocation();

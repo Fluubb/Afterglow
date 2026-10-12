@@ -4,7 +4,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"plugin": "dev.afterglow.mod.sodium.mixin.SodiumMixinPlugin",
 	"mixins": [],
-	"client": ["BlockRendererMixin", "ChunkMeshFormatsMixin", "DefaultFluidRendererMixin"],
+	"client": ["BlockRendererMixin", "ChunkMeshFormatsMixin", "DefaultFluidRendererMixin", "SodiumWorldRendererAccessor", "UniformBufferManagerAccessor"],
 	"injectors": {
 		"defaultRequire": 0
 	}

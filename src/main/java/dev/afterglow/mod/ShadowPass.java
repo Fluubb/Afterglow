@@ -114,7 +114,12 @@ public final class ShadowPass implements AutoCloseable {
      * Draws the map. The game's list of visible sections is lent our own for the length of one preparation call
      * and its projection replaced for the length of the pass; both are put back whatever happens.
      */
-    void render(LevelRenderer level, CommandEncoder encoder, FrameState state) {
+    void render(LevelRenderer level, CommandEncoder encoder, FrameState state, double cameraX, double cameraY, double cameraZ) {
+        TerrainShadows other = SodiumPipelines.shadows();
+        if (other != null) {
+            renderOther(other, encoder, state, cameraX, cameraY, cameraZ);
+            return;
+        }
         collectCasters(level.viewArea());
         Matrix4f modelView = new Matrix4f(state.shadowModelView());
         ObjectArrayList<RenderSection> visible = level.visibleSections();
@@ -158,6 +163,34 @@ public final class ShadowPass implements AutoCloseable {
         } finally {
             active = null;
             RenderSystem.restoreProjectionMatrix();
+        }
+    }
+
+    /** The same two passes, with another renderer's terrain in them. */
+    private void renderOther(TerrainShadows other, CommandEncoder encoder, FrameState state, double cameraX, double cameraY, double cameraZ) {
+        int reach = (int) Math.ceil(settings.renderDistance() / 16f) + 1;
+        if (!other.begin(cameraX, cameraY, cameraZ, state.shadowModelView(), state.shadowProjection(), reach)) {
+            return;
+        }
+        GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        active = this;
+        try {
+            try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
+                    .withColorAttachment(colorView[0], CLEAR_WHITE).withColorAttachment(colorView[1], CLEAR_WHITE)
+                    .withDepthAttachment(depthView, OptionalDouble.of(1.0)).build())) {
+                other.draw(pass, false, sampler);
+            }
+            runner.copyShadowDepth(encoder, depthView, depthOpaqueView);
+            try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
+                    .withColorAttachment(colorView[0]).withColorAttachment(colorView[1])
+                    .withDepthAttachment(depthView, OptionalDouble.empty()).build())) {
+                other.draw(pass, true, sampler);
+            }
+            drawn = true;
+        } finally {
+            active = null;
+            other.end();
         }
     }
 

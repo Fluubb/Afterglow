@@ -36,6 +36,11 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
     private final boolean zZeroToOne;
     private final Map<RenderPipeline, CompiledRenderPipeline> byOriginal = new IdentityHashMap<>();
     private final Set<CompiledRenderPipeline> quads = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Sodium's pipelines that could not be given the shadow program: they are asked for every frame. */
+    private final Set<RenderPipeline> failed = Collections.newSetFromMap(new IdentityHashMap<>());
+    private PipelineVariants.PackSource source;
+    private ColorTargetState[] states;
+    private Identifier sodium;
 
     ShadowVariants(GbufferProgram program, GpuFormat color0, GpuFormat color1, int generation, boolean zZeroToOne) {
         this.program = program;
@@ -47,7 +52,7 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
     /** Compiles every variant up front. A failure is the shadow pass's, not the pack's: the caller decides. */
     void warm() throws PackException {
         String defines = zZeroToOne ? "#define AFTERGLOW_Z_ZERO_TO_ONE\n" : "";
-        PipelineVariants.PackSource source = new PipelineVariants.PackSource(PipelineVariants.vanillaSource());
+        source = new PipelineVariants.PackSource(PipelineVariants.vanillaSource());
         Identifier plain = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/shadow");
         source.put(plain, PackCompiler.withDefines(program.vertexSource(), defines), program.fragmentSource());
         Identifier fetch = null;
@@ -55,7 +60,7 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
             fetch = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/shadow_quads");
             source.put(fetch, PackCompiler.withDefines(program.quadFetchVertexSource(), defines), program.fragmentSource());
         }
-        ColorTargetState[] states = new ColorTargetState[2];
+        states = new ColorTargetState[2];
         for (int slot = 0; slot < 2; slot++) {
             boolean written = false;
             for (int buffer : program.drawBuffers()) {
@@ -117,7 +122,24 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
 
     @Override
     public CompiledRenderPipeline get(RenderPipeline original) {
-        return byOriginal.get(original);
+        CompiledRenderPipeline compiled = byOriginal.get(original);
+        if (compiled == null && source != null && !failed.contains(original) && SodiumPipelines.terrain(original)) {
+            // Sodium's pipelines are not known until it binds them. Its vertex carries the per-quad values itself.
+            try {
+                if (sodium == null) {
+                    sodium = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/shadow_sodium");
+                    String vertex = program.quadFetchVertexSource() != null ? program.quadFetchVertexSource() : program.vertexSource();
+                    source.put(sodium, PackCompiler.withDefines(VertexLayout.forSodium(vertex), zZeroToOne ? "#define AFTERGLOW_Z_ZERO_TO_ONE\n" : ""),
+                        VertexLayout.forSodium(program.fragmentSource()));
+                }
+                compiled = compile(original, sodium, states, false, source);
+                byOriginal.put(original, compiled);
+            } catch (PackException | RuntimeException e) {
+                failed.add(original);
+                AfterglowMod.packs().failDuringFrame("the shadow program could not be built for Sodium's terrain: " + e.getMessage(), e);
+            }
+        }
+        return compiled;
     }
 
     @Override

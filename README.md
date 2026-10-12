@@ -77,12 +77,20 @@ where the picture is the one Afterglow draws without Sodium, and with `afterglow
 match the ones drawn without Sodium (the normals exactly; block IDs and tangents but for a fraction of a percent
 of pixels).
 
-- **Terrain casts no shadows with Sodium yet.** The shadow pass draws the game's own terrain sections, and with
-  Sodium there are none: the shadow map stays empty and a pack lights everything as if nothing were in the way.
+- Sodium's terrain casts shadows: a pack's `shadow` program draws it into the shadow map, every built section
+  within the pack's shadow distance, seen by the camera or not, with all of its faces. Seen with
+  `afterglow-shadow-test` on Vulkan and on OpenGL, where the scene matches the one drawn without Sodium and the
+  map in the corner holds more terrain than without (the game alone only has the sections the camera has looked
+  at), and with Complementary on Vulkan.
+- For the length of the shadow pass Sodium's draw commands are made from a list of Afterglow's own, and then made
+  again for the camera: twice a frame for the regions near the player, where Sodium alone keeps them from frame
+  to frame. One run by the lake at 854x480 averaged 6.0 ms a frame with Complementary; what this part costs on
+  its own has not been measured. It uses two more hooks into Sodium (five in all), and one of its settings (block
+  face culling) is switched off while the shadow commands are made and put back straight after.
 - How it works: Sodium's terrain vertex is given sixteen more bytes (20 to 36) for those four values, written as
   each quad is meshed. This is decided once at start-up and stays whether a pack is on or off, so Sodium's
   terrain takes more graphics memory with Afterglow installed. Sodium's own shader ignores the added bytes.
-- It rests on three hooks into Sodium 0.9.2 and on the layout of its vertex and uniforms. Each hook is optional:
+- It rests on hooks into Sodium 0.9.2 and on the layout of its vertex and uniforms. Each hook is optional:
   if a Sodium update moves one, its terrain goes back to Sodium's own shader and the rest of the pack still runs.
 - When Iris is the one running packs (OpenGL), Sodium's vertex is left as Iris wants it.
 - A pack's terrain program is compiled for Sodium's pipelines the first time each is bound, during that frame.
