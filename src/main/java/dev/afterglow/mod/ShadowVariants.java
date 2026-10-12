@@ -92,8 +92,9 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
     private CompiledRenderPipeline compile(RenderPipeline original, Identifier id, ColorTargetState[] states, boolean withQuads,
                                            PipelineVariants.PackSource source) throws PackException {
         Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
-        shaders.put(ShaderType.VERTEX, id);
-        shaders.put(ShaderType.FRAGMENT, id);
+        Identifier staged = source.staged(id, RenderStages.terrain(original));
+        shaders.put(ShaderType.VERTEX, staged);
+        shaders.put(ShaderType.FRAGMENT, staged);
         List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
         BindGroupLayout.Builder extra = BindGroupLayout.builder();
         if (program.usesUniformBlock()) {

@@ -57,10 +57,11 @@ class CustomUniformsTest {
             uniform.float.light=eyeBrightness.y / 240.0
             uniform.float.blind=blindness * 2.0
             uniform.float.quality=SHADOW_QUALITY + 1
+            uniform.float.snowy=if(in(biome_precipitation, 2), 1, 0)
             """, Map.of("BIOME_DESERT", "5", "BIOME_BADLANDS", "9", "SHADOW_QUALITY", "2"));
         assertTrue(u.warnings().isEmpty(), u.warnings().toString());
         assertFalse(u.slots().containsKey("high"));
-        GameValues game = new GameValues(0.25f, 0f, 0f, 0, 9, 0f);
+        GameValues game = new GameValues(0.25f, 0f, 0f, 0, 9, 0f, 2);
         FrameState up = frame(6000, 120f, 0.016f, game);
         assertEquals(1f, value(u, "isHigh", up));
         assertEquals(12f, value(u, "twice", up));
@@ -68,6 +69,7 @@ class CustomUniformsTest {
         assertEquals(1f, value(u, "light", up));
         assertEquals(0.5f, value(u, "blind", up));
         assertEquals(3f, value(u, "quality", up));
+        assertEquals(1f, value(u, "snowy", up));
         FrameState down = frame(6000, 60f, 0.016f, GameValues.NONE);
         assertEquals(0f, value(u, "isHigh", down));
         assertEquals(0f, value(u, "desert", down));
@@ -148,23 +150,49 @@ class CustomUniformsTest {
             uniform int count;
             uniform vec3 tint;
             uniform float notProvided;
-            void main() { gl_FragColor = vec4(tint * timeAngle * float(count) + notProvided, 1.0); }
+            void main() {
+                float timeAngle = timeAngle * 2.0;
+                gl_FragColor = vec4(tint * timeAngle * float(count) + notProvided, 1.0);
+            }
             """;
         GlslRewriter.Result r = GlslRewriter.rewrite(source, GlslRewriter.Stage.FRAGMENT, 1, GlslRewriter.DEFAULT_VARYINGS,
             Map.of("timeAngle", 3, "count", 0, "tint", 5));
         assertTrue(r.usesUniformBlock());
         assertEquals(java.util.List.of("notProvided"), r.unknownUniforms());
-        assertTrue(r.source().contains("#define timeAngle float(afterglow_u_afterglowCustom3.x)"), r.source());
-        assertTrue(r.source().contains("#define count int(afterglow_u_afterglowCustom0.x)"), r.source());
-        assertTrue(r.source().contains("#define tint vec3(afterglow_u_afterglowCustom5.xyz)"), r.source());
+        assertTrue(r.source().contains("float timeAngle = float(afterglow_u_afterglowCustom3.x);"), r.source());
+        assertTrue(r.source().contains("int count = int(afterglow_u_afterglowCustom0.x);"), r.source());
+        assertTrue(r.source().contains("vec3 tint = vec3(afterglow_u_afterglowCustom5.xyz);"), r.source());
         assertTrue(r.source().contains("vec4 afterglow_u_afterglowCustom63;"), r.source());
+        // A local of the same name as a custom uniform, as BSL has, still compiles.
+        try (ShadercValidator validator = new ShadercValidator()) {
+            assertEquals(java.util.Optional.empty(), validator.validate(r.source(), GlslRewriter.Stage.FRAGMENT, "custom"));
+        }
+    }
+
+    @Test
+    void aGameValueIsReadThroughAGlobalSoThatThePackMayRedefineItsName() throws Exception {
+        // Complementary Reimagined does this with nightVision.
+        String source = """
+            #version 120
+            uniform float nightVision;
+            float withSupport = nightVision > 2.0 ? 1.0 : nightVision;
+            #define nightVision withSupport
+            void main() { gl_FragColor = vec4(nightVision); }
+            """;
+        GlslRewriter.Result r = GlslRewriter.rewrite(source, GlslRewriter.Stage.FRAGMENT, 1, GlslRewriter.DEFAULT_VARYINGS);
+        assertTrue(r.usesUniformBlock());
+        assertEquals(java.util.List.of(), r.unknownUniforms());
+        assertTrue(r.source().contains("float nightVision = float(afterglow_u_nightVision);"), r.source());
+        try (ShadercValidator validator = new ShadercValidator()) {
+            assertEquals(java.util.Optional.empty(), validator.validate(r.source(), GlslRewriter.Stage.FRAGMENT, "night"));
+        }
     }
 
     @Test
     void thePoolIsWrittenAfterTheStandardMembers() {
         UniformLayout layout = UniformLayout.STANDARD;
         ByteBuffer buffer = ByteBuffer.allocate(layout.size()).order(ByteOrder.nativeOrder());
-        FrameState state = frame(6000, 70f, 0.016f, new GameValues(0.5f, 1f, 0f, 3, 7, 0f));
+        FrameState state = frame(6000, 70f, 0.016f, new GameValues(0.5f, 1f, 0f, 3, 7, 0f, 0));
         layout.write(state, buffer);
         float[] pool = new float[CustomUniforms.SLOTS * 4];
         pool[4 * 2 + 1] = 42f;

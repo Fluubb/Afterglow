@@ -2,9 +2,11 @@ package dev.afterglow.core;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
 import org.joml.Matrix4fc;
@@ -41,6 +43,7 @@ public final class UniformLayout {
         return scratch;
     }
     private final Map<String, Field> byName = new LinkedHashMap<>();
+    private final Set<String> globals = new HashSet<>();
     private int cursor;
 
     private UniformLayout() {
@@ -107,16 +110,31 @@ public final class UniformLayout {
         add("afterglowViewBob", Type.MAT4, FrameState::afterglowViewBob);
         add("afterglowViewBobInverse", Type.MAT4, FrameState::afterglowViewBobInverse);
         // Slice 11: what the game knows about the player and the place they are in.
-        add("blindness", Type.FLOAT, state -> state.game().blindness());
-        add("nightVision", Type.FLOAT, state -> state.game().nightVision());
-        add("darknessFactor", Type.FLOAT, state -> state.game().darknessFactor());
-        add("moonPhase", Type.INT, state -> state.game().moonPhase());
-        add("biome", Type.INT, state -> state.game().biome());
-        add("temperature", Type.FLOAT, state -> state.game().temperature());
+        // Read through a global of the pack's own, not a macro: packs redefine some of these names themselves.
+        addGlobal("blindness", Type.FLOAT, state -> state.game().blindness());
+        addGlobal("nightVision", Type.FLOAT, state -> state.game().nightVision());
+        addGlobal("darknessFactor", Type.FLOAT, state -> state.game().darknessFactor());
+        addGlobal("moonPhase", Type.INT, state -> state.game().moonPhase());
+        addGlobal("biome", Type.INT, state -> state.game().biome());
+        addGlobal("temperature", Type.FLOAT, state -> state.game().temperature());
+        addGlobal("biome_precipitation", Type.INT, state -> state.game().precipitation());
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);
         }
+    }
+
+    private void addGlobal(String name, Type type, Function<FrameState, Object> value) {
+        add(name, type, value);
+        globals.add(name);
+    }
+
+    /**
+     * True for a member a program reads through a global variable of its own set from the block, where the others
+     * are read through a macro: a pack may then define a macro of the same name after its declaration.
+     */
+    public boolean readAsGlobal(String name) {
+        return globals.contains(name);
     }
 
     private void add(String name, Type type, Function<FrameState, Object> value) {

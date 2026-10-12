@@ -5,7 +5,9 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.GameReadings;
+import dev.afterglow.core.RenderStage;
 import dev.afterglow.mod.GbufferPass;
+import dev.afterglow.mod.RenderStages;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
@@ -40,11 +42,39 @@ abstract class SkyRendererMixin {
     @Inject(method = "render", at = @At("RETURN"), require = 0)
     private void afterglow$skyPassDone(CallbackInfo ci) {
         GbufferPass.close();
+        RenderStages.skyPart = null;
+    }
+
+    /** Packs are told which part of the sky a draw is. require = 0: without these, the pipeline says what it can. */
+    @Inject(method = "renderSkyDisc", at = @At("HEAD"), require = 0)
+    private void afterglow$skyDisc(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.SKY;
+    }
+
+    @Inject(method = "renderDarkDisc", at = @At("HEAD"), require = 0)
+    private void afterglow$darkDisc(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.VOID;
+    }
+
+    @Inject(method = "renderSunriseAndSunset", at = @At("HEAD"), require = 0)
+    private void afterglow$sunrise(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.SUNSET;
+    }
+
+    @Inject(method = "renderStars", at = @At("HEAD"), require = 0)
+    private void afterglow$stars(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.STARS;
+    }
+
+    @Inject(method = "renderEndFlash", at = @At("HEAD"), require = 0)
+    private void afterglow$endFlash(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.CUSTOM_SKY;
     }
 
     /** A pack with sun=false draws its own sun, or none. require = 0: if a game update moves the method, the game's sun stays. */
     @Inject(method = "renderSun", at = @At("HEAD"), cancellable = true, require = 0)
     private void afterglow$packHidesSun(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.SUN;
         PackManager packs = AfterglowMod.packs();
         if (packs != null && packs.hidesSun()) {
             ci.cancel();
@@ -53,6 +83,7 @@ abstract class SkyRendererMixin {
 
     @Inject(method = "renderMoon", at = @At("HEAD"), cancellable = true, require = 0)
     private void afterglow$packHidesMoon(CallbackInfo ci) {
+        RenderStages.skyPart = RenderStage.MOON;
         PackManager packs = AfterglowMod.packs();
         if (packs != null && packs.hidesMoon()) {
             ci.cancel();

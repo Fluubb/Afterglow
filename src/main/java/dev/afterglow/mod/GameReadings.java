@@ -69,11 +69,17 @@ public final class GameReadings {
         }
         int biome = -1;
         float temperature = 0f;
+        int precipitation = 0;
         if (level != null && camera.blockPos != null) {
             Holder<Biome> holder = level.getBiome(camera.blockPos);
             biome = holder.unwrapKey().map(BY_KEY::get).orElse(-1);
             temperature = holder.value().getBaseTemperature();
+            precipitation = switch (holder.value().getPrecipitationAt(camera.blockPos, level.getSeaLevel())) {
+                case RAIN -> 1;
+                case SNOW -> 2;
+                default -> 0;
+            };
         }
-        return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature);
+        return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation);
     }
 }

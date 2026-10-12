@@ -337,7 +337,7 @@ public final class GlslRewriter {
         // 3. Loose uniforms at global scope.
         Set<String> samplers = new LinkedHashSet<>();
         Set<String> blockMembers = new LinkedHashSet<>();
-        // A custom uniform the stage declares, with the expression that reads it from the block's pool.
+        // The uniforms the stage reads through a global of its own, with the expression that reads each from the block.
         Map<String, String> customMembers = new LinkedHashMap<>();
         List<String> unknown = new ArrayList<>();
         int depth = 0;
@@ -361,9 +361,8 @@ public final class GlslRewriter {
         for (String member : blockMembers) {
             usesBlock |= uses.getOrDefault(member, 0) >= 2;
         }
-        for (String member : customMembers.keySet()) {
-            usesBlock |= uses.getOrDefault(member, 0) >= 2;
-        }
+        // A uniform read through a global reads the block where it is declared, used or not.
+        usesBlock |= !customMembers.isEmpty();
         boolean usesFragCoord = uses.containsKey("afterglow_FragCoord");
         usesBlock |= usesFragCoord && !layout.ownDepth();
         usesBlock |= convertsClipZ;
@@ -386,9 +385,6 @@ public final class GlslRewriter {
             for (String member : blockMembers) {
                 header.append("#define ").append(member).append(' ')
                     .append(UniformLayout.MEMBER_PREFIX).append(member).append('\n');
-            }
-            for (Map.Entry<String, String> custom : customMembers.entrySet()) {
-                header.append("#define ").append(custom.getKey()).append(' ').append(custom.getValue()).append('\n');
             }
         }
         if (usesFog) {
@@ -452,6 +448,10 @@ public final class GlslRewriter {
             }
             wrapper.append("    afterglow_main();\n").append(layout.vertexEpilogue()).append("}\n");
             body = body + wrapper;
+        }
+        if (RenderStage.readBy(body)) {
+            header.append("#ifndef ").append(RenderStage.CONSTANT).append("\n#define ").append(RenderStage.CONSTANT)
+                .append(' ').append(RenderStage.NONE.ordinal()).append("\n#endif\n");
         }
         return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings, fetch);
     }
@@ -922,6 +922,12 @@ public final class GlslRewriter {
             for (int k = 0; k < names.size(); k++) {
                 String name = names.get(k);
                 String suffix = suffixes.get(k);
+                if (suffix.isEmpty() && UniformLayout.STANDARD.has(name) && UniformLayout.STANDARD.readAsGlobal(name)) {
+                    String read = type + "(" + UniformLayout.MEMBER_PREFIX + name + ")";
+                    customMembers.put(name, read);
+                    sb.append(type).append(' ').append(name).append(" = ").append(read).append("; ");
+                    continue;
+                }
                 if (suffix.isEmpty() && UniformLayout.STANDARD.has(name)) {
                     blockMembers.add(name);
                     continue;
@@ -934,9 +940,17 @@ public final class GlslRewriter {
                     default -> null;
                 };
                 if (suffix.isEmpty() && swizzle != null && customSlots.containsKey(name)) {
-                    // The declared type decides how the slot is read, as the pack's own program would see it.
-                    customMembers.put(name, type + "(" + UniformLayout.MEMBER_PREFIX + CustomUniforms.MEMBER
-                        + customSlots.get(name) + swizzle + ")");
+                    // A global of the declared type, set from the slot: a macro would also replace a local
+                    // variable of the same name, which packs do have.
+                    String read = type + "(" + UniformLayout.MEMBER_PREFIX + CustomUniforms.MEMBER
+                        + customSlots.get(name) + swizzle + ")";
+                    customMembers.put(name, read);
+                    sb.append(type).append(' ').append(name).append(" = ").append(read).append("; ");
+                    continue;
+                }
+                if (suffix.isEmpty() && type.equals("int") && name.equals("renderStage")) {
+                    // One value for as long as a pipeline is bound: compiled in (see RenderStage).
+                    sb.append("const int renderStage = ").append(RenderStage.CONSTANT).append("; ");
                     continue;
                 }
                 unknown.add(name);

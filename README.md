@@ -111,7 +111,7 @@ Copy it into `run/shaderpacks/` to try it.
 
 ## Trying real packs
 
-One published pack has been tried so far. It runs in part.
+Two published packs have been tried so far. Both run in part.
 
 **Complementary Reimagined r5.9.3** (written for Iris), on Minecraft 26.3 with Vulkan:
 
@@ -210,22 +210,26 @@ What still differs from the pack on Iris:
   reach the hand. Its depth is put in the hand's range afterwards, for the composite programs; inside
   `gbuffers_hand` itself `gl_FragCoord.z` is the depth of the game's own hand pass. There is no
   `gbuffers_hand_water`: a translucent held item uses `gbuffers_hand`.
-- The `renderStage` uniform is not provided. The pack only reads it on Iris; here it tells the stars, the sun and
-  the moon apart by colour, texture size and side of the sky, as it does on OptiFine.
+- The pack only reads the `renderStage` uniform on Iris; here it tells the stars, the sun and the moon apart by
+  colour, texture size and side of the sky, as it does on OptiFine.
 - The End's sky is drawn by the game (its vertices have a colour no sky layout of Afterglow's has). The End has
   not been visited.
 - A thin bright line runs along a far waterline in several pictures. Its cause is not known.
 - `cloudHeight` is fixed at 192, the vanilla overworld level.
-- 38 uniforms the running programs read are still zero: `moonPhase`, `nightVision`, `blindness`,
-  `darknessFactor`, `darknessLightFactor`, `maxBlindnessDarkness`, `playerMood`, `heavyFog`, `isElytraFlying`,
-  the held-item, entity and block-entity IDs, `atlasSize`, `eyePosition`, `relativeEyePosition`,
-  `playerLookVector`, `entityColor`, `lightningBoltPosition`, the split camera positions, `velocity`, `starter`
-  and the biome flags (`inDry`, `inRainy`, `inSnowy` and seven named biomes). Zero is the right value for most
-  of them most of the time; the biome flags and `moonPhase` are the ones most likely to show.
-- Seven uniforms are provided by name using Complementary's own formulas from its `shaders.properties`
+- 22 uniforms the running programs read are still zero: `darknessLightFactor`, `playerMood`, `heavyFog`,
+  `isElytraFlying`, the held-item, entity and block-entity IDs, `atlasSize`, `eyePosition`, `relativeEyePosition`,
+  `playerLookVector`, `entityColor`, `lightningBoltPosition`, the split camera positions and `velocity`. Zero is
+  the right value for most of them most of the time. `endFlashIntensityM` is zero too: it is computed from
+  `endFlashIntensity`, which is not provided.
+- Since slice 11 the pack's custom uniforms are computed from its `shaders.properties` (`starter`,
+  `maxBlindnessDarkness`, and the biome flags `inDry`, `inRainy`, `inSnowy` and seven named biomes), and
+  `moonPhase`, `nightVision`, `blindness` and `darknessFactor` are read from the game. One picture by the lake at
+  midday looks as it did before; a night with a moon, an effect on the player and another biome have not been
+  looked at.
+- Seven uniforms are still provided by name using Complementary's own formulas from its `shaders.properties`
   (`rainFactor`, `eyeBrightnessM`, `eyeBrightnessM2`, `isEyeInCave`, `frameTimeSmooth` and the `framemod`
-  family). Afterglow does not evaluate custom uniform expressions, so another pack that uses these names for
-  something else would get Complementary's values.
+  family), and a pack's own definition of one of those names is passed over: another pack that uses these names
+  for something else would get Complementary's values.
 
 What the pack relies on that Afterglow does not provide yet, from reading its files:
 
@@ -233,11 +237,48 @@ What the pack relies on that Afterglow does not provide yet, from reading its fi
 - Gbuffer programs for block entities, glint, beacon beams, lightning, lines, the block-breaking overlay, glowing
   entities and spider eyes (and `gbuffers_clouds`, which the pack only uses when its own clouds are switched off).
 - Textures: `normals`, `specular`, and the `customTexture` entries of `shaders.properties`.
-- Custom uniform expressions from `shaders.properties`, and the uniforms listed above.
+- The uniforms listed above.
 - The `at_midBlock` vertex attribute.
 
 It does use what slice 3 added: `mc_Entity` (437 `block.properties` entries, highest ID 32016, within the 16-bit
 limit), `at_tangent` and `mc_midTexCoord`.
+
+**BSL v10.1.8**, on Minecraft 26.3 with Vulkan, since slice 11:
+
+- How to run it: set `"pack"` to the zip in `config/afterglow.json`. No option overrides are needed.
+- What runs: its `shadow` program, its terrain, entity, sky, water, particle and hand programs, `deferred`,
+  `deferred1`, and `composite`, `composite1`, `composite4` to `composite7` and `final`, 7 full-screen programs in
+  all. `composite2` (motion blur) and `composite3` (depth of field) are switched off by the pack's own
+  `program.<name>.enabled` lines, which are now read; before, they ran whatever the options said.
+- What is on screen, from two pictures by the lake around midday: terrain lit by the pack with shadows cast by
+  terrain, light shafts and a glare around the sun, the pack's water with waves and reflections, its sky, and the
+  hand. Nothing else has been looked at: not night, rain, entities, particles, other dimensions, or the game in
+  motion. The game's clouds are still drawn (the pack's `gbuffers_clouds` is not loaded).
+- What made it run: the `renderStage` uniform with the `MC_RENDER_STAGE_` macros, which its sky programs need to
+  compile; its custom uniforms (`timeAngle`, `timeBrightness`, `shadowFade`, `blindFactor` and the biome
+  factors), which its lighting is built on; and the `BIOME_` macros those name.
+- `gbuffers_weather` is not used: it samples `depthtex0`, the depth buffer the pass is drawing into. The game
+  draws the rain.
+- 14 uniforms it reads are zero: `cameraPositionFract`, `relativeEyePosition`, `blockEntityId`, `bedrockLevel`,
+  `darknessLightFactor`, `endFlashIntensity`, `endFlashPosition`, the held-item values, `entityId`,
+  `entityColor` and `isRightHanded`.
+- On OpenGL it has not been tried.
+
+How custom uniforms and the render stage work, for any pack:
+
+- `uniform.<type>.<name>` and `variable.<type>.<name>` lines are evaluated each frame, in order. An expression may
+  read the standard float, int and vector uniforms (`cameraPosition.y`), earlier definitions, numeric macros,
+  `biome`, `biome_precipitation`, `temperature`, `blindness`, `nightVision`, `darknessFactor` and `moonPhase`,
+  and use `if`, `in`, `between`, `equals`, `smooth`, `min`, `max`, `clamp`, `frac`, `fmod` and the usual maths.
+  `smooth` eases with its fade times as time constants. `rainfall`, `biome_category`, the held items and anything
+  else not listed are not provided: a definition that reads one is left out with a warning, and is zero.
+- A pack may have 64 custom uniforms. Arrays and matrices cannot be custom uniforms.
+- `biome` is the number of the biome at the camera in the order the game declares its own biomes; a biome another
+  mod adds is -1.
+- `renderStage` is a constant compiled into each pipeline's copy of a program, not a uniform: sky, sunset, sun,
+  moon, stars, void, solid, cutout and translucent terrain, entities, particles, rain and snow, and the hand.
+  Entities and block entities are both "entities"; the hand is always "hand solid"; cutout terrain is never
+  "cutout mipped". In the shadow pass it is the terrain's stage.
 
 ## Design
 

@@ -18,6 +18,7 @@ import dev.afterglow.core.PackCompiler.CompiledPack;
 import dev.afterglow.core.PackCompiler.GbufferProgram;
 import dev.afterglow.core.PackException;
 import dev.afterglow.core.PassStage;
+import dev.afterglow.core.RenderStage;
 import dev.afterglow.core.UniformLayout;
 import dev.afterglow.core.VertexLayout;
 import dev.afterglow.mod.mixin.PipelineCacheAccessor;
@@ -75,6 +76,21 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             byKey.put(ShaderType.FRAGMENT.getName() + "|" + id, fragment);
         }
 
+        /** A program's sources with a render stage compiled in; the same identifier when they do not read it. */
+        Identifier staged(Identifier id, RenderStage stage) {
+            String vertex = byKey.get(ShaderType.VERTEX.getName() + "|" + id);
+            String fragment = byKey.get(ShaderType.FRAGMENT.getName() + "|" + id);
+            if (vertex == null || fragment == null || !RenderStage.readBy(vertex) && !RenderStage.readBy(fragment)) {
+                return id;
+            }
+            Identifier staged = Identifier.fromNamespaceAndPath(id.getNamespace(), id.getPath() + "_stage" + stage.ordinal());
+            if (!byKey.containsKey(ShaderType.VERTEX.getName() + "|" + staged)) {
+                put(staged, RenderStage.readBy(vertex) ? stage.defineIn(vertex) : vertex,
+                    RenderStage.readBy(fragment) ? stage.defineIn(fragment) : fragment);
+            }
+            return staged;
+        }
+
         @Override
         public String getShader(Identifier id, ShaderType type) {
             String own = byKey.get(type.getName() + "|" + id);
@@ -99,6 +115,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final PassStage stage;
     private final int[] targets;
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
+    /** The sky variants of a program that reads the render stage, by the part of the sky being drawn. */
+    private final Map<RenderStage, Map<RenderPipeline, Object>> skyCaches = new EnumMap<>(RenderStage.class);
+    private final Set<GbufferProgram> stageReaders = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Variants whose program samples more than the game's own textures, with that program. */
     private final Map<CompiledRenderPipeline, GbufferProgram> extraSamplerPrograms = new IdentityHashMap<>();
@@ -118,6 +137,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         for (GbufferProgram program : pack.gbufferPrograms()) {
             if (program.kind().stage() == stage) {
                 programs.put(program.kind(), program);
+                if (RenderStage.readBy(program.vertexSource()) || RenderStage.readBy(program.fragmentSource())) {
+                    stageReaders.add(program);
+                }
             }
         }
     }
@@ -159,16 +181,38 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                         continue;
                     }
                 }
+                if (stage == PassStage.SKY) {
+                    // Each part of the sky a pipeline draws has a variant of its own when the program reads the stage.
+                    List<RenderStage> parts = pipeline == RenderPipelines.CELESTIAL ? List.of(RenderStage.SUN, RenderStage.MOON)
+                        : pipeline == RenderPipelines.SKY ? List.of(RenderStage.SKY, RenderStage.VOID)
+                        : pipeline == RenderPipelines.STARS ? List.of(RenderStage.STARS) : List.of(RenderStage.SUNSET);
+                    try {
+                        for (RenderStage part : parts) {
+                            RenderStages.skyPart = part;
+                            if (!cacheFor(pipeline).containsKey(pipeline)) {
+                                build(pipeline);
+                            }
+                        }
+                    } finally {
+                        RenderStages.skyPart = null;
+                    }
+                    continue;
+                }
                 build(pipeline);
             }
         }
-        AfterglowMod.LOGGER.info("Compiled {} pipeline variants for the {} stage in {} ms", cache.size(),
+        int count = cache.size();
+        for (Map<RenderPipeline, Object> part : skyCaches.values()) {
+            count += part.size();
+        }
+        AfterglowMod.LOGGER.info("Compiled {} pipeline variants for the {} stage in {} ms", count,
             stage.name().toLowerCase(java.util.Locale.ROOT), (System.nanoTime() - start) / 1_000_000);
     }
 
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
     @Override
     public CompiledRenderPipeline get(RenderPipeline original) {
+        Map<RenderPipeline, Object> cache = cacheFor(original);
         Object hit = cache.get(original);
         if (hit == null) {
             // Not a vanilla pipeline: another mod's. Or one the sky or hand pass binds that the pack does not draw.
@@ -188,6 +232,19 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             hit = cache.get(original);
         }
         return hit == NONE ? null : (CompiledRenderPipeline) hit;
+    }
+
+    /** Where a pipeline's variant is kept: by the part of the sky for a sky program that reads the render stage. */
+    private Map<RenderPipeline, Object> cacheFor(RenderPipeline original) {
+        if (stage != PassStage.SKY) {
+            return cache;
+        }
+        DrawKind kind = VanillaMapping.kindOf(original, stage);
+        GbufferProgram program = kind == null ? null : programs.get(kind);
+        if (program == null || !stageReaders.contains(program)) {
+            return cache;
+        }
+        return skyCaches.computeIfAbsent(RenderStages.of(original, kind), part -> new IdentityHashMap<>());
     }
 
     @Override
@@ -218,6 +275,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     }
 
     private void build(RenderPipeline original) throws PackException {
+        Map<RenderPipeline, Object> cache = cacheFor(original);
         List<ColorTargetState> states = original.getColorTargetStates();
         DrawKind kind = VanillaMapping.kindOf(original, stage);
         GbufferProgram program = kind == null ? null : programs.get(kind);
@@ -279,8 +337,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private CompiledRenderPipeline compileProgram(RenderPipeline original, GbufferProgram program, Identifier id,
                                                   ColorTargetState[] states, boolean quads) throws PackException {
         Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
-        shaders.put(ShaderType.VERTEX, id);
-        shaders.put(ShaderType.FRAGMENT, id);
+        Identifier staged = packSource.staged(id, RenderStages.of(original, program.kind()));
+        shaders.put(ShaderType.VERTEX, staged);
+        shaders.put(ShaderType.FRAGMENT, staged);
         List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
         BindGroupLayout.Builder extra = BindGroupLayout.builder();
         if (program.usesUniformBlock()) {
@@ -363,6 +422,14 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             }
         }
         cache.clear();
+        for (Map<RenderPipeline, Object> part : skyCaches.values()) {
+            for (Object value : part.values()) {
+                if (value instanceof CompiledRenderPipeline compiled && !compiled.isClosed()) {
+                    compiled.close();
+                }
+            }
+        }
+        skyCaches.clear();
         needsUniforms.clear();
         needsQuads.clear();
     }

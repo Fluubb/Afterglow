@@ -63,6 +63,7 @@ class PackSurvey {
         macros.put("MC_SHADOW_QUALITY", "1.0");
         macros.put("MC_OS_WINDOWS", "");
         macros.put("MC_GL_VENDOR_NVIDIA", "");
+        macros.putAll(RenderStage.macros());
         String defines = PackCompiler.macroDefines(macros);
 
         StringBuilder report = new StringBuilder();

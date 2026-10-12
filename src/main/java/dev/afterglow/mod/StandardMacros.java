@@ -1,6 +1,7 @@
 package dev.afterglow.mod;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.afterglow.core.RenderStage;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +28,7 @@ final class StandardMacros {
             macros.put(macro, "");
         }
 
+        macros.putAll(RenderStage.macros());
         GameReadings.biomeNumbers().forEach((name, number) -> macros.put("BIOME_" + name, String.valueOf(number)));
 
         config.undefines.forEach(macros::remove);
