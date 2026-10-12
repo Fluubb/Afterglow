@@ -159,6 +159,18 @@ public final class Preprocessor {
                     default -> keep = live;
                 }
             }
+            if (keep && isDirective && last > first && !startsInComment) {
+                // A directive written over several lines is put on one, and the lines after it left empty: the
+                // game's compiler rejects line continuations at the GLSL versions packs declare.
+                StringBuilder whole = new StringBuilder();
+                for (int k = first; k <= last; k++) {
+                    String line = lines[k];
+                    whole.append(k < last ? line.substring(0, line.length() - 1) + " " : line);
+                    out[k] = "";
+                }
+                out[first] = whole.toString();
+                continue;
+            }
             for (int k = first; k <= last; k++) {
                 // A backslash ending a line inside a block comment (ASCII art) means nothing, but the game's
                 // compiler rejects line continuations at the GLSL versions packs declare.

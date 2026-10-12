@@ -79,7 +79,8 @@ class PreprocessorTest {
         // ASCII art in a published pack's comment. The game's compiler rejects line continuations at the GLSL
         // version packs declare, and inside a block comment the backslash means nothing.
         String src = "/*\n| art \\\n*/\ncode; // a line comment \\\n#define M 1 \\\n  + 1\n/* open \\\n*/ x \\\n";
-        assertEquals("/*\n| art  \n*/\ncode; // a line comment \\\n#define M 1 \\\n  + 1\n/* open  \n*/ x \\\n", out(src));
+        // The directive in the middle is put on one line, which is another test's business.
+        assertEquals("/*\n| art  \n*/\ncode; // a line comment \\\n#define M 1    + 1\n\n/* open  \n*/ x \\\n", out(src));
     }
 
     @Test
@@ -98,7 +99,20 @@ class PreprocessorTest {
         String src = "#define A 1\n#if A == 1 && \\\n    A != 2\nyes\n#endif\n";
         assertEquals("#define A 1\n\n\nyes\n\n", out(src));
         String def = "#define LONG 1 + \\\n  2\n#if LONG == 3\nyes\n#endif\n";
-        assertEquals("#define LONG 1 + \\\n  2\n\nyes\n\n", out(def));
+        // The define itself is kept on one line, with an empty line where its second one was.
+        assertEquals("#define LONG 1 +    2\n\n\nyes\n\n", out(def));
+    }
+
+    @Test
+    void aMacroWrittenOverSeveralLinesIsPutOnOne() {
+        // The game's compiler rejects line continuations at the GLSL versions packs declare.
+        String src = "#define printString(s) {      \\\n    uint[] c = uint[] s;      \\\n    go(c);  \\\n}\nafter\n";
+        String result = out(src);
+        assertFalse(result.contains("\\"), result);
+        assertEquals(src.split("\n", -1).length, result.split("\n", -1).length);
+        assertTrue(result.startsWith("#define printString(s) {"), result);
+        assertTrue(result.split("\n", -1)[0].contains("go(c);") && result.split("\n", -1)[0].strip().endsWith("}"), result);
+        assertEquals("after", result.split("\n", -1)[4]);
     }
 
     @Test
