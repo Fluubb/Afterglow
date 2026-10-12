@@ -109,6 +109,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     /** -Dafterglow.logPipelines=true logs each pipeline a stage binds, once, with the program that draws it. */
     private static final boolean LOG_PIPELINES = Boolean.getBoolean("afterglow.logPipelines");
     private final Set<RenderPipeline> logged = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<RenderPipeline> loggedBlockEntity = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /** Marks "no variant: use the original pipeline" in the cache, so the decision is made once. */
     private static final Object NONE = new Object();
@@ -119,6 +120,8 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final PassStage stage;
     private final int[] targets;
     private final Map<RenderPipeline, Object> cache = new IdentityHashMap<>();
+    /** The variants of the entity pipelines that the block entity program draws. */
+    private final Map<RenderPipeline, Object> blockEntityCache = new IdentityHashMap<>();
     /** The sky variants of a program that reads the render stage, by the part of the sky being drawn. */
     private final Map<RenderStage, Map<RenderPipeline, Object>> skyCaches = new EnumMap<>(RenderStage.class);
     private final Set<GbufferProgram> stageReaders = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -205,7 +208,24 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                 build(pipeline);
             }
         }
-        int count = cache.size();
+        if (programs.containsKey(DrawKind.BLOCK_ENTITY)) {
+            // The entity pipelines once more, as the block entity program draws them.
+            List<RenderPipeline> entityPipelines = new ArrayList<>();
+            for (RenderPipeline pipeline : cache.keySet()) {
+                if (VanillaMapping.kindOf(pipeline, stage) == DrawKind.ENTITY) {
+                    entityPipelines.add(pipeline);
+                }
+            }
+            try {
+                EntityMarks.drawing = true;
+                for (RenderPipeline pipeline : entityPipelines) {
+                    build(pipeline);
+                }
+            } finally {
+                EntityMarks.drawing = false;
+            }
+        }
+        int count = cache.size() + blockEntityCache.size();
         for (Map<RenderPipeline, Object> part : skyCaches.values()) {
             count += part.size();
         }
@@ -216,8 +236,8 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
     @Override
     public CompiledRenderPipeline get(RenderPipeline original) {
-        if (LOG_PIPELINES && logged.add(original)) {
-            DrawKind kind = VanillaMapping.kindOf(original, stage);
+        if (LOG_PIPELINES && (EntityMarks.drawing ? loggedBlockEntity : logged).add(original)) {
+            DrawKind kind = kindOf(original);
             AfterglowMod.LOGGER.info("The {} stage binds {}: {}", stage.name().toLowerCase(java.util.Locale.ROOT),
                 original.getLocation(), kind == null ? "the game's shader"
                     : programs.get(kind) == null ? kind + ", for which the pack has no program" : kind + " through " + programs.get(kind).programName());
@@ -244,8 +264,24 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         return hit == NONE ? null : (CompiledRenderPipeline) hit;
     }
 
-    /** Where a pipeline's variant is kept: by the part of the sky for a sky program that reads the render stage. */
+    /**
+     * The kind a pipeline draws now: the game's entity pipelines draw block entities too, and a draw known to be
+     * a block entity's is the block entity program's when the pack has one.
+     */
+    private DrawKind kindOf(RenderPipeline original) {
+        DrawKind kind = VanillaMapping.kindOf(original, stage);
+        return kind == DrawKind.ENTITY && EntityMarks.drawing && programs.containsKey(DrawKind.BLOCK_ENTITY)
+            ? DrawKind.BLOCK_ENTITY : kind;
+    }
+
+    /**
+     * Where a pipeline's variant is kept: apart for a block entity's draw, and by the part of the sky for a sky
+     * program that reads the render stage.
+     */
     private Map<RenderPipeline, Object> cacheFor(RenderPipeline original) {
+        if (stage == PassStage.OPAQUE && EntityMarks.drawing && kindOf(original) == DrawKind.BLOCK_ENTITY) {
+            return blockEntityCache;
+        }
         if (stage != PassStage.SKY) {
             return cache;
         }
@@ -287,7 +323,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private void build(RenderPipeline original) throws PackException {
         Map<RenderPipeline, Object> cache = cacheFor(original);
         List<ColorTargetState> states = original.getColorTargetStates();
-        DrawKind kind = VanillaMapping.kindOf(original, stage);
+        DrawKind kind = kindOf(original);
         GbufferProgram program = kind == null ? null : programs.get(kind);
         if (states.size() != 1 || (targets.length <= 1 && program == null)) {
             cache.put(original, NONE);
@@ -440,6 +476,12 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             }
         }
         skyCaches.clear();
+        for (Object value : blockEntityCache.values()) {
+            if (value instanceof CompiledRenderPipeline compiled && !compiled.isClosed()) {
+                compiled.close();
+            }
+        }
+        blockEntityCache.clear();
         needsUniforms.clear();
         needsQuads.clear();
     }

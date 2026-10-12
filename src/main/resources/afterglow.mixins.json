@@ -3,7 +3,7 @@
 	"package": "dev.afterglow.mod.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [],
-	"client": ["BufferBuilderMixin", "CloudRendererMixin", "FrontendRenderPassMixin", "GameRendererMixin", "LevelRendererMixin", "LightmapMaskMixin", "MinecraftMixin", "PipelineCacheAccessor", "RenderSystemAccessor", "RenderSystemMixin", "SectionCompilerMixin", "SkyRendererMixin", "TerrainBufferMixin"],
+	"client": ["BlockEntityRenderDispatcherMixin", "BlockEntityRenderStateAccessor", "BufferBuilderMixin", "CloudRendererMixin", "EntityRenderDispatcherMixin", "FrontendRenderPassMixin", "GameRendererMixin", "LevelRendererMixin", "LightmapMaskMixin", "MinecraftMixin", "ModelFeatureRendererMixin", "PipelineCacheAccessor", "PreparedRenderTypeMixin", "RenderSystemAccessor", "RenderSystemMixin", "RenderTypeGroupMixin", "SectionCompilerMixin", "SkyRendererMixin", "SubmitNodeCollectionMixin", "TerrainBufferMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},

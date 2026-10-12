@@ -114,16 +114,21 @@ class QuadFetchRewriteTest {
             String s = vert(layout, "void main() { gl_Position = ftransform(); }\n").source();
             assertTrue(s.contains("#define afterglow_MultiTexCoord1 vec4(vec2(UV2 & 255), 0.0, 1.0)"), s);
         }
+        // Entity vertices carry a code there too since slice 12.
         String entity = vert(VertexLayout.of(DrawKind.ENTITY), "void main() { gl_Position = ftransform(); }\n").source();
-        assertTrue(entity.contains("#define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)"));
+        assertTrue(entity.contains("#define afterglow_MultiTexCoord1 vec4(vec2(UV2 & 255), 0.0, 1.0)"));
+        String particle = vert(VertexLayout.of(DrawKind.PARTICLE), "void main() { gl_Position = ftransform(); }\n").source();
+        assertTrue(particle.contains("#define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)"));
     }
 
     @Test
-    void entityProgramsAreUnchanged() throws Exception {
+    void entityProgramsGetNoQuadValues() throws Exception {
         Result r = vert(VertexLayout.of(DrawKind.ENTITY), "attribute vec4 at_tangent;\nvoid main() { gl_Position = ftransform() + at_tangent; }\n");
         assertTrue(body(r).contains("vec4 at_tangent = vec4(0);"));
-        assertTrue(body(r).contains("void main() {"));
-        assertFalse(r.source().contains("afterglow_main"));
+        assertFalse(r.usesQuadFetch());
+        // Their main is wrapped only to hand the vertex's code on.
+        assertTrue(body(r).contains("void afterglow_main() {"));
+        assertTrue(body(r).contains("afterglow_vCode = afterglow_code();"));
     }
 
     @Test

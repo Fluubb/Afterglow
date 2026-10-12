@@ -20,6 +20,7 @@ public final class RenderStages {
             case TERRAIN -> terrain(pipeline);
             case TRANSLUCENT_TERRAIN -> RenderStage.TERRAIN_TRANSLUCENT;
             case ENTITY, TRANSLUCENT_ENTITY -> RenderStage.ENTITIES;
+            case BLOCK_ENTITY -> RenderStage.BLOCK_ENTITIES;
             case HAND -> RenderStage.HAND_SOLID;
             case PARTICLE, TRANSLUCENT_PARTICLE -> RenderStage.PARTICLES;
             case WEATHER -> RenderStage.RAIN_SNOW;

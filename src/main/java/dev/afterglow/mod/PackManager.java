@@ -42,6 +42,8 @@ public final class PackManager {
     /** Frames in a row in which neither transparency hook ran the deferred programs. */
     private int deferredMissedFrames;
     private BlockProperties activeTable = BlockProperties.EMPTY;
+    /** The entity IDs of the pack that is loaded, or null. */
+    private dev.afterglow.core.EntityIds activeEntityIds;
     private boolean loggedTerrainHooks;
     /**
      * -Dafterglow.noPassSplit=true: never run deferred programs between opaque and translucent geometry; they
@@ -98,6 +100,8 @@ public final class PackManager {
                 fail("stopped while rendering", e);
             }
         }
+        // Entities and block entities are marked for the pack only while it draws geometry.
+        EntityMarks.beginFrame(runner != null && config.enabled && runner.hasGbuffers() ? activeEntityIds : null);
     }
 
     /** The runner whose buffers the main pass should attach this frame, or null. */
@@ -284,6 +288,7 @@ public final class PackManager {
             }
             runner = PassRunner.create(compiled, ++generation);
             activeTable = compiled.blockProperties();
+            activeEntityIds = compiled.entityIds();
             if (config.enabled) {
                 BlockIds.install(activeTable);
             } else {

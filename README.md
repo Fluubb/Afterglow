@@ -96,6 +96,10 @@ several commands are separated by semicolons. The game autosaves, so a command t
 colour by its program and marked in a buffer of its own, and `final` turns marked pixels pure magenta (opaque particles), blue (translucent particles),
 yellow (rain and snow) or cyan (translucent entities, the player in third person among them). Particles must keep
 the shapes of their textures.
+`testpacks/afterglow-ids-test` exercises entity and block entity IDs: a chest is painted red and an ender chest
+blue by `gbuffers_block` from `blockEntityId`, any other block entity white; a cow green and an item frame yellow
+by `gbuffers_entities` from `entityId`, any other entity magenta. Cyan is a cow whose two shader stages disagree,
+and black is an entity with a block entity ID or the reverse: neither may appear.
 `testpacks/afterglow-sky-hand-test` exercises the sky and hand stages: the sky in flat teal, the sun and moon in
 magenta, no clouds (`clouds=off`), and the hand in orange shades. Its `final` adds green where `depthtex0` says "hand",
 blue where the hand program left a mark in a buffer of its own, and red where `depthtex2` says "hand": a correct hand
@@ -189,10 +193,10 @@ What still differs from the pack on Iris:
   blended in draw order, not order-independently.
 - The pack's world-space water reflections (off at the defaults) write `colortex8`. The buffer exists now; the
   setting has not been tried.
-- Block entities such as chests are drawn by `gbuffers_entities`, where the pack has `gbuffers_block` for them,
-  and `blockEntityId` is zero. The game hands block entities and entities to the renderer as one list of
-  submissions, batched by texture, so a block entity and an entity can share a draw call; telling them apart needs
-  a mark carried on every kind of submission and a change to how they are batched. That is a slice of its own.
+- Since slice 12 block entities drawn as models (chests, ender chests, signs) go through the pack's
+  `gbuffers_block`, with `blockEntityId`, and entities get `entityId`: one picture with a chest, an ender chest and
+  a cow shows them lit as before. Nothing that depends on an ID has been looked at (the pack keys the end crystal,
+  lightning, the iron golem and others on them). See "How entity and block entity IDs work" below.
 - Glint, beacon beams, lightning, lines, the block-breaking overlay, glowing outlines, mob eyes and other emissive
   layers, the dragon's dissolve, and wind and energy swirls are drawn by the game: the pack has programs for some
   of them that Afterglow does not load, and the entity pipelines among them do more than a pack's entity program
@@ -224,7 +228,8 @@ What still differs from the pack on Iris:
 - A thin bright line runs along a far waterline in several pictures. Its cause is not known.
 - `cloudHeight` is fixed at 192, the vanilla overworld level.
 - 22 uniforms the running programs read are still zero: `darknessLightFactor`, `playerMood`, `heavyFog`,
-  `isElytraFlying`, the held-item, entity and block-entity IDs, `atlasSize`, `eyePosition`, `relativeEyePosition`,
+  `isElytraFlying`, the held-item IDs, `entityId` and `blockEntityId` outside the entity, block entity and hand
+  programs (where zero is right), `atlasSize`, `eyePosition`, `relativeEyePosition`,
   `playerLookVector`, `entityColor`, `lightningBoltPosition`, the split camera positions and `velocity`. Zero is
   the right value for most of them most of the time. `endFlashIntensityM` is zero too: it is computed from
   `endFlashIntensity`, which is not provided.
@@ -241,7 +246,7 @@ What still differs from the pack on Iris:
 What the pack relies on that Afterglow does not provide yet, from reading its files:
 
 - Shadows cast by entities, and the `shadowcomp` program.
-- Gbuffer programs for block entities, glint, beacon beams, lightning, lines, the block-breaking overlay, glowing
+- Gbuffer programs for glint, beacon beams, lightning, lines, the block-breaking overlay, glowing
   entities and spider eyes (and `gbuffers_clouds`, which the pack only uses when its own clouds are switched off).
 - Textures: `normals`, `specular`, and the `customTexture` entries of `shaders.properties`.
 - The uniforms listed above.
@@ -253,7 +258,7 @@ limit), `at_tangent` and `mc_midTexCoord`.
 **BSL v10.1.8**, on Minecraft 26.3 with Vulkan, since slice 11:
 
 - How to run it: set `"pack"` to the zip in `config/afterglow.json`. No option overrides are needed.
-- What runs: its `shadow` program, its terrain, entity, sky, water, particle and hand programs, `deferred`,
+- What runs: its `shadow` program, its terrain, entity, block entity (since slice 12), sky, water, particle and hand programs, `deferred`,
   `deferred1`, and `composite`, `composite1`, `composite4` to `composite7` and `final`, 7 full-screen programs in
   all. `composite2` (motion blur) and `composite3` (depth of field) are switched off by the pack's own
   `program.<name>.enabled` lines, which are now read; before, they ran whatever the options said.
@@ -271,10 +276,34 @@ limit), `at_tangent` and `mc_midTexCoord`.
   picture, and the bloom crawled as the view moved. With them one still picture looks right; it has not been
   watched in motion.
 - A chest, a white bed and a cow placed beside the player are lit by the pack by day, and by a torch at midnight.
-- 14 uniforms it reads are zero: `cameraPositionFract`, `relativeEyePosition`, `blockEntityId`, `bedrockLevel`,
-  `darknessLightFactor`, `endFlashIntensity`, `endFlashPosition`, the held-item values, `entityId`,
-  `entityColor` and `isRightHanded`.
+- 12 uniforms it reads are zero: `cameraPositionFract`, `relativeEyePosition`, `bedrockLevel`,
+  `darknessLightFactor`, `endFlashIntensity`, `endFlashPosition`, the held-item values, `entityColor` and
+  `isRightHanded`. `entityId` and `blockEntityId` are provided since slice 12; a chest, an ender chest, a sign, an
+  item frame and a cow in one picture are lit as before, and nothing BSL keys on an ID (lightning, the end
+  crystal, item frames skipping parallax) has been looked at.
 - On OpenGL it has not been tried.
+
+How entity and block entity IDs work, for any pack:
+
+- `entity.properties` is read like `block.properties`. In the entity, translucent entity, block entity and hand
+  programs, `uniform int entityId` and `uniform int blockEntityId` are read from each vertex, in either stage: the
+  game batches entities, so one draw holds many. The value rides in the spare high bits of the vertex's light
+  coordinate, as a block's ID does on terrain, put there while each entity's or block entity's own renderer
+  submits its models, block models and items. An entity the pack does not list, and anything the hand holds, is 0
+  (not -1, which Iris gives).
+- A block entity's `blockEntityId` is its block's ID from `block.properties`. It has fifteen bits: an ID above
+  32767 loses its top bit. `entityId` is 0 for it, and `blockEntityId` is 0 for an entity.
+- `gbuffers_block` draws the draws Afterglow knows to be a block entity's: those of a model a block entity's
+  renderer submitted. That has been seen for a chest and an ender chest; signs, banners, skulls, shulker boxes
+  and bells should be the same and have not been checked one by one. A pack without `gbuffers_block` keeps
+  drawing them with `gbuffers_entities`; there is no fallback to `gbuffers_terrain`, and no
+  `gbuffers_block_translucent`. A block entity and an entity that share a texture and a pipeline share a draw, and
+  that draw goes to whichever was submitted first: the shulker and the shulker box are the likely pair.
+- Not marked: text, custom geometry (the end portal, a beacon's beam) and leashes; things a renderer that changes
+  the light value itself submits may carry a wrong ID. What the game now builds into the terrain mesh, a bed
+  among them, is terrain to a pack.
+- All of this rests on seven hooks into the game's renderer. Each is optional: if a game update moves one, IDs or
+  the block entity program are lost and the pack still runs.
 
 How mipmaps, custom uniforms and the render stage work, for any pack:
 

@@ -30,6 +30,11 @@ public final class BlockProperties {
     }
 
     public static BlockProperties parse(String text) {
+        return parse(text, "block");
+    }
+
+    /** kind is "block" for block.properties or "entity" for entity.properties, which has the same form. */
+    static BlockProperties parse(String text, String kind) {
         Map<String, List<Entry>> byBlock = new HashMap<>();
         List<String> warnings = new ArrayList<>();
         String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
@@ -48,32 +53,32 @@ public final class BlockProperties {
                 continue;
             }
             if (line.startsWith("#")) {
-                warnings.add("block.properties:" + lineNumber + ": preprocessor line was not evaluated: " + line);
+                warnings.add(kind + ".properties:" + lineNumber + ": preprocessor line was not evaluated: " + line);
                 continue;
             }
             Matcher m = LINE.matcher(line);
             if (!m.matches()) {
-                warnings.add("block.properties:" + lineNumber + ": not a key=value line");
+                warnings.add(kind + ".properties:" + lineNumber + ": not a key=value line");
                 continue;
             }
-            if (!m.group(1).equals("block")) {
+            if (!m.group(1).equals(kind)) {
                 continue;
             }
             int id;
             try {
                 id = Integer.parseInt(m.group(2));
             } catch (NumberFormatException e) {
-                warnings.add("block.properties:" + lineNumber + ": block id '" + m.group(2) + "' is not a number");
+                warnings.add(kind + ".properties:" + lineNumber + ": " + kind + " id '" + m.group(2) + "' is not a number");
                 continue;
             }
             if (id < 1 || id > MAX_ID) {
-                warnings.add("block.properties:" + lineNumber + ": block id " + id + " is outside 1.." + MAX_ID
+                warnings.add(kind + ".properties:" + lineNumber + ": " + kind + " id " + id + " is outside 1.." + MAX_ID
                     + " and is ignored");
                 continue;
             }
             for (String token : m.group(3).strip().split("\\s+")) {
                 if (!token.isEmpty() && !addEntry(byBlock, id, token)) {
-                    warnings.add("block.properties:" + lineNumber + ": cannot read block entry '" + token + "'");
+                    warnings.add(kind + ".properties:" + lineNumber + ": cannot read " + kind + " entry '" + token + "'");
                 }
             }
         }
@@ -129,6 +134,17 @@ public final class BlockProperties {
 
     public boolean isEmpty() {
         return byBlock.isEmpty();
+    }
+
+    /** Every ID the file gives something. */
+    public java.util.Set<Integer> ids() {
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (List<Entry> entries : byBlock.values()) {
+            for (Entry entry : entries) {
+                ids.add(entry.id());
+            }
+        }
+        return ids;
     }
 
     public List<String> warnings() {

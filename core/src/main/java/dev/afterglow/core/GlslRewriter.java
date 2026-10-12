@@ -290,7 +290,7 @@ public final class GlslRewriter {
                         tokens.set(i, new Token(Kind.IDENT, alias));
                         continue;
                     }
-                    boolean wrapsMain = stage == Stage.FRAGMENT || layout.kind().isTerrain();
+                    boolean wrapsMain = stage == Stage.FRAGMENT || layout.kind().isTerrain() || layout.kind().entityFormat();
                     if (wrapsMain && t.text().equals("main") && nextIsPunct(tokens, i, "(")) {
                         tokens.set(i, new Token(Kind.IDENT, "afterglow_main"));
                         continue;
@@ -312,6 +312,22 @@ public final class GlslRewriter {
             declareAttributes(tokens, layout, packInputs);
         }
         Varyings varyings = locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
+        // An entity-format vertex carries a code for entityId and blockEntityId: the vertex stage always hands it
+        // on, after the pack's own varyings, and either stage reads the two uniforms from it.
+        boolean carriesCode = layout != null && layout.kind().entityFormat() && !layout.ownDepth();
+        String codeSource = null;
+        int codeLocation = -1;
+        if (carriesCode && stage == Stage.VERTEX) {
+            codeLocation = varyings.next();
+            Map<String, Integer> withCode = new LinkedHashMap<>(varyings.locations());
+            withCode.put(VertexLayout.CODE_VARYING, codeLocation);
+            varyings = new Varyings(Map.copyOf(withCode), codeLocation + 1);
+            codeSource = "afterglow_code()";
+        } else if (carriesCode && upstream.locations().containsKey(VertexLayout.CODE_VARYING)) {
+            codeLocation = upstream.locations().get(VertexLayout.CODE_VARYING);
+            codeSource = VertexLayout.CODE_VARYING;
+        }
+        boolean[] readsCode = {false};
 
         // 2. Count identifier uses, including inside directives.
         Map<String, Integer> uses = new HashMap<>();
@@ -353,7 +369,8 @@ public final class GlslRewriter {
                     end++;
                 }
                 if (end < tokens.size() && isPunct(tokens.get(end), ";")) {
-                    rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms, customSlots, customMembers);
+                    rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms, customSlots, customMembers,
+                        codeSource, readsCode);
                 }
             }
         }
@@ -398,12 +415,23 @@ public final class GlslRewriter {
             for (String[] input : packInputs) {
                 header.append(input[0]).append(' ').append(input[1]).append(";\n");
             }
+            if (carriesCode) {
+                header.append("layout(location = ").append(codeLocation).append(") flat out int ")
+                    .append(VertexLayout.CODE_VARYING).append(";\n");
+            }
+            if (readsCode[0]) {
+                header.append(VertexLayout.ID_DECODE);
+            }
             if (convertsClipZ) {
                 header.append("float afterglow_legacyClipZ(float z, float w) { return (z - w * ")
                     .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipOffset) / ")
                     .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipScale; }\n");
             }
         } else {
+            if (readsCode[0]) {
+                header.append("layout(location = ").append(codeLocation).append(") flat in int ")
+                    .append(VertexLayout.CODE_VARYING).append(";\n").append(VertexLayout.ID_DECODE);
+            }
             if (layout != null) {
                 outputs.add(0);
                 header.append(layout.fragmentPrelude());
@@ -448,6 +476,9 @@ public final class GlslRewriter {
             }
             wrapper.append("    afterglow_main();\n").append(layout.vertexEpilogue()).append("}\n");
             body = body + wrapper;
+        } else if (layout != null && layout.kind().entityFormat()) {
+            body = body + "\nvoid main() {\n    afterglow_main();\n" + (carriesCode ? "    " + VertexLayout.CODE_VARYING
+                + " = afterglow_code();\n" : "") + layout.vertexEpilogue() + "}\n";
         }
         if (RenderStage.readBy(body)) {
             header.append("#ifndef ").append(RenderStage.CONSTANT).append("\n#define ").append(RenderStage.CONSTANT)
@@ -847,7 +878,7 @@ public final class GlslRewriter {
     private static void rewriteUniform(List<Token> tokens, int start, int end, Map<String, Integer> uses,
                                        Set<String> samplers, Set<String> blockMembers, List<String> unknown,
                                        Set<String> comparisonUniforms, Map<String, Integer> customSlots,
-                                       Map<String, String> customMembers)
+                                       Map<String, String> customMembers, String codeSource, boolean[] readsCode)
             throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
@@ -946,6 +977,13 @@ public final class GlslRewriter {
                         + customSlots.get(name) + swizzle + ")";
                     customMembers.put(name, read);
                     sb.append(type).append(' ').append(name).append(" = ").append(read).append("; ");
+                    continue;
+                }
+                if (suffix.isEmpty() && type.equals("int") && codeSource != null
+                        && (name.equals("entityId") || name.equals("blockEntityId"))) {
+                    // Per vertex, not per draw: the game batches entities, so a draw has many.
+                    sb.append("int ").append(name).append(" = afterglow_").append(name).append("Of(").append(codeSource).append("); ");
+                    readsCode[0] = true;
                     continue;
                 }
                 if (suffix.isEmpty() && type.equals("int") && name.equals("renderStage")) {

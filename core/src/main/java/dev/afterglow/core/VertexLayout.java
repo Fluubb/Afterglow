@@ -98,7 +98,10 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         layout(location = 5) in vec3 Normal;
         #define afterglow_Vertex vec4(Position, 1.0)
         #define afterglow_Normal Normal
-        #define afterglow_MultiTexCoord1 vec4(vec2(UV2), 0.0, 1.0)
+        #define afterglow_MultiTexCoord1 vec4(vec2(UV2 & 255), 0.0, 1.0)
+        int afterglow_code() {
+            return ((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 255) << 8);
+        }
         """ + ATTRIBUTES;
 
     private static final String ENTITY = ENTITY_INPUTS + MATRICES;
@@ -247,6 +250,31 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
             if (afterglow_out0.a < ALPHA_CUTOUT) discard;
         #endif
         #endif
+        }
+        """;
+
+    /** The varying that carries an entity-format vertex's code to the fragment stage. */
+    public static final String CODE_VARYING = "afterglow_vCode";
+
+    /**
+     * Turns a vertex's code into the pack's entityId or blockEntityId (see EntityIds). The table is a define the
+     * compiler adds for a pack that lists entities.
+     */
+    public static final String ID_DECODE = """
+        #ifdef AFTERGLOW_ENTITY_COUNT
+        const int afterglow_entityTable[AFTERGLOW_ENTITY_COUNT] = int[AFTERGLOW_ENTITY_COUNT](AFTERGLOW_ENTITY_IDS);
+        #endif
+        int afterglow_entityIdOf(int code) {
+        #ifdef AFTERGLOW_ENTITY_COUNT
+            int place = code & 32767;
+            if ((code & 32768) == 0 && place >= 1 && place <= AFTERGLOW_ENTITY_COUNT) {
+                return afterglow_entityTable[place - 1];
+            }
+        #endif
+            return 0;
+        }
+        int afterglow_blockEntityIdOf(int code) {
+            return (code & 32768) != 0 ? code & 32767 : 0;
         }
         """;
 

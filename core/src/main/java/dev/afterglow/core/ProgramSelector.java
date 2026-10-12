@@ -9,7 +9,8 @@ public final class ProgramSelector {
     public static final List<String> GBUFFER_NAMES = List.of(
         "gbuffers_terrain", "gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic", "gbuffers_water",
         "gbuffers_skybasic", "gbuffers_skytextured", "gbuffers_hand",
-        "gbuffers_particles", "gbuffers_particles_translucent", "gbuffers_weather", "gbuffers_entities_translucent");
+        "gbuffers_particles", "gbuffers_particles_translucent", "gbuffers_weather", "gbuffers_entities_translucent",
+        "gbuffers_block");
 
     private static final List<String> SHARED = List.of("gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
 
@@ -28,6 +29,7 @@ public final class ProgramSelector {
             case TRANSLUCENT_PARTICLE -> "gbuffers_particles_translucent";
             case WEATHER -> "gbuffers_weather";
             case TRANSLUCENT_ENTITY -> "gbuffers_entities_translucent";
+            case BLOCK_ENTITY -> "gbuffers_block";
         };
     }
 
@@ -44,6 +46,8 @@ public final class ProgramSelector {
             case SKY_TEXTURED -> List.of("gbuffers_textured", "gbuffers_basic");
             case TRANSLUCENT_PARTICLE -> List.of("gbuffers_particles", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
             case TRANSLUCENT_ENTITY -> List.of("gbuffers_entities", "gbuffers_textured_lit", "gbuffers_textured", "gbuffers_basic");
+            // Without a program of their own, block entities are the entity kind's: there is nothing to fall back on.
+            case BLOCK_ENTITY -> List.of();
             default -> SHARED;
         };
         return fallbacks.stream().filter(available::contains).findFirst();

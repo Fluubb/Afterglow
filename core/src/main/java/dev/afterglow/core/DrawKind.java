@@ -7,6 +7,8 @@ package dev.afterglow.core;
  * vertex layout: the sunrise has a vertex colour, the sun and moon a texture coordinate, the sky disc and stars neither.
  * Particles, rain and snow are drawn in the main pass with the game's particle vertex format: opaque particles in
  * its first stage, the rest in its second. Translucent entities are drawn in the second stage with the entity format.
+ * Block entities (chests, signs, beds) are drawn with the entity format and the entity pipelines among the opaque
+ * things; a pack's program for them is used for the draws the mod knows to be a block entity's.
  */
 public enum DrawKind {
     TERRAIN(PassStage.OPAQUE, "terrain"),
@@ -19,7 +21,8 @@ public enum DrawKind {
     PARTICLE(PassStage.OPAQUE, "particles"),
     TRANSLUCENT_PARTICLE(PassStage.TRANSLUCENT, "translucent particles"),
     WEATHER(PassStage.TRANSLUCENT, "rain and snow"),
-    TRANSLUCENT_ENTITY(PassStage.TRANSLUCENT, "translucent entities");
+    TRANSLUCENT_ENTITY(PassStage.TRANSLUCENT, "translucent entities"),
+    BLOCK_ENTITY(PassStage.OPAQUE, "block entities");
 
     private final PassStage stage;
     private final String description;
@@ -51,6 +54,11 @@ public enum DrawKind {
         return stage == PassStage.SKY;
     }
 
+    /** True for the kinds drawn with the game's entity vertex format, whose vertices carry an entity or block entity code. */
+    public boolean entityFormat() {
+        return this == ENTITY || this == TRANSLUCENT_ENTITY || this == HAND || this == BLOCK_ENTITY;
+    }
+
     /** True for the kinds drawn with the game's particle vertex format: no normal, and an alpha test of its own. */
     public boolean particleFormat() {
         return this == PARTICLE || this == TRANSLUCENT_PARTICLE || this == WEATHER;
@@ -69,6 +77,6 @@ public enum DrawKind {
      * cannot be used is skipped like a stand-in, so that a pack that worked keeps the programs it had.
      */
     public boolean anyProgramMayFail() {
-        return particleFormat() || this == TRANSLUCENT_ENTITY;
+        return particleFormat() || this == TRANSLUCENT_ENTITY || this == BLOCK_ENTITY;
     }
 }

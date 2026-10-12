@@ -35,6 +35,9 @@ public final class PackCompiler {
                                  String quadFetchVertexSource, boolean readsBlockId,
                                  List<GeometryStates.Blend> blends) {}
 
+    /** What the rewriter leaves where a program declares blockEntityId on entity-format vertices. */
+    private static final String BLOCK_ENTITY_ID_READ = "blockEntityId = afterglow_blockEntityIdOf(";
+
     /** Not a blend setting: the program keeps the blend state of the game's pipeline. Compared by identity. */
     public static final GeometryStates.Blend KEEP_BLEND = new GeometryStates.Blend(false, "", "", "", "");
 
@@ -48,7 +51,7 @@ public final class PackCompiler {
      * (empty when the pack has no translucent program). A GbufferProgram's blends has one entry per draw buffer.
      * skyTargets and handTargets are the attachments of the sky pass and the hand pass, empty when the pack has no
      * program for them.
-     * settings and customUniforms are passed through from the pack unchanged.
+     * settings, customUniforms and entityIds are passed through from the pack unchanged.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
@@ -56,7 +59,7 @@ public final class PackCompiler {
                                BlockProperties blockProperties, List<String> warnings, PackTextures textures,
                                GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError,
                                int[] translucentTargets, int[] skyTargets, int[] handTargets, PackSettings settings,
-                               CustomUniforms customUniforms) {
+                               CustomUniforms customUniforms, EntityIds entityIds) {
         /** The attachments of one stage: colour buffer numbers in rising order, buffer 0 first when there are any. */
         public int[] targets(PassStage stage) {
             return switch (stage) {
@@ -95,7 +98,7 @@ public final class PackCompiler {
             warnings.add(e.getMessage() + "; ignored, because the pack has no shadow pass");
             shadowSettings = ShadowSettings.DEFAULT;
         }
-        String macros = macroDefines(pack.macros()) + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "");
+        String macros = macroDefines(pack.macros()) + pack.entityIds().defines() + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "");
 
         // The shadow program first: when it cannot be used, the other programs are warned that there is no
         // shadow pass. The pack still runs; a pack always has something else to draw with.
@@ -135,7 +138,7 @@ public final class PackCompiler {
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets().get(PassStage.OPAQUE), gbufferError, blockProperties,
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
             gbuffers.targets().get(PassStage.TRANSLUCENT), gbuffers.targets().get(PassStage.SKY),
-            gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms());
+            gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms(), pack.entityIds());
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
@@ -595,6 +598,8 @@ public final class PackCompiler {
                         }
                     }
                 }
+                // A block entity's ID is its block's, from the same table.
+                readsBlockId |= vertexSource.contains(BLOCK_ENTITY_ID_READ) || fragmentSource.contains(BLOCK_ENTITY_ID_READ);
                 anyReadsBlockId |= readsBlockId;
                 unknown.addAll(vertex.unknownUniforms());
                 unknown.addAll(fragment.unknownUniforms());
