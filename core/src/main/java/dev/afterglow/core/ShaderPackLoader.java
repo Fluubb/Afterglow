@@ -61,12 +61,31 @@ public final class ShaderPackLoader {
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros);
         warnings.addAll(customUniforms.warnings());
 
-        // 3. Programs, each from the dimension folder when it has that file.
+        // 3. Programs, each from the dimension folder when it has that file. Every program file that will be
+        // wanted is read first, side by side: expanding its includes and evaluating its conditionals is most of
+        // the work of reading a pack. What follows then takes them in order.
+        List<String> wanted = new ArrayList<>();
+        List<String> names = new ArrayList<>(stageNames("deferred", false));
+        names.addAll(stageNames("composite", true));
+        names.addAll(ProgramSelector.GBUFFER_NAMES);
+        names.add("shadow");
+        for (String program : names) {
+            Optional<String> fragmentPath = locate(files, folder, program + ".fsh");
+            Optional<String> vertexPath = locate(files, folder, program + ".vsh");
+            if (fragmentPath.isEmpty() || switches.isDisabled(folderOf(fragmentPath.get(), folder), program)) {
+                continue;
+            }
+            wanted.add(fragmentPath.get());
+            vertexPath.ifPresent(wanted::add);
+        }
+        Map<String, Read> prefetched = new java.util.concurrent.ConcurrentHashMap<>();
+        wanted.parallelStream().forEach(path -> prefetched.put(path, readNow(files, path, context)));
+
         boolean[] usedFolder = {false};
         List<ShaderPack.ProgramSource> deferred =
-            readStage(files, folder, stageNames("deferred", false), context, warnings, usedFolder, switches);
+            readStage(prefetched, files, folder, stageNames("deferred", false), context, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> programs =
-            readStage(files, folder, stageNames("composite", true), context, warnings, usedFolder, switches);
+            readStage(prefetched, files, folder, stageNames("composite", true), context, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> gbuffers = new ArrayList<>();
         for (String program : ProgramSelector.GBUFFER_NAMES) {
             Optional<String> vertexPath = locate(files, folder, program + ".vsh");
@@ -82,8 +101,8 @@ public final class ShaderPackLoader {
                 continue;
             }
             usedFolder[0] |= !folder.isEmpty() && fragmentPath.get().startsWith("shaders/" + folder + "/");
-            gbuffers.add(new ShaderPack.ProgramSource(program, read(files, vertexPath.get(), context, warnings),
-                read(files, fragmentPath.get(), context, warnings)));
+            gbuffers.add(new ShaderPack.ProgramSource(program, read(prefetched, files, vertexPath.get(), context, warnings),
+                read(prefetched, files, fragmentPath.get(), context, warnings)));
         }
         if (deferred.isEmpty() && programs.isEmpty() && gbuffers.isEmpty()) {
             throw new PackException("pack has no deferred, composite, final or gbuffers programs Afterglow can run", null, 0);
@@ -98,8 +117,8 @@ public final class ShaderPackLoader {
         }
         if (shadowFragment.isPresent() && !switches.isDisabled(folderOf(shadowFragment.get(), folder), "shadow")) {
             usedFolder[0] |= !folder.isEmpty() && shadowFragment.get().startsWith("shaders/" + folder + "/");
-            shadow = new ShaderPack.ProgramSource("shadow", read(files, shadowVertex.get(), context, warnings),
-                read(files, shadowFragment.get(), context, warnings));
+            shadow = new ShaderPack.ProgramSource("shadow", read(prefetched, files, shadowVertex.get(), context, warnings),
+                read(prefetched, files, shadowFragment.get(), context, warnings));
         }
 
         // 4. block.properties, with the options as its macros.
@@ -151,7 +170,8 @@ public final class ShaderPackLoader {
     }
 
     /** The programs of one full-screen stage that the pack has: the fragment stage is required, the vertex stage not. */
-    private static List<ShaderPack.ProgramSource> readStage(PackFiles files, String folder, List<String> names,
+    private static List<ShaderPack.ProgramSource> readStage(Map<String, Read> prefetched, PackFiles files, String folder,
+                                                            List<String> names,
                                                             LoadContext context, List<String> warnings,
                                                             boolean[] usedFolder, ProgramSwitches switches)
             throws PackException, IOException {
@@ -167,8 +187,8 @@ public final class ShaderPackLoader {
             Optional<String> vertexPath = locate(files, folder, program + ".vsh");
             usedFolder[0] |= !folder.isEmpty() && fragmentPath.get().startsWith("shaders/" + folder + "/");
             programs.add(new ShaderPack.ProgramSource(program,
-                vertexPath.isPresent() ? read(files, vertexPath.get(), context, warnings) : null,
-                read(files, fragmentPath.get(), context, warnings)));
+                vertexPath.isPresent() ? read(prefetched, files, vertexPath.get(), context, warnings) : null,
+                read(prefetched, files, fragmentPath.get(), context, warnings)));
         }
         return programs;
     }
@@ -190,12 +210,36 @@ public final class ShaderPackLoader {
         return files.read(atRoot).isPresent() ? Optional.of(atRoot) : Optional.empty();
     }
 
+    /** One program file read: its source and what reading it warned of, or why it could not be read. */
+    private record Read(ResolvedSource source, List<String> warnings, PackException failure, IOException io) {}
+
+    /** A program file, from those read ahead when it is among them: its warnings and its failure are reported here. */
+    private static ResolvedSource read(Map<String, Read> prefetched, PackFiles files, String path, LoadContext context,
+                                       List<String> warnings) throws PackException, IOException {
+        Read read = prefetched.get(path);
+        if (read == null) {
+            read = readNow(files, path, context);
+        }
+        if (read.failure() != null) {
+            throw read.failure();
+        }
+        if (read.io() != null) {
+            throw read.io();
+        }
+        warnings.addAll(read.warnings());
+        return read.source();
+    }
+
     /** Includes expanded, then dead conditional branches blanked. Line origins are unchanged by the second step. */
-    private static ResolvedSource read(PackFiles files, String path, LoadContext context, List<String> warnings)
-            throws PackException, IOException {
-        ResolvedSource resolved = IncludeResolver.resolve(files, path);
-        Preprocessor.Result result = Preprocessor.process(resolved.text(), new MacroTable(context.macros()), path);
-        warnings.addAll(result.warnings());
-        return new ResolvedSource(result.text(), resolved.origins());
+    private static Read readNow(PackFiles files, String path, LoadContext context) {
+        try {
+            ResolvedSource resolved = IncludeResolver.resolve(files, path);
+            Preprocessor.Result result = Preprocessor.process(resolved.text(), new MacroTable(context.macros()), path);
+            return new Read(new ResolvedSource(result.text(), resolved.origins()), result.warnings(), null, null);
+        } catch (PackException e) {
+            return new Read(null, List.of(), e, null);
+        } catch (IOException e) {
+            return new Read(null, List.of(), null, e);
+        }
     }
 }

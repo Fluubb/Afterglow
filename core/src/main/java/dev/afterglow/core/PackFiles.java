@@ -72,6 +72,11 @@ public final class PackFiles implements AutoCloseable {
         throw new PackException("pack has no shaders folder", null, 0);
     }
 
+    /** What read has returned, by path, since the transform was last set. */
+    private final java.util.Map<String, Optional<String>> texts = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The same before any transform: the options are discovered from these, then every file is read again with them applied. */
+    private final java.util.Map<String, Optional<String>> untransformed = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** The file a pack-relative path names, or null when there is none: missing, outside the pack, or not a name
      *  this file system can hold (a pack may write "minecraft:textures/..." or use characters Windows forbids). */
     private Path locate(String path) {
@@ -84,7 +89,31 @@ public final class PackFiles implements AutoCloseable {
         return p.startsWith(root) && Files.isRegularFile(p) ? p : null;
     }
 
+    /**
+     * A file's text, as the current transform leaves it. Kept once read: a pack's common files are included by
+     * every one of its programs. May be called from several threads; setTransform may not be while they read.
+     */
     public Optional<String> read(String path) throws IOException {
+        Optional<String> known = texts.get(path);
+        if (known != null) {
+            return known;
+        }
+        Optional<String> text = readNow(path);
+        texts.put(path, text);
+        return text;
+    }
+
+    private Optional<String> readNow(String path) throws IOException {
+        Optional<String> plain = untransformed.get(path);
+        if (plain == null) {
+            plain = readFile(path);
+            untransformed.put(path, plain);
+        }
+        BiFunction<String, String, String> applied = transform;
+        return applied == null || plain.isEmpty() ? plain : Optional.of(applied.apply(path, plain.get()));
+    }
+
+    private Optional<String> readFile(String path) throws IOException {
         Path p = locate(path);
         if (p == null) {
             return Optional.empty();
@@ -94,7 +123,7 @@ public final class PackFiles implements AutoCloseable {
             text = text.substring(1);
         }
         String normalised = text.replace("\r\n", "\n").replace('\r', '\n');
-        return Optional.of(transform == null ? normalised : transform.apply(path, normalised));
+        return Optional.of(normalised);
     }
 
     /** Every file under shaders/, as paths relative to the pack root with forward slashes, sorted. */
@@ -114,6 +143,7 @@ public final class PackFiles implements AutoCloseable {
     /** Applied to the text of every file read from now on (path, text) -> text; null removes it. */
     public void setTransform(BiFunction<String, String, String> transform) {
         this.transform = transform;
+        texts.clear();
     }
 
     /** A file's bytes, or nothing when it does not exist inside the pack. Not passed through the text transform. */

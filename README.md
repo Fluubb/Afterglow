@@ -153,6 +153,19 @@ Two published packs have been tried so far. Both run in part.
   through `gbuffers_entities_translucent`. Nobody has looked under water since, so whether the dark squares are
   gone is not known. Checked from screenshots at 854x480, around midday and at midnight, standing by a lake; a
   sunrise, snow, and the hand, particles or rain in motion have not been looked at.
+- Load time since slice 13, two runs of each pack one after another on Vulkan: Complementary is read in 1.6
+  seconds (1,621 and 1,606 ms from opening the zip to the programs being ready, 0.44 to 0.48 of it reading files),
+  inside the two-second budget for the first time, and its pipeline variants take another 0.8 (0.38 to 0.40 for
+  the opaque stage's 111, 0.22 to 0.25 for the translucent stage's 102, 0.14 to 0.21 for the hand's 14, 0.05 for the
+  sky's 4). In the same sitting before the change: 2.8 to 3.0 seconds read, 2.7 for the variants. BSL: 0.94 and
+  0.98 seconds read and 0.45 for its variants, from 1.8 to 1.9 and 1.6. What changed: each program is rewritten
+  and validated on its own thread, a program's several forms are validated side by side, every program file is
+  read (includes expanded, conditionals evaluated) side by side and each pack file's text is kept once read, and
+  the game compiles the pipeline variants on its background threads while the render thread waits for them in
+  order. The first frame still freezes for the variants; it is a shorter freeze.
+- Frame time, one run of each pack by the lake at 854x480 once the load freeze was past: BSL 3.5 to 3.9 ms a
+  frame, Complementary 2.9 to 3.2. BSL's includes the mipmaps made for it each frame; what they cost on their own
+  has not been measured.
 - Load time in slice 10, three runs one after another on a machine that was slower that evening than in slice 9:
   3.7 and 4.2 seconds with this slice, 3.4 with the slice 9 build between them. The two runs of the same build
   differ by 0.5 seconds, so what the four new kinds cost is not resolved; the two-second budget is missed either way. The hand pass now has 14 variants

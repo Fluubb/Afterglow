@@ -45,6 +45,12 @@ public final class ShadercValidator implements PackCompiler.Validator, AutoClose
         }
     }
 
+    /** shaderc's compile call may be made from several threads on one compiler; the options are only read. */
+    @Override
+    public boolean concurrent() {
+        return true;
+    }
+
     @Override
     public void close() {
         shaderc_compile_options_release(options);

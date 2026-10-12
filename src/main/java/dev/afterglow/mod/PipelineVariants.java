@@ -27,6 +27,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -64,7 +65,8 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
 
     /** Pack sources for the mod's identifiers; vanilla's source for everything else, including #include files. */
     static final class PackSource implements ShaderSource {
-        private final Map<String, String> byKey = new HashMap<>();
+        /** Read by the threads that compile in the background while the render thread adds to it. */
+        private final Map<String, String> byKey = new java.util.concurrent.ConcurrentHashMap<>();
         private final ShaderSource vanilla;
 
         PackSource(ShaderSource vanilla) {
@@ -174,44 +176,79 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             }
         }
         long start = System.nanoTime();
+        List<RenderPipeline> all = new ArrayList<>();
         for (Field field : RenderPipelines.class.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers()) && field.getType() == RenderPipeline.class) {
-                RenderPipeline pipeline;
                 try {
-                    pipeline = (RenderPipeline) field.get(null);
+                    all.add((RenderPipeline) field.get(null));
                 } catch (IllegalAccessException e) {
-                    continue;
+                    // Not readable: compiled on first use if the game ever binds it.
                 }
-                if (stage == PassStage.SKY || stage == PassStage.HAND) {
-                    DrawKind kind = VanillaMapping.kindOf(pipeline, stage);
-                    if (kind == null || programs.get(kind) == null) {
-                        continue;
-                    }
-                }
-                if (stage == PassStage.SKY) {
-                    // Each part of the sky a pipeline draws has a variant of its own when the program reads the stage.
-                    List<RenderStage> parts = pipeline == RenderPipelines.CELESTIAL ? List.of(RenderStage.SUN, RenderStage.MOON)
-                        : pipeline == RenderPipelines.SKY ? List.of(RenderStage.SKY, RenderStage.VOID)
-                        : pipeline == RenderPipelines.STARS ? List.of(RenderStage.STARS) : List.of(RenderStage.SUNSET);
-                    try {
-                        for (RenderStage part : parts) {
-                            RenderStages.skyPart = part;
-                            if (!cacheFor(pipeline).containsKey(pipeline)) {
-                                build(pipeline);
-                            }
-                        }
-                    } finally {
-                        RenderStages.skyPart = null;
-                    }
-                    continue;
-                }
-                build(pipeline);
             }
+        }
+        // Twice over: the first time only starts every compile, on the game's background threads, and the second
+        // collects them, so the variants are compiled side by side and still taken in a fixed order.
+        started = new HashMap<>();
+        recording = true;
+        try {
+            warmPass(all);
+        } catch (PackException | RuntimeException e) {
+            // Whatever stopped it stops the second pass too, which reports it.
+        } finally {
+            recording = false;
+        }
+        try {
+            warmPass(all);
+        } finally {
+            // A compile the second pass did not ask for after all: let it end, then free it.
+            for (CompletableFuture<CompiledRenderPipeline.Pending> unused : started.values()) {
+                try {
+                    unused.join().finishCompile().close();
+                } catch (RuntimeException e) {
+                    // It failed, and nothing was waiting for it.
+                }
+            }
+            started = null;
+        }
+        int count = cache.size() + blockEntityCache.size();
+        for (Map<RenderPipeline, Object> part : skyCaches.values()) {
+            count += part.size();
+        }
+        AfterglowMod.LOGGER.info("Compiled {} pipeline variants for the {} stage in {} ms", count,
+            stage.name().toLowerCase(java.util.Locale.ROOT), (System.nanoTime() - start) / 1_000_000);
+    }
+
+    private void warmPass(List<RenderPipeline> all) throws PackException {
+        for (RenderPipeline pipeline : all) {
+            if (stage == PassStage.SKY || stage == PassStage.HAND) {
+                DrawKind kind = VanillaMapping.kindOf(pipeline, stage);
+                if (kind == null || programs.get(kind) == null) {
+                    continue;
+                }
+            }
+            if (stage == PassStage.SKY) {
+                // Each part of the sky a pipeline draws has a variant of its own when the program reads the stage.
+                List<RenderStage> parts = pipeline == RenderPipelines.CELESTIAL ? List.of(RenderStage.SUN, RenderStage.MOON)
+                    : pipeline == RenderPipelines.SKY ? List.of(RenderStage.SKY, RenderStage.VOID)
+                    : pipeline == RenderPipelines.STARS ? List.of(RenderStage.STARS) : List.of(RenderStage.SUNSET);
+                try {
+                    for (RenderStage part : parts) {
+                        RenderStages.skyPart = part;
+                        if (!cacheFor(pipeline).containsKey(pipeline)) {
+                            build(pipeline);
+                        }
+                    }
+                } finally {
+                    RenderStages.skyPart = null;
+                }
+                continue;
+            }
+            build(pipeline);
         }
         if (programs.containsKey(DrawKind.BLOCK_ENTITY)) {
             // The entity pipelines once more, as the block entity program draws them.
             List<RenderPipeline> entityPipelines = new ArrayList<>();
-            for (RenderPipeline pipeline : cache.keySet()) {
+            for (RenderPipeline pipeline : all) {
                 if (VanillaMapping.kindOf(pipeline, stage) == DrawKind.ENTITY) {
                     entityPipelines.add(pipeline);
                 }
@@ -225,12 +262,6 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                 EntityMarks.drawing = false;
             }
         }
-        int count = cache.size() + blockEntityCache.size();
-        for (Map<RenderPipeline, Object> part : skyCaches.values()) {
-            count += part.size();
-        }
-        AfterglowMod.LOGGER.info("Compiled {} pipeline variants for the {} stage in {} ms", count,
-            stage.name().toLowerCase(java.util.Locale.ROOT), (System.nanoTime() - start) / 1_000_000);
     }
 
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
@@ -350,7 +381,10 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         }
         if (program == null) {
             Variant variant = new Variant(original, original.getShaders(), original.getBindGroupLayouts(), variantStates);
-            cache.put(original, compile(variant, vanillaSource(), String.valueOf(original.getLocation())));
+            CompiledRenderPipeline plain = compileVariant(variant, vanillaSource(), String.valueOf(original.getLocation()));
+            if (!recording) {
+                cache.put(original, plain);
+            }
             return;
         }
         // Only the multi-draw pipelines bind one whole vertex buffer per group; the others stay on the fallback.
@@ -361,6 +395,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         if (quads) {
             try {
                 compiled = compileProgram(original, program, quadFetchId, variantStates, true);
+                if (recording) {
+                    return;
+                }
                 needsQuads.add(compiled);
             } catch (PackException e) {
                 // The pack must still load: fall back to the slice 2 terrain program for every terrain pipeline.
@@ -370,6 +407,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         }
         if (compiled == null) {
             compiled = compileProgram(original, program, programIds.get(kind), variantStates, false);
+        }
+        if (recording) {
+            return;
         }
         if (program.usesUniformBlock()) {
             needsUniforms.add(compiled);
@@ -401,7 +441,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         if (program.usesUniformBlock() || quads || !extraSamplers.isEmpty()) {
             layouts.add(extra.build());
         }
-        return compile(new Variant(original, shaders, layouts, states), packSource,
+        return compileVariant(new Variant(original, shaders, layouts, states), packSource,
             program.programName() + " for " + original.getLocation());
     }
 
@@ -443,10 +483,36 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         return ((PipelineCacheAccessor) cache).afterglow$shaderSource();
     }
 
+    /** While true, compiles are started and nothing is kept: see warm(). */
+    private boolean recording;
+    /** The compiles the recording pass started, by what was being compiled. */
+    private Map<String, CompletableFuture<CompiledRenderPipeline.Pending>> started;
+
+    /** As compile, taking a compile the recording pass started for the same variant when there is one. */
+    private CompiledRenderPipeline compileVariant(RenderPipeline pipeline, ShaderSource source, String name) throws PackException {
+        if (started == null) {
+            return compile(pipeline, source, name);
+        }
+        String key = name + "|" + pipeline.getShaders() + "|" + pipeline.getBindGroupLayouts().size() + "|"
+            + pipeline.getColorTargetStates().size();
+        if (recording) {
+            started.computeIfAbsent(key,
+                k -> RenderSystem.getDevice().compilePipeline(pipeline, source, net.minecraft.util.Util.backgroundExecutor()));
+            return null;
+        }
+        CompletableFuture<CompiledRenderPipeline.Pending> future = started.remove(key);
+        return future == null ? compile(pipeline, source, name) : finish(future, name);
+    }
+
     static CompiledRenderPipeline compile(RenderPipeline pipeline, ShaderSource source, String name) throws PackException {
+        return finish(RenderSystem.getDevice().compilePipeline(pipeline, source, Runnable::run), name);
+    }
+
+    private static CompiledRenderPipeline finish(CompletableFuture<CompiledRenderPipeline.Pending> future, String name)
+            throws PackException {
         CompiledRenderPipeline compiled;
         try {
-            compiled = RenderSystem.getDevice().compilePipeline(pipeline, source, Runnable::run).join().finishCompile();
+            compiled = future.join().finishCompile();
         } catch (RuntimeException e) {
             Throwable root = e;
             while (root.getCause() != null) {

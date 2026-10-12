@@ -280,11 +280,13 @@ public final class PackManager {
                     : rejected.size() + " option overrides were ignored; " + rejected.get(0) + " (see the log)";
             }
             CompiledPack compiled;
+            TimedValidator timed = new TimedValidator(validator);
             try {
-                compiled = PackCompiler.compile(pack, validator, VanillaIncludes.load());
+                compiled = PackCompiler.compile(pack, timed, VanillaIncludes.load());
             } finally {
-                AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms ({} ms reading, the rest rewriting and validating)",
-                    config.pack, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs);
+                AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms ({} ms reading, the rest rewriting and validating; {} sources validated in {} ms of processor time, {} repeats)",
+                    config.pack, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs,
+                    timed.validated.get(), timed.nanos.get() / 1_000_000, timed.repeats.get());
             }
             runner = PassRunner.create(compiled, ++generation);
             activeTable = compiled.blockProperties();
