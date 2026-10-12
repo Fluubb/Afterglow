@@ -85,4 +85,17 @@ class PassDirectivesTest {
         assertEquals(SamplerNames.UNSUPPORTED, SamplerNames.resolve("colortex"));
         assertEquals(16, SamplerNames.COLOR_BUFFERS);
     }
+
+    @Test
+    void mipmappedBuffersAreThoseAProgramSwitchesOn() {
+        assertArrayEquals(new int[] {0, 4, 9}, PassDirectives.mipmapped("""
+            const bool colortex9MipmapEnabled = true;
+            const bool colortex0MipmapEnabled=true;
+            const bool gaux1MipmapEnabled = true;
+            const bool colortex2MipmapEnabled = false;
+            const bool colortex3Clear = false;
+            const bool shadowtex0MipmapEnabled = true;
+            """));
+        assertArrayEquals(new int[0], PassDirectives.mipmapped("void main() {}"));
+    }
 }

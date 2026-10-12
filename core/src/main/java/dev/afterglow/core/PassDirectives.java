@@ -13,6 +13,24 @@ public record PassDirectives(int[] drawBuffers, Map<Integer, BufferFormat> forma
     private static final Pattern RENDERTARGETS = Pattern.compile("/\\*\\s*RENDERTARGETS:\\s*([0-9,\\s]+?)\\s*\\*/");
     private static final Pattern FORMAT = Pattern.compile("const\\s+int\\s+(\\w+)Format\\s*=\\s*(\\w+)\\s*;");
 
+    private static final Pattern MIPMAP = Pattern.compile("const\\s+bool\\s+(\\w+)MipmapEnabled\\s*=\\s*true\\s*;");
+
+    /**
+     * The colour buffers a program asks to read with mipmaps (const bool colortex0MipmapEnabled = true;), in rising
+     * order. The smaller levels are made from the buffer just before that program runs.
+     */
+    public static int[] mipmapped(String source) {
+        Set<Integer> buffers = new java.util.TreeSet<>();
+        Matcher m = MIPMAP.matcher(source);
+        while (m.find()) {
+            int buffer = SamplerNames.resolve(m.group(1));
+            if (buffer >= 0 && buffer < SamplerNames.COLOR_BUFFERS) {
+                buffers.add(buffer);
+            }
+        }
+        return buffers.stream().mapToInt(Integer::intValue).toArray();
+    }
+
     public static PassDirectives parse(String source) throws PackException {
         int[] buffers = {0};
 

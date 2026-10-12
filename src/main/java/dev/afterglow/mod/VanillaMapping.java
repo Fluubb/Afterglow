@@ -56,6 +56,7 @@ public final class VanillaMapping {
         // more than draw a lit texture keep the game's.
         List<String> hand = new ArrayList<>();
         List<String> translucent = new ArrayList<>();
+        List<String> opaque = new ArrayList<>();
         for (RenderPipeline pipeline : allPipelines()) {
             if (plainEntity(pipeline)) {
                 register(pipeline, DrawKind.HAND);
@@ -63,10 +64,15 @@ public final class VanillaMapping {
                 if (pipeline.getColorTargetStates().get(0).blendFunction().isPresent()) {
                     register(pipeline, DrawKind.TRANSLUCENT_ENTITY);
                     translucent.add(pipeline.getLocation().getPath());
+                } else if (kindOf(pipeline, PassStage.OPAQUE) == null) {
+                    // What does not blend is the pack's entity program's among the opaque things too: the item
+                    // pipeline draws chests, beds and other block entities, dropped items and item frames.
+                    register(pipeline, DrawKind.ENTITY);
+                    opaque.add(pipeline.getLocation().getPath());
                 }
             }
         }
-        AfterglowMod.LOGGER.debug("Entity pipelines the hand program draws: {}; the translucent entity program: {}", hand, translucent);
+        AfterglowMod.LOGGER.info("Entity pipelines the hand program draws: {}; the translucent entity program: {}; the entity program, besides the entity pipelines: {}", hand, translucent, opaque);
     }
 
     private static List<RenderPipeline> allPipelines() {

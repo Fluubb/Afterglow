@@ -187,6 +187,22 @@ public final class PassRunner implements AutoCloseable {
     private boolean buffer0IsMain;
     private final List<GpuTextureView> targetScratch = new ArrayList<>(8);
 
+    /**
+     * Mipmaps, for the buffers a program asks to read with them: a copy of the buffer with every smaller level,
+     * made just before such a program runs and kept until the buffer is written again.
+     */
+    private final boolean[] mipmapped = new boolean[SamplerNames.COLOR_BUFFERS];
+    private final GpuTexture[] mipChain = new GpuTexture[SamplerNames.COLOR_BUFFERS];
+    private final GpuTextureView[] mipChainView = new GpuTextureView[SamplerNames.COLOR_BUFFERS];
+    private final GpuTextureView[][] mipLevelViews = new GpuTextureView[SamplerNames.COLOR_BUFFERS][];
+    private final boolean[] mipValid = new boolean[SamplerNames.COLOR_BUFFERS];
+    private final CompiledRenderPipeline[] mipBlit = new CompiledRenderPipeline[SamplerNames.COLOR_BUFFERS];
+    /** The buffers each program reads with mipmaps, by program. */
+    private final Map<CompiledProgram, int[]> programMips = new java.util.IdentityHashMap<>();
+    /** Those of the program being drawn. */
+    private int[] currentMips = NO_MIPS;
+    private static final int[] NO_MIPS = new int[0];
+
     private PassRunner(CompiledPack pack, int generation) {
         this.pack = pack;
         this.generation = generation;
@@ -288,9 +304,24 @@ public final class PassRunner implements AutoCloseable {
 
         for (CompiledProgram program : pack.deferredPrograms()) {
             deferredPipelines.add(buildProgramPipeline(program));
+            noteMipmaps(program);
         }
         for (CompiledProgram program : pack.programs()) {
             programPipelines.add(buildProgramPipeline(program));
+            noteMipmaps(program);
+        }
+        Map<GpuFormat, CompiledRenderPipeline> blits = new HashMap<>();
+        for (int buffer = 0; buffer < SamplerNames.COLOR_BUFFERS; buffer++) {
+            if (mipmapped[buffer]) {
+                GpuFormat format = formats[buffer];
+                CompiledRenderPipeline blit = blits.get(format);
+                if (blit == null) {
+                    blit = buildPipeline("internal/mip_" + format.name().toLowerCase(java.util.Locale.ROOT), SCREEN_VERTEX,
+                        BLIT_FRAGMENT, List.of("InSampler"), List.of(), format);
+                    blits.put(format, blit);
+                }
+                mipBlit[buffer] = blit;
+            }
         }
         uploadPackTextures();
         if (pack.shadowProgram() != null) {
@@ -554,6 +585,35 @@ public final class PassRunner implements AutoCloseable {
 
     // ---- textures ----
 
+    /** Remembers which buffers a program reads with mipmaps; a buffer it does not sample needs none. */
+    private void noteMipmaps(CompiledProgram program) {
+        List<Integer> wanted = new ArrayList<>();
+        for (int buffer : dev.afterglow.core.PassDirectives.mipmapped(program.fragmentSource())) {
+            boolean sampled = false;
+            for (String sampler : program.samplers()) {
+                sampled |= SamplerNames.resolve(sampler, program.samplers()) == buffer;
+            }
+            if (sampled && used[buffer]) {
+                wanted.add(buffer);
+                mipmapped[buffer] = true;
+            }
+        }
+        programMips.put(program, wanted.stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    /** Fills a buffer's mip chain from what the buffer holds now: a copy, then each level from the one above it. */
+    private void buildMipmaps(CommandEncoder encoder, int buffer) {
+        GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        GpuTextureView[] levels = mipLevelViews[buffer];
+        GpuTextureView from = buffer == 0 ? colortex0() : frontView[buffer];
+        for (GpuTextureView level : levels) {
+            GpuTextureView source = from;
+            drawPass(encoder, "afterglow mipmap", mipBlit[buffer], List.of(level), pass -> pass.setUniform("InSampler", source, linear));
+            from = level;
+        }
+        mipValid[buffer] = true;
+    }
+
     /** Returns false when there is nothing to draw to (for example a minimised window). */
     private boolean ensureSize() {
         int w = mainTarget.width;
@@ -579,6 +639,16 @@ public final class PassRunner implements AutoCloseable {
             backView[i] = device.createTextureView(back[i]);
             encoder.clearColorTexture(front[i], ZERO);
             encoder.clearColorTexture(back[i], ZERO);
+            if (mipmapped[i]) {
+                int levels = 32 - Integer.numberOfLeadingZeros(Math.max(w, h));
+                mipChain[i] = device.createTexture("afterglow colortex" + i + " mipmaps", TEXTURE_USAGE, formats[i], w, h, 1, levels);
+                mipChainView[i] = device.createTextureView(mipChain[i]);
+                mipLevelViews[i] = new GpuTextureView[levels];
+                for (int level = 0; level < levels; level++) {
+                    mipLevelViews[i][level] = device.createTextureView(mipChain[i], level, 1);
+                }
+                mipValid[i] = false;
+            }
         }
         depthCopy = device.createTexture("afterglow depth", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
         depthCopyView = device.createTextureView(depthCopy);
@@ -601,6 +671,17 @@ public final class PassRunner implements AutoCloseable {
             backView[i] = null;
             front[i] = null;
             back[i] = null;
+            if (mipLevelViews[i] != null) {
+                for (GpuTextureView level : mipLevelViews[i]) {
+                    closeQuietly(level);
+                }
+            }
+            closeQuietly(mipChainView[i]);
+            closeQuietly(mipChain[i]);
+            mipLevelViews[i] = null;
+            mipChainView[i] = null;
+            mipChain[i] = null;
+            mipValid[i] = false;
         }
         closeQuietly(depthCopyView);
         closeQuietly(depthCopy);
@@ -802,6 +883,8 @@ public final class PassRunner implements AutoCloseable {
         CommandEncoder encoder = device.createCommandEncoder();
         buffer0IsMain = true;
         boolean wroteMain = false;
+        // Geometry has been drawn into the buffers since any mipmaps were made.
+        java.util.Arrays.fill(mipValid, false);
         for (int p = 0; p < programs.size(); p++) {
             CompiledProgram program = programs.get(p);
             targetScratch.clear();
@@ -818,9 +901,17 @@ public final class PassRunner implements AutoCloseable {
                     targetScratch.add(buffer == 0 && buffer0IsMain ? frontView[0] : backView[buffer]);
                 }
             }
+            currentMips = programMips.getOrDefault(program, NO_MIPS);
+            for (int buffer : currentMips) {
+                if (!mipValid[buffer] && mipChain[buffer] != null && !overrides.containsKey(buffer)) {
+                    buildMipmaps(encoder, buffer);
+                }
+            }
             drawProgram(encoder, program, pipelines.get(p), targetScratch, overrides, deferred);
+            currentMips = NO_MIPS;
             if (!program.isFinal()) {
                 for (int buffer : program.drawBuffers()) {
+                    mipValid[buffer] = false;
                     if (buffer == 0 && buffer0IsMain) {
                         buffer0IsMain = false;
                     } else {
@@ -864,6 +955,8 @@ public final class PassRunner implements AutoCloseable {
                 GpuTextureView override = overrides.get(buffer);
                 if (override != null) {
                     pass.setUniform(sampler, override, repeat);
+                } else if (mipValid[buffer] && contains(currentMips, buffer)) {
+                    pass.setUniform(sampler, mipChainView[buffer], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true));
                 } else {
                     pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
                 }

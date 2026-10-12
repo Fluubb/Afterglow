@@ -64,14 +64,7 @@ final class AutoScreenshot {
             }
             // -Dafterglow.screenshotCommand="time set midnight" runs a command as the player; the world must allow
             // cheats. Several commands are separated by semicolons.
-            String command = System.getProperty("afterglow.screenshotCommand");
-            if (command != null && Minecraft.getInstance().player != null) {
-                for (String part : command.split(";")) {
-                    if (!part.isBlank()) {
-                        Minecraft.getInstance().player.connection.sendCommand(part.trim());
-                    }
-                }
-            }
+            run(System.getProperty("afterglow.screenshotCommand"));
         }
         String name = System.getProperty("afterglow.screenshotName", "shot");
         if (taken == 0) {
@@ -81,13 +74,32 @@ final class AutoScreenshot {
             taken = 1;
             firstShotNanos = now;
             grab(gameDir, "afterglow-auto-" + name + ".png");
+            if (!COMPARE) {
+                run(System.getProperty("afterglow.screenshotCleanup"));
+            }
             return COMPARE;
         }
         if ((now - firstShotNanos) / 1.0e9 >= COMPARE_DELAY_SECONDS) {
             taken = 2;
             grab(gameDir, "afterglow-auto-" + name + "-off.png");
+            run(System.getProperty("afterglow.screenshotCleanup"));
         }
         return false;
+    }
+
+    /**
+     * Runs commands as the player, separated by semicolons; the world must allow cheats.
+     * -Dafterglow.screenshotCleanup holds those to run after the last picture, to undo what screenshotCommand did.
+     */
+    private static void run(String commands) {
+        if (commands == null || Minecraft.getInstance().player == null) {
+            return;
+        }
+        for (String part : commands.split(";")) {
+            if (!part.isBlank()) {
+                Minecraft.getInstance().player.connection.sendCommand(part.trim());
+            }
+        }
     }
 
     private static void grab(Path gameDir, String file) {

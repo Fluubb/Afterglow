@@ -88,6 +88,9 @@ left it, and `-Dafterglow.screenshotTurn=DEGREES` turns the view to the right be
 `-Dafterglow.screenshotCamera=back` (or `front`, `first`) sets the point of view for it, and
 `-Dafterglow.screenshotCommand="time set midnight"` runs a command as the player first, in a world that allows cheats;
 several commands are separated by semicolons. The game autosaves, so a command that changes the world can reach the save.
+`-Dafterglow.screenshotCleanup="..."` runs commands after the last picture, to undo what the first ones did.
+`-Dafterglow.logPipelines=true` logs each pipeline a stage binds, once, with the pack program that draws it or
+"the game's shader".
 
 `testpacks/afterglow-particles-test` exercises particles, weather and translucent entities: each is painted a dim
 colour by its program and marked in a buffer of its own, and `final` turns marked pixels pure magenta (opaque particles), blue (translucent particles),
@@ -195,7 +198,11 @@ What still differs from the pack on Iris:
   of them that Afterglow does not load, and the entity pipelines among them do more than a pack's entity program
   can (their shader flags `GLINT`, `EMISSIVE`, `DISSOLVE`, `APPLY_TEXTURE_MATRIX`). Things drawn by the game sit
   in a picture the pack then tone-maps as if it had lit them, so they can look flatter or brighter than the pack
-  intends. Armour on mobs is one more, by reading the game's pipelines: it has not been in a picture.
+  intends.
+- Since slice 11 the pack's entity program also draws what the game draws with its item pipeline and its two
+  plain armour pipelines among the opaque things: dropped items, and by reading the game's pipelines armour on
+  mobs and the end crystal's beam. Before, the game's shader drew them, unlit by the pack. None of these has been
+  in a picture with a pack on.
 - Entities drawn with a blending pipeline, the player among them, are drawn after the pack's deferred programs,
   because that is where the game draws them.
 - Only a plain assignment of a value of the pack's own to `gl_Position.z` is converted between depth conventions.
@@ -259,12 +266,23 @@ limit), `at_tangent` and `mc_midTexCoord`.
   factors), which its lighting is built on; and the `BIOME_` macros those name.
 - `gbuffers_weather` is not used: it samples `depthtex0`, the depth buffer the pass is drawing into. The game
   draws the rain.
+- Its bloom, its automatic exposure and its anti-aliasing read colour buffers with mipmaps. Before those were
+  made (see below) each smaller copy of the scene the bloom is built from was a sparse sample of the full-size
+  picture, and the bloom crawled as the view moved. With them one still picture looks right; it has not been
+  watched in motion.
+- A chest, a white bed and a cow placed beside the player are lit by the pack by day, and by a torch at midnight.
 - 14 uniforms it reads are zero: `cameraPositionFract`, `relativeEyePosition`, `blockEntityId`, `bedrockLevel`,
   `darknessLightFactor`, `endFlashIntensity`, `endFlashPosition`, the held-item values, `entityId`,
   `entityColor` and `isRightHanded`.
 - On OpenGL it has not been tried.
 
-How custom uniforms and the render stage work, for any pack:
+How mipmaps, custom uniforms and the render stage work, for any pack:
+
+- A full-screen program that declares `const bool colortex0MipmapEnabled = true;` (any colour buffer, by either
+  name) reads that buffer with mipmaps and trilinear filtering. The smaller levels are made just before the
+  program runs, each from the one above it with a 2x2 average, in a copy of the buffer kept for the purpose, and
+  kept until a program writes that buffer again. Geometry programs do not get them, and neither does a buffer
+  replaced by a pack texture.
 
 - `uniform.<type>.<name>` and `variable.<type>.<name>` lines are evaluated each frame, in order. An expression may
   read the standard float, int and vector uniforms (`cameraPosition.y`), earlier definitions, numeric macros,

@@ -106,6 +106,10 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         public void close() {}
     }
 
+    /** -Dafterglow.logPipelines=true logs each pipeline a stage binds, once, with the program that draws it. */
+    private static final boolean LOG_PIPELINES = Boolean.getBoolean("afterglow.logPipelines");
+    private final Set<RenderPipeline> logged = Collections.newSetFromMap(new IdentityHashMap<>());
+
     /** Marks "no variant: use the original pipeline" in the cache, so the decision is made once. */
     private static final Object NONE = new Object();
 
@@ -212,6 +216,12 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     /** Called for every pipeline bind inside the gbuffer pass. Returns null to keep the original. */
     @Override
     public CompiledRenderPipeline get(RenderPipeline original) {
+        if (LOG_PIPELINES && logged.add(original)) {
+            DrawKind kind = VanillaMapping.kindOf(original, stage);
+            AfterglowMod.LOGGER.info("The {} stage binds {}: {}", stage.name().toLowerCase(java.util.Locale.ROOT),
+                original.getLocation(), kind == null ? "the game's shader"
+                    : programs.get(kind) == null ? kind + ", for which the pack has no program" : kind + " through " + programs.get(kind).programName());
+        }
         Map<RenderPipeline, Object> cache = cacheFor(original);
         Object hit = cache.get(original);
         if (hit == null) {
