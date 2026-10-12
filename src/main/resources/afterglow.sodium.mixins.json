@@ -1,0 +1,11 @@
+{
+	"required": false,
+	"package": "dev.afterglow.mod.sodium.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"plugin": "dev.afterglow.mod.sodium.mixin.SodiumMixinPlugin",
+	"mixins": [],
+	"client": ["BlockRendererMixin", "ChunkMeshFormatsMixin", "DefaultFluidRendererMixin"],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

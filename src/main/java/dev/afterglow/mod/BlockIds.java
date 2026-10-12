@@ -31,6 +31,12 @@ public final class BlockIds {
         return id >= 0 && id < table.length ? table[id] : 0;
     }
 
+    /** The pack's ID for this block state, as a number; 0 when it has none or no table is active. */
+    public static int idFor(BlockState state) {
+        int packed = bitsFor(state);
+        return ((packed >> 8) & 0xFF) | (((packed >> 24) & 0xFF) << 8);
+    }
+
     public static boolean active() {
         return bits.length != 0;
     }

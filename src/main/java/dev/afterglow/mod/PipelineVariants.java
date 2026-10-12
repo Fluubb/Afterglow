@@ -135,6 +135,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private Identifier quadFetchId;
     private final Map<DrawKind, GbufferProgram> programs = new EnumMap<>(DrawKind.class);
     private final Map<DrawKind, Identifier> programIds = new EnumMap<>(DrawKind.class);
+    private final Map<DrawKind, Identifier> sodiumIds = new EnumMap<>(DrawKind.class);
     private PackSource packSource;
 
     PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats, PassStage stage) {
@@ -301,6 +302,9 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
      */
     private DrawKind kindOf(RenderPipeline original) {
         DrawKind kind = VanillaMapping.kindOf(original, stage);
+        if (kind == null) {
+            kind = SodiumPipelines.kindOf(original, stage);
+        }
         return kind == DrawKind.ENTITY && EntityMarks.drawing && programs.containsKey(DrawKind.BLOCK_ENTITY)
             ? DrawKind.BLOCK_ENTITY : kind;
     }
@@ -387,6 +391,20 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             }
             return;
         }
+        if (SodiumPipelines.kindOf(original, stage) != null) {
+            CompiledRenderPipeline sodium = compileProgram(original, program, sodiumId(program), variantStates, false);
+            if (recording) {
+                return;
+            }
+            if (program.usesUniformBlock()) {
+                needsUniforms.add(sodium);
+            }
+            if (!extraSamplers(program).isEmpty()) {
+                extraSamplerPrograms.put(sodium, program);
+            }
+            cache.put(original, sodium);
+            return;
+        }
         // Only the multi-draw pipelines bind one whole vertex buffer per group; the others stay on the fallback.
         boolean quads = quadFetchId != null
             && (original == RenderPipelines.SOLID_TERRAIN_MULTIDRAW || original == RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW
@@ -418,6 +436,20 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             extraSamplerPrograms.put(compiled, program);
         }
         cache.put(original, compiled);
+    }
+
+    /**
+     * The identifier of a terrain program's sources as they read Sodium's vertex, which carries the normal, the
+     * tangent and the middle of the texture itself: made the first time one of Sodium's pipelines is bound.
+     */
+    private Identifier sodiumId(GbufferProgram program) {
+        return sodiumIds.computeIfAbsent(program.kind(), kind -> {
+            Identifier own = programIds.get(kind);
+            Identifier id = Identifier.fromNamespaceAndPath(own.getNamespace(), own.getPath() + "_sodium");
+            String vertex = program.quadFetchVertexSource() != null ? program.quadFetchVertexSource() : program.vertexSource();
+            packSource.put(id, VertexLayout.forSodium(vertex), VertexLayout.forSodium(program.fragmentSource()));
+            return id;
+        });
     }
 
     private CompiledRenderPipeline compileProgram(RenderPipeline original, GbufferProgram program, Identifier id,

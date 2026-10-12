@@ -10,6 +10,21 @@ loom {
 	}
 }
 
+repositories {
+	// Sodium, to compile the hooks into it against; it is not needed to run.
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = 'Modrinth'
+				url = 'https://api.modrinth.com/maven'
+			}
+		}
+		filter {
+			includeGroup 'maven.modrinth'
+		}
+	}
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -17,6 +32,8 @@ dependencies {
 
 	implementation project(':core')
 	include project(':core')
+
+	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
 }
 
 processResources {

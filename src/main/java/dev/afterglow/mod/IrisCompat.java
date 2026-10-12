@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** Living beside Iris: which of the two mods runs shader packs in this session. */
-final class IrisCompat {
+public final class IrisCompat {
     private IrisCompat() {}
 
     static final boolean INSTALLED = FabricLoader.getInstance().isModLoaded("iris");
@@ -15,7 +15,7 @@ final class IrisCompat {
      * backend options.txt asks for: with Vulkan it leaves out its own renderer and runs nothing. Its decision
      * is read from Iris itself, so the two mods cannot disagree; the file is the fallback if Iris moves it.
      */
-    static boolean irisRunsPacks(Path gameDir) {
+    public static boolean irisRunsPacks(Path gameDir) {
         if (!INSTALLED) {
             return false;
         }

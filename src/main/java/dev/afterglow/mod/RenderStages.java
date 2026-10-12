@@ -34,6 +34,7 @@ public final class RenderStages {
     /** The stage of a terrain pipeline, in the main pass or the shadow pass. */
     static RenderStage terrain(RenderPipeline pipeline) {
         return pipeline == RenderPipelines.CUTOUT_TERRAIN || pipeline == RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW
+                || SodiumPipelines.cutout(pipeline)
             ? RenderStage.TERRAIN_CUTOUT
             : pipeline == RenderPipelines.TRANSLUCENT_TERRAIN || pipeline == RenderPipelines.TRANSLUCENT_TERRAIN_MULTIDRAW
                 ? RenderStage.TERRAIN_TRANSLUCENT : RenderStage.TERRAIN_SOLID;
