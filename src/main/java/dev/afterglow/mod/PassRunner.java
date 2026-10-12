@@ -640,7 +640,10 @@ public final class PassRunner implements AutoCloseable {
             encoder.clearColorTexture(front[i], ZERO);
             encoder.clearColorTexture(back[i], ZERO);
             if (mipmapped[i]) {
-                int levels = 32 - Integer.numberOfLeadingZeros(Math.max(w, h));
+                boolean openGl = device.getDeviceInfo().backendName().toLowerCase(java.util.Locale.ROOT).contains("opengl");
+                // The game's OpenGL renderer gives a level past the shorter side a size of zero, and a texture with
+                // such a level cannot be drawn into at any level: there the chain stops where the shorter side is 1.
+                int levels = 32 - Integer.numberOfLeadingZeros(openGl ? Math.min(w, h) : Math.max(w, h));
                 mipChain[i] = device.createTexture("afterglow colortex" + i + " mipmaps", TEXTURE_USAGE, formats[i], w, h, 1, levels);
                 mipChainView[i] = device.createTextureView(mipChain[i]);
                 mipLevelViews[i] = new GpuTextureView[levels];
