@@ -106,12 +106,28 @@ class ShadowLoadTest {
     }
 
     @Test
-    void anExpressionLeavesTheProgramEnabledAndWarns(@TempDir Path tmp) throws Exception {
+    void anExpressionOfOptionsSwitchesTheProgram(@TempDir Path tmp) throws Exception {
         packWithShadow(tmp);
-        write(tmp, "shaders/shaders.properties", "program.shadow.enabled=SHADOWS && !POTATO\n");
+        write(tmp, "shaders/lib/settings.glsl", "#define SHADOWS\n//#define POTATO\n");
+        write(tmp, "shaders/final.fsh", "#include \"/lib/settings.glsl\"\nvoid main() { gl_FragColor = vec4(1.0); }\n");
+        write(tmp, "shaders/shaders.properties", "screen=SHADOWS POTATO\nprogram.shadow.enabled=SHADOWS && !POTATO\n");
         ShaderPack pack = load(tmp);
         assertNotNull(pack.shadowProgram());
-        assertTrue(pack.warnings().stream().anyMatch(w -> w.contains("program.shadow.enabled") && w.contains("SHADOWS && !POTATO")),
+        assertTrue(pack.warnings().stream().noneMatch(w -> w.contains("program.shadow.enabled")), pack.warnings().toString());
+        try (PackFiles files = PackFiles.open(tmp)) {
+            ShaderPack potato = ShaderPackLoader.load("p", files,
+                new LoadContext("minecraft:overworld", Map.of("POTATO", "true"), Map.of()));
+            assertNull(potato.shadowProgram());
+        }
+    }
+
+    @Test
+    void anExpressionThatCannotBeReadLeavesTheProgramEnabledAndWarns(@TempDir Path tmp) throws Exception {
+        packWithShadow(tmp);
+        write(tmp, "shaders/shaders.properties", "program.shadow.enabled=SHADOWS > 1\n");
+        ShaderPack pack = load(tmp);
+        assertNotNull(pack.shadowProgram());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.contains("program.shadow.enabled") && w.contains("SHADOWS > 1")),
             pack.warnings().toString());
     }
 

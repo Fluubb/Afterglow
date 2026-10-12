@@ -2,10 +2,12 @@ package dev.afterglow.core;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 public final class ShaderPackLoader {
     private ShaderPackLoader() {}
@@ -46,7 +48,9 @@ public final class ShaderPackLoader {
             warnings.addAll(result.warnings());
             processedProperties = result.text();
         }
-        ProgramSwitches switches = ProgramSwitches.parse(processedProperties);
+        Set<String> defined = new HashSet<>(context.macros().keySet());
+        defined.addAll(options.macroValues(accepted).keySet());
+        ProgramSwitches switches = ProgramSwitches.parse(processedProperties, defined);
         warnings.addAll(switches.warnings());
         GeometryStates geometryStates = GeometryStates.parse(processedProperties);
         warnings.addAll(geometryStates.warnings());
