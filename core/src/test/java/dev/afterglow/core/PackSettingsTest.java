@@ -12,7 +12,8 @@ class PackSettingsTest {
     @Test
     void nothingDeclaredHidesNothing() {
         PackSettings s = PackSettings.parse("texture.noise=tex/noise.png\nblend.gbuffers_water=off\n");
-        assertEquals(new PackSettings(false, false, false, List.of()), s);
+        assertEquals(new PackSettings(false, false, false, false, false, false, List.of()), s);
+        assertTrue(s.entityShadows(false) && s.entityShadows(true));
         assertEquals(s, PackSettings.NONE);
     }
 
@@ -24,6 +25,18 @@ class PackSettingsTest {
         PackSettings on = PackSettings.parse("clouds=default\nsun=true\nmoon=true\n");
         assertFalse(on.cloudsOff() || on.sunOff() || on.moonOff());
         assertTrue(on.warnings().isEmpty());
+    }
+
+    @Test
+    void entityShadowSettings() {
+        PackSettings none = PackSettings.parse("shadowEntities = false\nshadowBlockEntities=false\n");
+        assertTrue(none.entityShadowsOff() && none.blockEntityShadowsOff());
+        assertFalse(none.entityShadows(false) || none.entityShadows(true));
+        PackSettings player = PackSettings.parse("shadowEntities=false\nshadowPlayer=true\n");
+        assertFalse(player.entityShadows(false));
+        assertTrue(player.entityShadows(true));
+        assertFalse(player.blockEntityShadowsOff());
+        assertTrue(player.warnings().isEmpty());
     }
 
     @Test

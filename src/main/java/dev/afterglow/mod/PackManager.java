@@ -221,6 +221,19 @@ public final class PackManager {
         }
     }
 
+    /** Called as the game starts submitting the frame's entities and other features. Never throws. */
+    public void beforeFeatures(net.minecraft.client.renderer.LevelRenderer level,
+                               net.minecraft.client.renderer.state.level.LevelRenderState levelState) {
+        if (runner == null || !on() || !runner.buffersReady() || !runner.hasShadows()) {
+            return;
+        }
+        try {
+            runner.prepareEntityShadows(level, levelState);
+        } catch (RuntimeException e) {
+            failDuringFrame("stopped while preparing entities for its shadow pass", e);
+        }
+    }
+
     public void mainPassRedirected() {
         redirectSeen = true;
     }

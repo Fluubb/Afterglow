@@ -421,6 +421,44 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         return source.substring(0, firstLineEnd) + SODIUM_SAMPLERS + source.substring(firstLineEnd);
     }
 
+    /**
+     * The game's entity vertex, for the shadow program drawing entities: they have their own normal, and are not
+     * blocks, so mc_Entity reads -1 as it does for anything that is not a block.
+     */
+    private static final String SHADOW_ENTITY_INPUTS = ENTITY_INPUTS + """
+        vec4 afterglow_entity() {
+            return vec4(-1.0, 0.0, 0.0, 0.0);
+        }
+        """;
+
+    /** Entity textures are not the block atlas: they are sampled as the game's entity shaders sample them. */
+    private static final String ENTITY_FRAGMENT_PRELUDE = """
+        vec4 afterglow_sampleAtlas(vec2 uv);
+        vec4 afterglow_sampleAtlas(vec2 uv, float bias);
+        """;
+
+    private static final String ENTITY_ATLAS_EPILOGUE = """
+
+        vec4 afterglow_sampleAtlas(vec2 uv) { return texture(Sampler0, uv); }
+        vec4 afterglow_sampleAtlas(vec2 uv, float bias) { return texture(Sampler0, uv, bias); }
+        """;
+
+    /**
+     * The shadow program's vertex or fragment source, as built for terrain (without the quad fetch), turned into
+     * the one that draws entities into the shadow map: the same pack code over the game's entity vertex.
+     */
+    public static String forEntityShadow(String shadowSource) {
+        String terrainVertex = SHADOW_TERRAIN + TERRAIN_CONSTANTS;
+        if (shadowSource.contains(terrainVertex)) {
+            return shadowSource.replace(terrainVertex, SHADOW_ENTITY_INPUTS + PASS_MATRICES);
+        }
+        if (shadowSource.contains(TERRAIN_FRAGMENT_PRELUDE)) {
+            return shadowSource.replace(TERRAIN_FRAGMENT_PRELUDE, ENTITY_FRAGMENT_PRELUDE)
+                .replace(TERRAIN_ATLAS_EPILOGUE, ENTITY_ATLAS_EPILOGUE);
+        }
+        throw new IllegalArgumentException("not a shadow program's source");
+    }
+
     /** Terrain drawn into the shadow map. */
     public static VertexLayout shadow() {
         return new VertexLayout(DrawKind.TERRAIN, SHADOW_TERRAIN + TERRAIN_CONSTANTS, "", TERRAIN_FRAGMENT_PRELUDE,

@@ -424,6 +424,14 @@ public final class PassRunner implements AutoCloseable {
     private double cameraY;
     private double cameraZ;
 
+    /** Called as the game submits the frame's features: entities for the shadow pass are prepared then. */
+    void prepareEntityShadows(net.minecraft.client.renderer.LevelRenderer level,
+                              net.minecraft.client.renderer.state.level.LevelRenderState levelState) {
+        if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
+            shadowPass.prepareEntities(level, levelState, currentState, pack.settings());
+        }
+    }
+
     /** Called just before the game opens its main pass. */
     void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
         if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {

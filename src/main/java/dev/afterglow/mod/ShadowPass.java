@@ -63,6 +63,7 @@ public final class ShadowPass implements AutoCloseable {
     private final Matrix4f projectionScratch = new Matrix4f();
     /** True once the map has been drawn at least once: before that it holds nothing a pack may read. */
     private boolean drawn;
+    private final EntityShadows entities = new EntityShadows();
 
     ShadowPass(PassRunner runner, GpuDevice device, GbufferProgram program, ShadowSettings settings, int generation)
             throws PackException {
@@ -94,6 +95,17 @@ public final class ShadowPass implements AutoCloseable {
 
     public PassRunner runner() {
         return runner;
+    }
+
+    /** True when a draw with this pipeline is left out of the shadow pass (see ShadowVariants.skips). */
+    public boolean skips(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) {
+        return variants.skips(pipeline);
+    }
+
+    /** Prepares this frame's entities for the shadow pass, while the game still has their render states. */
+    void prepareEntities(LevelRenderer level, net.minecraft.client.renderer.state.level.LevelRenderState levelState,
+                         FrameState state, dev.afterglow.core.PackSettings settings) {
+        entities.prepare(level, levelState, state.shadowModelView(), settings);
     }
 
     boolean drawn() {
@@ -151,6 +163,7 @@ public final class ShadowPass implements AutoCloseable {
                     .withDepthAttachment(depthView, OptionalDouble.of(1.0)).build())) {
                 RenderSystem.bindDefaultUniforms(pass);
                 prepared.renderGroup(ChunkSectionLayerGroup.OPAQUE, pass, sampler, atlas, false);
+                entities.draw(pass);
             }
             runner.copyShadowDepth(encoder, depthView, depthOpaqueView);
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
@@ -163,6 +176,7 @@ public final class ShadowPass implements AutoCloseable {
         } finally {
             active = null;
             RenderSystem.restoreProjectionMatrix();
+            entities.finish();
         }
     }
 
@@ -174,12 +188,18 @@ public final class ShadowPass implements AutoCloseable {
         }
         GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        // The other renderer brings its own matrices; the game's entities read the game's projection, which
+        // cannot be written once a pass is open.
+        RenderSystem.backupProjectionMatrix();
         active = this;
         try {
+            RenderSystem.setProjectionMatrix(projection.getBuffer(projectionScratch.set(state.shadowProjection())),
+                ProjectionType.ORTHOGRAPHIC);
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
                     .withColorAttachment(colorView[0], CLEAR_WHITE).withColorAttachment(colorView[1], CLEAR_WHITE)
                     .withDepthAttachment(depthView, OptionalDouble.of(1.0)).build())) {
                 other.draw(pass, false, sampler);
+                entities.draw(pass);
             }
             runner.copyShadowDepth(encoder, depthView, depthOpaqueView);
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
@@ -190,7 +210,9 @@ public final class ShadowPass implements AutoCloseable {
             drawn = true;
         } finally {
             active = null;
+            RenderSystem.restoreProjectionMatrix();
             other.end();
+            entities.finish();
         }
     }
 
@@ -221,6 +243,7 @@ public final class ShadowPass implements AutoCloseable {
         if (variants != null) {
             variants.close();
         }
+        entities.close();
         for (AutoCloseable resource : new AutoCloseable[] {depthView, depth, depthOpaqueView, depthOpaque,
                 colorView[0], color[0], colorView[1], color[1], projection}) {
             if (resource != null) {

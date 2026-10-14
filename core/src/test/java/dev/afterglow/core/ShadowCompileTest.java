@@ -74,6 +74,25 @@ class ShadowCompileTest {
     }
 
     @Test
+    void theShadowProgramCompilesOverTheEntityVertex() throws Exception {
+        GbufferProgram shadow = compile(PACK).shadowProgram();
+        String vertex = VertexLayout.forEntityShadow(shadow.vertexSource());
+        String fragment = VertexLayout.forEntityShadow(shadow.fragmentSource());
+        assertFalse(vertex.contains("terrainglobals") || vertex.contains("ChunkPosition"), vertex);
+        assertTrue(vertex.contains("in vec3 Normal;"));
+        assertFalse(fragment.contains("terrainglobals"), fragment);
+        for (String defines : List.of("", "#define AFTERGLOW_Z_ZERO_TO_ONE\n")) {
+            String source = IncludeExpander.expand(PackCompiler.withDefines(vertex, defines), VanillaStandIns.INCLUDES);
+            assertEquals(java.util.Optional.empty(), validator.validate(source, GlslRewriter.Stage.VERTEX, "entity shadow"), defines);
+        }
+        for (String defines : List.of("", "#define ALPHA_CUTOUT 0.1\n")) {
+            String source = IncludeExpander.expand(PackCompiler.withDefines(fragment, defines), VanillaStandIns.INCLUDES);
+            assertEquals(java.util.Optional.empty(), validator.validate(source, GlslRewriter.Stage.FRAGMENT, "entity shadow"), defines);
+        }
+        assertThrows(IllegalArgumentException.class, () -> VertexLayout.forEntityShadow("#version 450\nvoid main() {}\n"));
+    }
+
+    @Test
     void aPackWithoutAShadowProgramCompilesAsBeforeAndWarnsAboutShadowSamplers(@TempDir Path tmp) throws Exception {
         write(tmp, "shaders/final.fsh", """
             uniform sampler2DShadow shadowtex1;

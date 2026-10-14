@@ -25,7 +25,7 @@ mid-texture coordinates, and block IDs from the pack's `block.properties`. Terra
 size: the normal, tangent and mid-texture coordinate are computed in the vertex shader from the quad's
 corners, and the block ID is stored in spare bits of the lightmap coordinate. Entities have normals but no
 tangents. Clouds a pack leaves on, the End's sky, glint, beacon beams, lightning and lines still
-use vanilla shading, and block entities are drawn by the pack's entity program, not by a block program of their own. Only terrain casts shadows. While a pack with a program for anything translucent is on (water, translucent particles, weather, translucent entities: in practice any pack with an entity program), the game uses its classic transparency path even when
+use vanilla shading, and block entities are drawn by the pack's entity program, not by a block program of their own. Terrain, entities and block entities cast shadows (see below). While a pack with a program for anything translucent is on (water, translucent particles, weather, translucent entities: in practice any pack with an entity program), the game uses its classic transparency path even when
 "improved transparency" is switched on in the video settings; the setting itself is left alone. An in-game
 options screen is not supported.
 
@@ -275,7 +275,12 @@ Two published packs have been tried so far. Both run in part.
 
 What still differs from the pack on Iris:
 
-- Only terrain casts shadows. Entities, the player and block entities such as chests cast none.
+- Entities and block entities cast shadows only while the camera sees them: the game gathers no others. The
+  player casts one seen from behind, not in first person. Their shadows come from the pack's `shadow` program over
+  the game's entity vertex; the round shadows the game draws under entities, name tags and the enchantment glint
+  are left out of the shadow map. `shadowEntities`, `shadowBlockEntities` and `shadowPlayer` in
+  `shaders.properties` are followed (Complementary's defaults: entities yes, block entities no).
+  `-Dafterglow.noEntityShadows=true` draws terrain alone into the shadow map, as before.
 - Terrain the camera has never looked at casts no shadow: the game builds a section's mesh only once it has been
   in view. Shadows from behind the player appear after the player has turned round once.
 - The pack's `shadowcomp` program and its coloured-lighting voxel map are not run (they are off at the pack's
@@ -342,7 +347,7 @@ What still differs from the pack on Iris:
 
 What the pack relies on that Afterglow does not provide yet, from reading its files:
 
-- Shadows cast by entities, and the `shadowcomp` program.
+- The `shadowcomp` program.
 - Gbuffer programs for glint, beacon beams, lightning, lines, the block-breaking overlay, glowing
   entities and spider eyes (and `gbuffers_clouds`, which the pack only uses when its own clouds are switched off).
 - Textures: `normals`, `specular`, and the `customTexture` entries of `shaders.properties`.

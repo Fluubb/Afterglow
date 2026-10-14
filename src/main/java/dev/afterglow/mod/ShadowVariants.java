@@ -41,6 +41,9 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
     private PipelineVariants.PackSource source;
     private ColorTargetState[] states;
     private Identifier sodium;
+    private Identifier entity;
+    /** Pipelines asked for in the shadow pass that it has nothing for: their draws are left out, and logged once. */
+    private final Set<RenderPipeline> skipped = Collections.newSetFromMap(new IdentityHashMap<>());
 
     ShadowVariants(GbufferProgram program, GpuFormat color0, GpuFormat color1, int generation, boolean zZeroToOne) {
         this.program = program;
@@ -96,8 +99,13 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
 
     private CompiledRenderPipeline compile(RenderPipeline original, Identifier id, ColorTargetState[] states, boolean withQuads,
                                            PipelineVariants.PackSource source) throws PackException {
+        return compile(original, id, states, withQuads, source, RenderStages.terrain(original));
+    }
+
+    private CompiledRenderPipeline compile(RenderPipeline original, Identifier id, ColorTargetState[] states, boolean withQuads,
+                                           PipelineVariants.PackSource source, dev.afterglow.core.RenderStage stage) throws PackException {
         Map<ShaderType, Identifier> shaders = new EnumMap<>(ShaderType.class);
-        Identifier staged = source.staged(id, RenderStages.terrain(original));
+        Identifier staged = source.staged(id, stage);
         shaders.put(ShaderType.VERTEX, staged);
         shaders.put(ShaderType.FRAGMENT, staged);
         List<BindGroupLayout> layouts = new ArrayList<>(original.getBindGroupLayouts());
@@ -123,6 +131,9 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
     @Override
     public CompiledRenderPipeline get(RenderPipeline original) {
         CompiledRenderPipeline compiled = byOriginal.get(original);
+        if (compiled == null && source != null && !failed.contains(original) && entityFormat(original)) {
+            return entityVariant(original);
+        }
         if (compiled == null && source != null && !failed.contains(original) && SodiumPipelines.terrain(original)) {
             // Sodium's pipelines are not known until it binds them. Its vertex carries the per-quad values itself.
             try {
@@ -140,6 +151,53 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
             }
         }
         return compiled;
+    }
+
+    /**
+     * True for the game's pipelines that draw the entity vertex: entity, item and block entity models. Not the
+     * round shadow under an entity, which would darken the ground beneath it, nor the enchantment glint.
+     */
+    private static boolean entityFormat(RenderPipeline pipeline) {
+        if (pipeline.getVertexFormatBindings().isEmpty()
+                || pipeline.getVertexFormatBinding(0) != com.mojang.blaze3d.vertex.DefaultVertexFormat.ENTITY) {
+            return false;
+        }
+        String path = pipeline.getLocation().getPath();
+        return !path.contains("entity_shadow") && !path.contains("glint");
+    }
+
+    /** The shadow program over the entity vertex, for an entity drawn into the shadow map; null when it cannot be. */
+    private CompiledRenderPipeline entityVariant(RenderPipeline original) {
+        try {
+            if (entity == null) {
+                entity = Identifier.fromNamespaceAndPath("afterglow", "g" + generation + "/shadow_entity");
+                source.put(entity, PackCompiler.withDefines(VertexLayout.forEntityShadow(program.vertexSource()),
+                    zZeroToOne ? "#define AFTERGLOW_Z_ZERO_TO_ONE\n" : ""), VertexLayout.forEntityShadow(program.fragmentSource()));
+            }
+            CompiledRenderPipeline compiled = compile(original, entity, states, false, source,
+                RenderStages.of(original, dev.afterglow.core.DrawKind.ENTITY));
+            byOriginal.put(original, compiled);
+            return compiled;
+        } catch (PackException | RuntimeException e) {
+            failed.add(original);
+            AfterglowMod.LOGGER.warn("Shadow pass: {} casts no shadow; the shadow program could not be built for it: {}",
+                original.getLocation(), e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * True when a draw with this pipeline is left out of the shadow pass: a pipeline the pass has no variant of
+     * would draw with the game's own shader into the shadow map's targets.
+     */
+    boolean skips(RenderPipeline original) {
+        if (get(original) != null) {
+            return false;
+        }
+        if (skipped.add(original)) {
+            AfterglowMod.LOGGER.info("Shadow pass: draws with {} are left out", original.getLocation());
+        }
+        return true;
     }
 
     @Override

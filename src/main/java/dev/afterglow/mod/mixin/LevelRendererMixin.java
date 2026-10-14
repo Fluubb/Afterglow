@@ -40,6 +40,14 @@ abstract class LevelRendererMixin {
         AfterglowMod.packs().afterLevel(camera);
     }
 
+    /** Entities for the shadow pass are submitted while the game still has their render states. */
+    @Inject(method = "submitFeatures", at = @At("HEAD"), require = 0)
+    private void afterglow$beforeFeatures(net.minecraft.client.renderer.state.level.LevelRenderState state,
+                                          net.minecraft.client.renderer.SubmitNodeCollector collector, boolean outline,
+                                          CallbackInfo ci) {
+        AfterglowMod.packs().beforeFeatures((LevelRenderer) (Object) this, state);
+    }
+
     /** The one place vanilla opens its main pass. require = 0: if a game update moves it, run as slice 1. */
     @Redirect(method = "lambda$addMainPass$0", require = 0, at = @At(value = "INVOKE",
         target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;createRenderPass(Ljava/util/function/Supplier;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/Optional;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Ljava/util/OptionalDouble;)Lcom/mojang/renderpearl/api/commands/RenderPass;"))
