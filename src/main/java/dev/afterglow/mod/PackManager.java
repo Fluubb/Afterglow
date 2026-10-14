@@ -312,6 +312,10 @@ public final class PackManager {
                 fail("stopped while rendering", e);
             }
         }
+        if (runner != null) {
+            // The level may have gone into the pack's colour texture without the composites running after it.
+            runner.finishLevelColor();
+        }
         depthCaptured = false;
         if (AutoScreenshot.ENABLED && autoScreenshot.frame(gameDir)) {
             // For the comparison picture only: off in memory, not written to the config file.

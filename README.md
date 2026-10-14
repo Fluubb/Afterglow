@@ -288,8 +288,13 @@ What still differs from the pack on Iris:
   pass draws every face.
 - A shadow map lookup is compared in the shader, four texels blended, in place of a hardware comparison sampler:
   the game's graphics API has none.
-- The pack's gbuffer programs draw into the game's 8-bit colour target, where the pack asks for a floating-point
-  one, so light brighter than white is clipped before the pack's tone mapping. The log says so at load.
+- When a pack asks for colortex0 in a format other than the game's 8-bit colour target (Complementary and BSL ask
+  for RG11B10_FLOAT), the level is drawn into a texture of that format instead, from the sky to the hand, so light
+  brighter than white reaches the pack's tone mapping. Every pass the game opens on its target in that time gets
+  the texture, and the game's own pipelines drawn there are rebuilt for its format on first use. final writes the
+  game's target; a pack without final has the result copied there. The log says so at load.
+  `-Dafterglow.noLevelColor=true` draws the level into the game's target as before. No difference in frame time
+  was measured with BSL at 854x480 (4.0 to 4.4 ms with it, 4.0 to 4.3 ms without, back to back).
 - `specular` reads as black in the gbuffer programs: Afterglow has no specular or normal maps.
 - The game is on its classic transparency path while the pack is on, so translucent entities and particles are
   blended in draw order, not order-independently.

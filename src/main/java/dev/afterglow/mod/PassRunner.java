@@ -334,9 +334,14 @@ public final class PassRunner implements AutoCloseable {
         }
         variants = new PipelineVariants(pack, generation, formats, dev.afterglow.core.PassStage.OPAQUE);
         stageVariants.put(dev.afterglow.core.PassStage.OPAQUE, variants);
-        if (hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat) {
-            AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target; "
-                + "values outside that format are lost until the first composite program", formats[0], mainFormat);
+        levelColor = hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat;
+        if (levelColor && NO_LEVEL_COLOR) {
+            levelColor = false;
+            AfterglowMod.LOGGER.warn("Pack asks for colortex0 as {}, but gbuffer programs draw into the game's {} target "
+                + "(-Dafterglow.noLevelColor); values outside that format are lost until the first composite program", formats[0], mainFormat);
+        } else if (levelColor) {
+            AfterglowMod.LOGGER.info("The level is drawn in colortex0's format, {}, in place of the game's {} target", formats[0], mainFormat);
+            variants.levelFormat(formats[0]);
         }
         if (hasGbuffers()) {
             for (int buffer : pack.gbufferTargets()) {
@@ -353,6 +358,9 @@ public final class PassRunner implements AutoCloseable {
                 used[buffer] = true;
             }
             PipelineVariants staged = new PipelineVariants(pack, generation, formats, stage);
+            if (levelColor) {
+                staged.levelFormat(formats[0]);
+            }
             stageVariants.put(stage, staged);
             staged.warm();
         }
@@ -532,6 +540,10 @@ public final class PassRunner implements AutoCloseable {
             currentState = null;
             return;
         }
+        if (levelColor) {
+            LevelColor.begin(mainTarget.getColorTexture(), levelTexture, levelTextureView);
+            levelRedirected = true;
+        }
         // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage writes must be
         // clear before that, and one only a later stage attaches is never cleared there (clearing it at the split
         // would wipe what a deferred program wrote): both are cleared here.
@@ -669,6 +681,10 @@ public final class PassRunner implements AutoCloseable {
                 mipValid[i] = false;
             }
         }
+        if (levelColor) {
+            levelTexture = device.createTexture("afterglow level colour", TEXTURE_USAGE, formats[0], w, h, 1, 1);
+            levelTextureView = device.createTextureView(levelTexture);
+        }
         depthCopy = device.createTexture("afterglow depth", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
         depthCopyView = device.createTextureView(depthCopy);
         depthPre = device.createTexture("afterglow depth before translucents", TEXTURE_USAGE, GpuFormat.R32_FLOAT, w, h, 1, 1);
@@ -681,6 +697,10 @@ public final class PassRunner implements AutoCloseable {
     }
 
     private void closeSizedTextures() {
+        closeQuietly(levelTextureView);
+        closeQuietly(levelTexture);
+        levelTextureView = null;
+        levelTexture = null;
         for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
             closeQuietly(frontView[i]);
             closeQuietly(backView[i]);
@@ -837,10 +857,30 @@ public final class PassRunner implements AutoCloseable {
         return inputs;
     }
 
-    /** Buffer 0's current contents: the game's main target until a program has written buffer 0 this frame. */
+    /**
+     * Buffer 0's current contents: the level as drawn (the game's main target, or the level colour texture) until a
+     * program has written buffer 0 this frame.
+     */
     private GpuTextureView colortex0() {
-        return buffer0IsMain ? mainTarget.getColorTextureView() : frontView[0];
+        return buffer0IsMain ? levelView() : frontView[0];
     }
+
+    /** Where the level is drawn: the level colour texture when the pack's colortex0 format asks for one. */
+    private GpuTextureView levelView() {
+        return levelColor ? levelTextureView : mainTarget.getColorTextureView();
+    }
+
+    /**
+     * True when the level is drawn into a texture of colortex0's format, not the game's main target (see LevelColor).
+     * -Dafterglow.noLevelColor=true draws it into the main target as before.
+     */
+    private boolean levelColor;
+    private static final boolean NO_LEVEL_COLOR = Boolean.getBoolean("afterglow.noLevelColor");
+    private GpuTexture levelTexture;
+    private GpuTextureView levelTextureView;
+    /** True while this frame's level goes into the level colour texture: from beginFrame until the composites. */
+    private boolean levelRedirected;
+    private boolean stageWroteMain;
 
     private boolean reads(CompiledProgram program, int buffer) {
         for (String sampler : program.samplers()) {
@@ -853,8 +893,14 @@ public final class PassRunner implements AutoCloseable {
 
     /** The composites and final, at the end of the level. */
     void run() {
+        boolean redirected = endLevelColor();
+        stageWroteMain = false;
         if (!NO_COMPOSITES) {
             runStage(pack.programs(), programPipelines, "composite", false);
+        }
+        if (redirected && !stageWroteMain) {
+            // No final program wrote the game's target: it gets the level as the composites left it.
+            blit(device.createCommandEncoder(), levelTextureView, blitToMain, mainTarget.getColorTextureView());
         }
         if (SHOW_SHADOW_MAP != null && shadowPass != null && shadowPass.drawn()) {
             blit(device.createCommandEncoder(), shadowPass.view(SamplerNames.resolve(SHOW_SHADOW_MAP)), blitToMain,
@@ -893,6 +939,24 @@ public final class PassRunner implements AutoCloseable {
         depthPreValid = true;
     }
 
+    /**
+     * Ends the level colour window: from here the game's target is its own again. True when this frame's level is in
+     * the level colour texture, which the caller must then put on the game's target.
+     */
+    boolean endLevelColor() {
+        boolean redirected = levelRedirected;
+        levelRedirected = false;
+        LevelColor.end();
+        return redirected;
+    }
+
+    /** Puts the level on the game's target when the composites did not run this frame. */
+    void finishLevelColor() {
+        if (endLevelColor() && levelTextureView != null) {
+            blit(device.createCommandEncoder(), levelTextureView, blitToMain, mainTarget.getColorTextureView());
+        }
+    }
+
     private void runStage(List<CompiledProgram> programs, List<CompiledRenderPipeline> pipelines, String stage,
                           boolean deferred) {
         if (currentState == null || programs.isEmpty() || !ensureSize()) {
@@ -908,13 +972,14 @@ public final class PassRunner implements AutoCloseable {
             CompiledProgram program = programs.get(p);
             targetScratch.clear();
             if (program.isFinal()) {
-                // final writes the main target; it cannot also sample it.
-                if (buffer0IsMain && reads(program, 0)) {
+                // final writes the main target; it cannot also sample it. The level colour texture it can.
+                if (buffer0IsMain && reads(program, 0) && !levelColor) {
                     blit(encoder, mainTarget.getColorTextureView(), blitToBuffer0, frontView[0]);
                     buffer0IsMain = false;
                 }
                 targetScratch.add(mainTarget.getColorTextureView());
                 wroteMain = true;
+                stageWroteMain = true;
             } else {
                 for (int buffer : program.drawBuffers()) {
                     targetScratch.add(buffer == 0 && buffer0IsMain ? frontView[0] : backView[buffer]);
@@ -940,8 +1005,13 @@ public final class PassRunner implements AutoCloseable {
             }
         }
         // The game goes on drawing into its own target after the deferred stage, and shows it after the composites.
+        // When the level has a colour texture of its own, that texture is where it goes on.
         if (!wroteMain && !buffer0IsMain) {
-            blit(encoder, frontView[0], blitToMain, mainTarget.getColorTextureView());
+            if (levelColor) {
+                blit(encoder, frontView[0], blitToBuffer0, levelTextureView);
+            } else {
+                blit(encoder, frontView[0], blitToMain, mainTarget.getColorTextureView());
+            }
         }
     }
 
@@ -1047,6 +1117,10 @@ public final class PassRunner implements AutoCloseable {
 
     @Override
     public void close() {
+        if (levelRedirected) {
+            endLevelColor();
+        }
+        FormatVariants.clear();
         GbufferPass.forget(this);
         closeSizedTextures();
         if (shadowPass != null) {

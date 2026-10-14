@@ -138,6 +138,14 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final Map<DrawKind, Identifier> sodiumIds = new EnumMap<>(DrawKind.class);
     private PackSource packSource;
 
+    /** The format of attachment 0 when the level is drawn into a colour texture of the pack's (see LevelColor), else null. */
+    private GpuFormat levelFormat;
+
+    /** Called before warm(): attachment 0 is the level colour texture in this format. */
+    void levelFormat(GpuFormat format) {
+        this.levelFormat = format;
+    }
+
     PipelineVariants(CompiledPack pack, int generation, GpuFormat[] formats, PassStage stage) {
         this.pack = pack;
         this.generation = generation;
@@ -368,11 +376,13 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         for (int slot = 0; slot < targets.length; slot++) {
             boolean written = program == null ? slot == 0 : writes(program, targets[slot]);
             if (slot == 0) {
-                // Attachment 0 is the game's main target: keep vanilla's blend state and format.
+                // Attachment 0 is the game's main target, or the level colour texture in its place: keep vanilla's
+                // blend state, in that attachment's format.
                 ColorTargetState base = states.get(0);
-                variantStates[0] = !written ? new ColorTargetState(base.blendFunction(), base.format(), ColorTargetState.WRITE_NONE)
-                    : program == null ? base
-                    : new ColorTargetState(blendOf(blendFor(program, 0), base.blendFunction()), base.format(), base.writeMask());
+                GpuFormat format = levelFormat != null ? levelFormat : base.format();
+                variantStates[0] = !written ? new ColorTargetState(base.blendFunction(), format, ColorTargetState.WRITE_NONE)
+                    : program == null ? new ColorTargetState(base.blendFunction(), format, base.writeMask())
+                    : new ColorTargetState(blendOf(blendFor(program, 0), base.blendFunction()), format, base.writeMask());
             } else if (written && stage == PassStage.TRANSLUCENT) {
                 // A translucent program's extra buffers blend as the frame does unless the pack says otherwise.
                 variantStates[slot] = new ColorTargetState(blendOf(blendFor(program, targets[slot]), states.get(0).blendFunction()),

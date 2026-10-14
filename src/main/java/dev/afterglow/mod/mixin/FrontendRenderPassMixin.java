@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(FrontendRenderPass.class)
@@ -47,6 +48,14 @@ abstract class FrontendRenderPassMixin {
                 AfterglowMod.packs().failDuringFrame("the pack's textures could not be bound: " + e.getMessage(), e);
             }
         }
+    }
+
+    /** The game's main colour bound as a texture while the level is drawn elsewhere: the level colour texture is. */
+    @ModifyVariable(method = "setUniform(Ljava/lang/String;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuSampler;)V",
+        at = @At("HEAD"), argsOnly = true)
+    private com.mojang.renderpearl.api.textures.GpuTextureView afterglow$levelColorTexture(
+            com.mojang.renderpearl.api.textures.GpuTextureView view) {
+        return dev.afterglow.mod.LevelColor.view(view);
     }
 
     /** The terrain vertex buffer is bound a second time, as the texel buffer the quad fetch reads. */
