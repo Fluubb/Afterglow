@@ -41,6 +41,41 @@ final class FlatWidgets {
         }
     }
 
+    static Button toggle(Component label, java.util.function.BooleanSupplier state, Button.OnPress onPress, int width) {
+        return new FlatToggle(label, state, onPress, width);
+    }
+
+    /** A switch: its label, and a pill at the right that is green with the knob right when on, grey and left when off. */
+    static final class FlatToggle extends Button {
+        private final java.util.function.BooleanSupplier state;
+
+        FlatToggle(Component label, java.util.function.BooleanSupplier state, OnPress onPress, int width) {
+            super(0, 0, width, 20, label, onPress, DEFAULT_NARRATION);
+            this.state = state;
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            boolean on = state.getAsBoolean() && isActive();
+            panel(graphics, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), !isActive());
+            net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
+            graphics.text(font, getMessage(), getX() + 7, getY() + 6, isActive() ? 0xFFFFFFFF : 0xFF808080);
+            int pillX = getRight() - 28;
+            int pillY = getY() + 5;
+            graphics.fill(pillX, pillY, pillX + 22, pillY + 10, on ? 0xFF3FA34D : 0xFF4A4A4A);
+            graphics.outline(pillX, pillY, 22, 10, on ? 0xFF6FD67C : 0xFF6A6A6A);
+            int knobX = on ? pillX + 13 : pillX + 1;
+            graphics.fill(knobX, pillY + 1, knobX + 8, pillY + 9, isActive() ? 0xFFFFFFFF : 0xFF9A9A9A);
+        }
+
+        @Override
+        protected net.minecraft.network.chat.MutableComponent createNarrationMessage() {
+            return Component.empty().append(getMessage()).append(": ")
+                .append(state.getAsBoolean() ? net.minecraft.network.chat.CommonComponents.OPTION_ON
+                : net.minecraft.network.chat.CommonComponents.OPTION_OFF);
+        }
+    }
+
     /** A slider drawn as a flat panel with a light handle. */
     abstract static class FlatSlider extends AbstractSliderButton {
         FlatSlider(int width, Component message, double value) {
