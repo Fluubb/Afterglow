@@ -1,5 +1,6 @@
 package dev.afterglow.mod;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.afterglow.core.PackOptions;
 import dev.afterglow.core.PackScreens;
 import java.util.ArrayList;
@@ -39,6 +40,7 @@ final class PackPagesScreen extends Screen {
     private final java.util.Map<AbstractWidget, Component[]> comments = new java.util.IdentityHashMap<>();
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
     private Grid grid;
+    private Button savePatch;
 
     PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
         super(Component.literal(pageName.equals(PackScreens.MAIN) ? "Options of " + edits.packName : edits.labels.screen(pageName)));
@@ -56,12 +58,13 @@ final class PackPagesScreen extends Screen {
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
         if (main) {
             buttons.addChild(FlatWidgets.button(Component.literal("All Options"),
-                button -> minecraft.gui.setScreen(new PackOptionsScreen(this, edits, false)), 100));
+                button -> minecraft.gui.setScreen(new PackOptionsScreen(this, edits, false)), 90));
             buttons.addChild(FlatWidgets.button(Component.literal("Reset All"), button -> {
                 edits.resetAll();
                 refresh();
-            }, 100));
-            buttons.addChild(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 100));
+            }, 90));
+            savePatch = buttons.addChild(FlatWidgets.button(edits.savePatchLabel(), button -> edits.savePatch(this), 90));
+            buttons.addChild(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 90));
         } else {
             buttons.addChild(FlatWidgets.button(CommonComponents.GUI_BACK, button -> onClose(), 200));
         }
@@ -91,6 +94,9 @@ final class PackPagesScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        if (savePatch != null) {
+            savePatch.setMessage(edits.savePatchLabel());
+        }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
     }
@@ -270,7 +276,7 @@ final class PackPagesScreen extends Screen {
 
             @Override
             public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-                if (event.button() == 1) {
+                if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
                     for (OptionButton candidate : optionButtons) {
                         if (widgets.contains(candidate.button) && candidate.button.isMouseOver(event.x(), event.y())) {
                             candidate.button.playDownSound(Minecraft.getInstance().getSoundManager());

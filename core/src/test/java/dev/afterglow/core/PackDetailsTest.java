@@ -81,4 +81,47 @@ class PackDetailsTest {
         assertNotEquals(first[0], first[1]);
         assertFalse(java.util.Arrays.equals(first, PackDetails.gradient("ComplementaryReimagined_r5.9.3.zip")));
     }
+
+    private Path zipWith(String name, String entry, String text) throws IOException {
+        Path zip = dir.resolve(name);
+        try (OutputStream out = Files.newOutputStream(zip); ZipOutputStream zipOut = new ZipOutputStream(out)) {
+            zipOut.putNextEntry(new ZipEntry("shaders/final.fsh"));
+            zipOut.closeEntry();
+            zipOut.putNextEntry(new ZipEntry(entry));
+            zipOut.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zipOut.closeEntry();
+        }
+        return zip;
+    }
+
+    @Test
+    void aPackCanGiveItsTitleVersionAndAuthor() throws IOException {
+        Path zip = zipWith("a.zip", "pack.properties", "# shown by Afterglow\ntitle = Dusk Shaders\nversion=v2.1\nauthor=Somebody\n");
+        assertEquals(new PackDetails.Info("Dusk Shaders", "v2.1", "Somebody"), PackDetails.info(zip));
+    }
+
+    @Test
+    void theInfoMayBeInTheShadersFolderOrAFolderPack() throws IOException {
+        Path zip = zipWith("a.zip", "shaders/pack.properties", "title=Dusk");
+        assertEquals(new PackDetails.Info("Dusk", null, null), PackDetails.info(zip));
+        Path folder = dir.resolve("b");
+        Files.createDirectories(folder.resolve("shaders"));
+        Files.writeString(folder.resolve("pack.properties"), "title=Ünïcode Dusk\nauthor=A, B\n", java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(new PackDetails.Info("Ünïcode Dusk", null, "A, B"), PackDetails.info(folder));
+    }
+
+    @Test
+    void aPackWithoutInfoOrWithBlankInfoHasNone() throws IOException {
+        assertEquals(PackDetails.Info.NONE, PackDetails.info(zip("a.zip", "shaders/final.fsh")));
+        assertEquals(PackDetails.Info.NONE, PackDetails.info(zipWith("b.zip", "pack.properties", "title=   \nversion=\n")));
+        assertEquals(PackDetails.Info.NONE, PackDetails.info(dir.resolve("missing.zip")));
+    }
+
+    @Test
+    void longOrMultiLineValuesAreCut() throws IOException {
+        Path zip = zipWith("a.zip", "pack.properties", "title=" + "x".repeat(200) + "\nauthor=A\\nB\n");
+        PackDetails.Info info = PackDetails.info(zip);
+        assertEquals(PackDetails.MAX_INFO_LENGTH, info.title().length());
+        assertEquals("A B", info.author());
+    }
 }

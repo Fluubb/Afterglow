@@ -28,6 +28,9 @@ public final class AfterglowConfig {
     /** Extra macros to define for pack sources, and standard macros to leave out. For experiments. */
     public Map<String, String> defines = new LinkedHashMap<>();
     public List<String> undefines = new ArrayList<>();
+    /** The patch last applied, by its name, and the pack it is for; empty for none. */
+    public String patch = "";
+    public String patchPack = "";
 
     /** The config in the file, defaults (written out) when there is no file, or null when the file cannot be read. */
     public static AfterglowConfig load(Path file) {
@@ -46,6 +49,10 @@ public final class AfterglowConfig {
                     }
                     if (config.undefines == null) {
                         config.undefines = new ArrayList<>();
+                    }
+                    if (config.patch == null || config.patchPack == null) {
+                        config.patch = "";
+                        config.patchPack = "";
                     }
                     return config;
                 }

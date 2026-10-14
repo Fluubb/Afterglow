@@ -41,22 +41,50 @@ options screen is not supported.
 2. Open the shader pack screen, pick the pack and press Apply or Done. F8 opens it in a world, on the pause menu and on
    the title screen, and "Shader Packs..." at the end of Video Settings opens it too (with Sodium installed, it is
    a page of Afterglow's in Sodium's video settings; with Iris installed, Iris's own page and key open it on Vulkan).
-   The packs are a grid of cards: a band of colour picked from the pack's name, the name, and whether it is a zip
-   or a folder and its size. A pack with a `pack.png` beside its `shaders` folder (or in it) shows that picture on
-   its band. The "Shaders" switch at the top right switches shaders on and off; picking a pack switches them on.
-   The pack in use is tagged "IN USE". Nothing changes until Apply (the screen stays open), Done or Escape (it
-   closes); Cancel leaves everything as it was, and a double click or Enter on a pack applies it. The arrow keys
-   move between cards. The grid shows every zip and every folder with a `shaders` folder in it, and follows the
-   folder while the screen is open. Packs dropped on the screen are copied into `shaderpacks/`; the last card and
-   "Open Folder..." open that folder. Apply is greyed out while there is nothing to apply. When the pack in use failed to load,
-   or runs without its gbuffer programs or its shadow pass, the reason is in red under the title (all of it under
-   the pointer). In a world, "Hide" (or F1) hides the screen so the pack can be seen; "Show" or Escape brings it
-   back. The choice is kept as `"pack"` and `"enabled"` in `config/afterglow.json`, which can also be set by hand.
+   The packs are a list of names on the left, and the one selected is shown large on the right: its `pack.png`
+   (beside its `shaders` folder, or in it), or else colours picked from its name with its initial, then its name,
+   and whether it is a zip or a folder and its size. The "Shaders" switch at the top right switches shaders on and
+   off; picking a pack switches them on. A dot marks the pack in use (red when it is not running), and the preview
+   says "In use". Nothing changes until Apply (the screen stays open), Done or Escape (it closes); Cancel leaves
+   everything as it was, and a double click or Enter on a pack applies it. The up and down keys move through the
+   list. The list shows every zip and every folder with a `shaders` folder in it, and follows the folder while the
+   screen is open. Packs dropped on the screen are copied into `shaderpacks/`; "+ Add packs..." at the end of the
+   list opens that folder. Apply is lit while there is something to apply. When the pack in use failed to load, or
+   runs without its gbuffer programs or its shadow pass, the reason is in red in the preview (all of it under the
+   pointer). In a world, "Hide" (or F1) hides the screen so the pack can be seen; "Show" or Escape brings it back.
+   The choice is kept as `"pack"` and `"enabled"` in `config/afterglow.json`, which can also be set by hand.
+
+   A pack can give its title, version and author in a `pack.properties` beside its `pack.png` (beside the
+   `shaders` folder, or in it), in UTF-8; any of the three may be left out, and a pack without the file shows its
+   file name as before. The list then shows the title, sorted among the others by it, and the preview shows the
+   version and author under it (and the file name under the pointer). Iris and OptiFine do not read this file, so
+   a pack with one works on them unchanged.
+
+   ```properties
+   title=Afterglow Dusk
+   version=v1.2.0
+   author=Matisse
+   ```
+
+   **Patches** are a player's own saved sets of a pack's options. "Save Patch..." on the pack's settings screens
+   (or beside "Pack Settings...", for the pack in use) asks for a name, "Patch 0" or the next free number, and
+   keeps every option that is away from the pack's default. A pack with patches has an arrow in the list; its
+   patches fold out beneath it (the arrow, or the right and left keys). Applying a patch runs its pack with the
+   patch's options and every other option at its default. The patch in use is marked with a dot, which becomes a
+   ring once the options are changed after it was applied; "Update Patch" then keeps the changes in it, and Apply
+   puts the patch's own options back. The preview says how many options a patch sets and lists them ("Shadow
+   Quality: High → Ultra", all of them under the pointer on the count), and how many the pack no longer has after
+   an update. A patch's menu (right click, or its three dots) applies, renames, duplicates, updates, copies and
+   deletes it; a deleted patch can be brought back with "Undo" in the foot or Ctrl+Z. Ctrl+C copies the selected
+   patch as text and Ctrl+V adds a copied patch to the pack it was made for (or to the pack selected), so patches
+   can be shared; F2 renames and Delete deletes. Patches are kept in `config/afterglow/patches/<pack>/` as text
+   files of `NAME=value` lines, outside `shaderpacks/`, so Iris never sees them; applying one writes its options
+   where the pack's options are kept anyway (Iris's `shaderpacks/<pack>.txt` when Iris is installed).
 3. F9 reloads the pack and F10 turns the effect on and off. Change the keys with `menuKey`, `reloadKey` and
    `toggleKey` in the config file; the values are SDL scancodes (65 is F8, 66 is F9, 67 is F10).
 
 "Pack Settings..." on that screen applies the choice and opens the options of the pack selected in the
-grid (no world needs to be open). They are laid out as the pack asks in its
+list (no world needs to be open). They are laid out as the pack asks in its
 `shaders.properties`: its main screen (`screen=`) as a grid with the pack's number of columns, buttons that
 open its further screens (`screen.NAME=`), and its profile button. Names are the ones the pack gives in its
 `shaders/lang/en_US.lang` (the name of the define where it gives none).

@@ -2,14 +2,17 @@ package dev.afterglow.core;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Properties;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** What the shader pack screen shows of a pack besides its name: its size, its picture and its colours. */
+/** What the shader pack screen shows of a pack besides its name: its size, picture, colours, and what it says of itself. */
 public final class PackDetails {
     /** A pack.png larger than this is not a thumbnail, and is left out. */
     public static final int MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
@@ -56,11 +59,59 @@ public final class PackDetails {
 
     /** The bytes of the pack's pack.png, or null when it has none, or one too large to be a thumbnail. */
     public static byte[] thumbnail(Path pack) {
+        return read(pack, THUMBNAILS, MAX_THUMBNAIL_BYTES);
+    }
+
+    /**
+     * What a pack says of itself in a pack.properties beside its pack.png: title, version and author, each null when
+     * it does not say. Iris and OptiFine read only the files they know in the shaders folder, so the file changes
+     * nothing for them.
+     */
+    public record Info(String title, String version, String author) {
+        public static final Info NONE = new Info(null, null, null);
+    }
+
+    /** The longest a title, version or author is shown; the rest is cut. */
+    public static final int MAX_INFO_LENGTH = 64;
+    private static final int MAX_INFO_BYTES = 16 * 1024;
+    private static final String[] INFO_FILES = {"pack.properties", "shaders/pack.properties"};
+
+    /** What the pack says of itself; Info.NONE when it has no pack.properties or it cannot be read. */
+    public static Info info(Path pack) {
+        byte[] bytes = read(pack, INFO_FILES, MAX_INFO_BYTES);
+        if (bytes == null) {
+            return Info.NONE;
+        }
+        Properties properties = new Properties();
+        try {
+            properties.load(new StringReader(new String(bytes, StandardCharsets.UTF_8)));
+        } catch (IOException | IllegalArgumentException e) {
+            return Info.NONE;
+        }
+        Info info = new Info(value(properties, "title"), value(properties, "version"), value(properties, "author"));
+        return info.equals(Info.NONE) ? Info.NONE : info;
+    }
+
+    private static String value(Properties properties, String key) {
+        String value = properties.getProperty(key);
+        if (value == null) {
+            return null;
+        }
+        // One line of plain text: line breaks become spaces, and a colour code cannot reach the screen.
+        value = value.replaceAll("[\\p{Cntrl}§]+", " ").replaceAll(" {2,}", " ").strip();
+        if (value.isEmpty()) {
+            return null;
+        }
+        return value.length() > MAX_INFO_LENGTH ? value.substring(0, MAX_INFO_LENGTH) : value;
+    }
+
+    /** The first of names in the pack (a zip or a folder) no larger than limit bytes, or null. */
+    private static byte[] read(Path pack, String[] names, int limit) {
         try {
             if (Files.isDirectory(pack)) {
-                for (String name : THUMBNAILS) {
+                for (String name : names) {
                     Path file = pack.resolve(name);
-                    if (Files.isRegularFile(file) && Files.size(file) <= MAX_THUMBNAIL_BYTES) {
+                    if (Files.isRegularFile(file) && Files.size(file) <= limit) {
                         return Files.readAllBytes(file);
                     }
                 }
@@ -70,12 +121,12 @@ public final class PackDetails {
                 return null;
             }
             try (ZipFile zip = new ZipFile(pack.toFile())) {
-                for (String name : THUMBNAILS) {
+                for (String name : names) {
                     ZipEntry entry = zip.getEntry(name);
-                    if (entry != null && !entry.isDirectory() && entry.getSize() <= MAX_THUMBNAIL_BYTES) {
+                    if (entry != null && !entry.isDirectory() && entry.getSize() <= limit) {
                         try (InputStream in = zip.getInputStream(entry)) {
-                            byte[] bytes = in.readNBytes(MAX_THUMBNAIL_BYTES + 1);
-                            return bytes.length > MAX_THUMBNAIL_BYTES ? null : bytes;
+                            byte[] bytes = in.readNBytes(limit + 1);
+                            return bytes.length > limit ? null : bytes;
                         }
                     }
                 }

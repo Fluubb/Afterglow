@@ -1,5 +1,6 @@
 package dev.afterglow.mod;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.afterglow.core.PackOptions;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +37,7 @@ final class PackOptionsScreen extends Screen {
     private final boolean applies;
     private OptionList list;
     private EditBox search;
+    private Button savePatch;
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
 
     PackOptionsScreen(Screen parent, OptionEdits edits, boolean applies) {
@@ -65,8 +67,9 @@ final class PackOptionsScreen extends Screen {
         buttons.addChild(FlatWidgets.button(Component.literal("Reset All"), button -> {
             edits.resetAll();
             list.show(search.getValue());
-        }, 150));
-        buttons.addChild(FlatWidgets.button(applies ? CommonComponents.GUI_DONE : CommonComponents.GUI_BACK, button -> onClose(), 150));
+        }, 110));
+        savePatch = buttons.addChild(FlatWidgets.button(edits.savePatchLabel(), button -> edits.savePatch(this), 110));
+        buttons.addChild(FlatWidgets.button(applies ? CommonComponents.GUI_DONE : CommonComponents.GUI_BACK, button -> onClose(), 110));
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
     }
@@ -96,6 +99,7 @@ final class PackOptionsScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        savePatch.setMessage(edits.savePatchLabel());
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
     }
@@ -168,7 +172,7 @@ final class PackOptionsScreen extends Screen {
 
             @Override
             public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-                if (event.button() == 1 && button.isMouseOver(event.x(), event.y())) {
+                if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && button.isMouseOver(event.x(), event.y())) {
                     button.playDownSound(Minecraft.getInstance().getSoundManager());
                     step(-1);
                     return true;

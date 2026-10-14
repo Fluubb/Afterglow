@@ -32,6 +32,7 @@ public final class PackManager {
     private IrisSelection selection;
     /** The pack in use (a file or folder name in shaderpacks/, empty for none) and its option overrides. */
     private String packName = "";
+    private final dev.afterglow.core.PatchStore patchStore;
     private java.util.Map<String, String> options = java.util.Map.of();
     private long irisStamp;
     private int framesSincePoll;
@@ -98,6 +99,7 @@ public final class PackManager {
         this.config = loaded;
         this.shaderpacks = gameDir.resolve("shaderpacks");
         this.irisFile = gameDir.resolve("config").resolve("iris.properties");
+        this.patchStore = new dev.afterglow.core.PatchStore(gameDir.resolve("config").resolve("afterglow").resolve("patches"));
         this.standingBy = IrisCompat.irisRunsPacks(gameDir);
         if (standingBy) {
             AfterglowMod.LOGGER.info("Iris is installed and running: it draws the shader pack, and Afterglow stands by. "
@@ -368,6 +370,12 @@ public final class PackManager {
         if (testOpens && SCREEN_TEST.startsWith("pick:")) {
             choose(SCREEN_TEST.substring(5), true);
         }
+        // -Dafterglow.packScreen=patch:PACK|NAME applies a patch as the screen would, then opens the screen.
+        if (testOpens && SCREEN_TEST.startsWith("patch:") && SCREEN_TEST.contains("|")) {
+            String[] parts = SCREEN_TEST.substring(6).split("\\|", 2);
+            AfterglowMod.LOGGER.info("Applying patch {} of {}: {}", parts[1], parts[0], applyPatch(parts[0], parts[1]) ? "done" : "failed");
+            mc.gui.setScreen(new PackScreen(null, this));
+        }
         if (testOpens && SCREEN_TEST.equals("options") && mc.gui.screen() == null && hasOptions()) {
             mc.gui.setScreen(optionsScreen(null));
         }
@@ -522,6 +530,82 @@ public final class PackManager {
         requestReload();
     }
 
+    // ---- patches ----
+
+    /** The patches kept for every pack. */
+    dev.afterglow.core.PatchStore patches() {
+        return patchStore;
+    }
+
+    /** The name of the patch last applied to the pack in use, or null when its options are not from one. */
+    String activePatch() {
+        return !config.patch.isEmpty() && config.patchPack.equals(packName) && !packName.isEmpty() ? config.patch : null;
+    }
+
+    /** Marks the patch as the one the pack in use runs; null for none. */
+    void setActivePatch(String name) {
+        config.patch = name == null ? "" : name;
+        config.patchPack = name == null ? "" : packName;
+        if (!configUnreadable) {
+            config.save(configFile);
+        }
+    }
+
+    /** What the options of the pack in use are set to, of those away from the pack's defaults; empty if unknown. */
+    java.util.Map<String, String> currentSettings() {
+        readOptions();
+        if (!optionsOf.equals(packName)) {
+            return java.util.Map.of();
+        }
+        return dev.afterglow.core.Patch.settings(loadedValues, loadedOptions);
+    }
+
+    /** True when the options of the pack in use have been changed since its patch was applied or saved. */
+    boolean patchModified() {
+        String name = activePatch();
+        if (name == null) {
+            return false;
+        }
+        dev.afterglow.core.Patch patch = patchStore.find(packName, name);
+        // Read first: it reads the pack's options when nothing has yet.
+        java.util.Map<String, String> current = currentSettings();
+        return patch != null && !dev.afterglow.core.Patch.settings(patch.values(), loadedOptions).equals(current);
+    }
+
+    /**
+     * Runs the pack with the patch's options: what the patch sets that the pack has, and every other option at
+     * its default. False, with nothing changed but the choice, when the patch or the pack's options cannot be read.
+     */
+    boolean applyPatch(String pack, String name) {
+        dev.afterglow.core.Patch patch = patchStore.find(pack, name);
+        if (patch == null) {
+            return false;
+        }
+        choose(pack, true);
+        readOptions();
+        if (!optionsOf.equals(packName) || !packName.equals(pack)) {
+            return false;
+        }
+        applyOptions(patch.values());
+        setActivePatch(patch.name());
+        return true;
+    }
+
+    /** A pack's options and their labels, read from its files whether or not it is in use; null when unreadable. */
+    record OptionCatalog(List<dev.afterglow.core.PackOptions.Option> options, dev.afterglow.core.PackLabels labels) {}
+
+    OptionCatalog catalog(String pack) {
+        if (pack.equals(packName) && optionsOf.equals(packName)) {
+            return new OptionCatalog(loadedOptions, loadedLabels);
+        }
+        try (PackFiles files = PackFiles.openNamed(shaderpacks, pack)) {
+            return new OptionCatalog(dev.afterglow.core.PackOptions.read(files).options(), dev.afterglow.core.PackLabels.read(files));
+        } catch (IOException | PackException | RuntimeException e) {
+            AfterglowMod.LOGGER.warn("Could not read the options of {}", pack, e);
+            return null;
+        }
+    }
+
     /** One line under the list: where the choice is kept. */
     String screenNote() {
         return IrisCompat.INSTALLED ? "The choice and the options are shared with Iris, which runs them on OpenGL"
@@ -536,6 +620,11 @@ public final class PackManager {
         boolean packChanged = !pack.equals(packName);
         boolean wasOn = on();
         config.enabled = enabled;
+        if (packChanged) {
+            // A patch is for one pack: another pack runs its own options.
+            config.patch = "";
+            config.patchPack = "";
+        }
         if (IrisCompat.INSTALLED) {
             try {
                 IrisSelection.write(irisFile, pack, enabled);
