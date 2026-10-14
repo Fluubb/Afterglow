@@ -48,6 +48,9 @@ final class PackScreen extends Screen {
     private Button cancel;
     private Button apply;
     private Button done;
+    /** In a world: hides everything but itself, so the pack just applied can be seen. */
+    private Button hide;
+    private boolean hidden;
     /** The switch as set on this screen; applied with the selected pack. */
     private boolean on;
     /** The pack in use, as last applied. */
@@ -77,6 +80,11 @@ final class PackScreen extends Screen {
         cancel = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_CANCEL, button -> cancel(), 100));
         apply = addRenderableWidget(FlatWidgets.button(Component.literal("Apply"), button -> apply(), 100));
         done = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 100));
+        if (minecraft.level != null) {
+            hide = addRenderableWidget(FlatWidgets.button(Component.literal("Hide"), button -> setHidden(!hidden), 40));
+            hide.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                Component.literal("Hide this screen to see the pack (F1); Escape shows it again")));
+        }
         watchFolder();
         repositionElements();
         updateButtons();
@@ -94,13 +102,70 @@ final class PackScreen extends Screen {
         cancel.setPosition(centre - 154, height - 27);
         apply.setPosition(centre - 50, height - 27);
         done.setPosition(centre + 54, height - 27);
+        if (hide != null) {
+            // Right of the buttons when there is room, as on Iris; at the edge of a narrow window.
+            int free = width - (centre + 154);
+            hide.setPosition(free > 56 ? centre + 154 + (free - 40) / 2 : width - 44, height - 39);
+        }
+        setHidden(hidden);
+    }
+
+    /** Hides every widget but the switch that brings them back; the screen draws no background meanwhile. */
+    private void setHidden(boolean hide) {
+        hidden = hide;
+        for (net.minecraft.client.gui.components.AbstractWidget widget : new net.minecraft.client.gui.components.AbstractWidget[] {
+                list, openFolder, settings, cancel, apply, done}) {
+            if (widget != null) {
+                widget.visible = !hide;
+            }
+        }
+        if (this.hide != null) {
+            this.hide.setMessage(Component.literal(hide ? "Show" : "Hide"));
+        }
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        if (!hidden) {
+            super.extractBackground(graphics, mouseX, mouseY, delta);
+        }
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (hide != null && event.isEscape() && hidden) {
+            setHidden(false);
+            return true;
+        }
+        // F1, the game's own key for hiding the HUD, as on Iris.
+        if (hide != null && event.key() == 58) {
+            setHidden(!hidden);
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
+        if (hidden) {
+            return;
+        }
         graphics.centeredText(font, title, width / 2, 8, -1);
-        graphics.centeredText(font, noticeTicks > 0 && notice != null ? notice : SELECT, width / 2, 21, -1);
+        String problem = on && applied.equals(packs.currentPack()) ? packs.problem() : null;
+        if (noticeTicks > 0 && notice != null) {
+            graphics.centeredText(font, notice, width / 2, 21, -1);
+        } else if (problem != null) {
+            // Why the pack in use is not running, or not all of it, in a line; all of it under the pointer.
+            String line = font.width(problem) > width - 40 ? font.plainSubstrByWidth(problem, width - 52) + "..." : problem;
+            graphics.centeredText(font, Component.literal(line).withStyle(ChatFormatting.RED), width / 2, 21, -1);
+            int half = font.width(line) / 2;
+            if (mouseY >= 19 && mouseY < 31 && Math.abs(mouseX - width / 2) <= half) {
+                graphics.setTooltipForNextFrame(font.split(Component.literal(problem), Math.min(300, width - 20)), mouseX, mouseY);
+            }
+        } else {
+            graphics.centeredText(font, SELECT, width / 2, 21, -1);
+        }
         graphics.text(font, version, 2, height - 10, -1);
     }
 
@@ -129,6 +194,8 @@ final class PackScreen extends Screen {
     private void updateButtons() {
         PackList.PackEntry selected = list.selectedPack();
         settings.active = on && selected != null && !selected.missing;
+        // Apply has something to do only when the switch or the pack differs from what is in use.
+        apply.active = on != packs.shadersOn() || selected != null && !selected.name.equals(applied);
     }
 
     /** Takes the switch and the selected pack. */
@@ -138,6 +205,7 @@ final class PackScreen extends Screen {
         packs.choose(pack, on);
         applied = packs.currentPack();
         on = packs.shadersOn();
+        updateButtons();
     }
 
     /**

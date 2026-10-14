@@ -46,8 +46,10 @@ options screen is not supported.
    open), Done or Escape (it closes); Cancel leaves everything as it was, and a double click or Enter on a pack
    applies it. The list shows every zip and every folder with a `shaders` folder in it, and follows the folder
    while the screen is open. Packs dropped on the screen are copied into `shaderpacks/`, and "Open Shader Pack
-   Folder..." opens it. The choice is kept as `"pack"` and `"enabled"` in `config/afterglow.json`, which can also
-   be set by hand.
+   Folder..." opens it. Apply is greyed out while there is nothing to apply. When the pack in use failed to load,
+   or runs without its gbuffer programs or its shadow pass, the reason is in red under the title (all of it under
+   the pointer). In a world, "Hide" (or F1) hides the screen so the pack can be seen; "Show" or Escape brings it
+   back. The choice is kept as `"pack"` and `"enabled"` in `config/afterglow.json`, which can also be set by hand.
 3. F9 reloads the pack and F10 turns the effect on and off. Change the keys with `menuKey`, `reloadKey` and
    `toggleKey` in the config file; the values are SDL scancodes (65 is F8, 66 is F9, 67 is F10).
 
@@ -57,6 +59,9 @@ list (no world needs to be open). They are laid out as the pack asks in its
 open its further screens (`screen.NAME=`), and its profile button. Names are the ones the pack gives in its
 `shaders/lang/en_US.lang` (the name of the define where it gives none).
 
+- The buttons on these screens are drawn flat, as on the shader pack screen. Resting the pointer on an option or
+  a screen's button for half a second shows the pack's explanation of it (`option.NAME.comment` and
+  `screen.NAME.comment` in the lang file) in a panel at the foot of the list, one sentence to a line.
 - A button shows "Name: Value" and steps through the option's values; the right mouse button steps back. An
   option the pack lists under `sliders=` is a slider with one stop for each value. An option that is not at the
   pack's default is yellow.

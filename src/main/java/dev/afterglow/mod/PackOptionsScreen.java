@@ -10,7 +10,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
@@ -37,6 +36,7 @@ final class PackOptionsScreen extends Screen {
     private final boolean applies;
     private OptionList list;
     private EditBox search;
+    private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
 
     PackOptionsScreen(Screen parent, OptionEdits edits, boolean applies) {
         super(Component.literal((applies ? "Options of " : "All options of ") + edits.packName));
@@ -62,11 +62,11 @@ final class PackOptionsScreen extends Screen {
         list = layout.addToContents(new OptionList(minecraft));
         list.show("");
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
-        buttons.addChild(Button.builder(Component.literal("Reset All"), button -> {
+        buttons.addChild(FlatWidgets.button(Component.literal("Reset All"), button -> {
             edits.resetAll();
             list.show(search.getValue());
-        }).build());
-        buttons.addChild(Button.builder(applies ? CommonComponents.GUI_DONE : CommonComponents.GUI_BACK, button -> onClose()).build());
+        }, 150));
+        buttons.addChild(FlatWidgets.button(applies ? CommonComponents.GUI_DONE : CommonComponents.GUI_BACK, button -> onClose(), 150));
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
     }
@@ -86,6 +86,18 @@ final class PackOptionsScreen extends Screen {
         if (list != null) {
             list.updateSize(width, layout);
         }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        panel.tick();
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
     }
 
     @Override
@@ -126,9 +138,7 @@ final class PackOptionsScreen extends Screen {
 
             Row(PackOptions.Option option) {
                 this.option = option;
-                this.button = Button.builder(Component.empty(), pressed -> step(1)).width(BUTTON_WIDTH).build();
-                String comment = edits.labels.comment(option.name());
-                button.setTooltip(Tooltip.create(Component.literal(comment.isEmpty() ? option.name() : option.name() + ": " + comment)));
+                this.button = FlatWidgets.button(Component.empty(), pressed -> step(1), BUTTON_WIDTH);
                 refresh();
             }
 
@@ -150,6 +160,10 @@ final class PackOptionsScreen extends Screen {
                 button.setX(getContentRight() - BUTTON_WIDTH);
                 button.setY(getContentY() + (getContentHeight() - button.getHeight()) / 2);
                 button.extractRenderState(graphics, mouseX, mouseY, a);
+                if (hovered) {
+                    panel.hover(this, FlatWidgets.commentTitle(edits.labels.option(option.name()), option.name()),
+                        edits.labels.comment(option.name()));
+                }
             }
 
             @Override

@@ -79,6 +79,11 @@ public final class PackLabels {
         return lines.getOrDefault("profile." + name, name);
     }
 
+    /** The pack's explanation of one of its option screens, or an empty string. */
+    public String screenComment(String name) {
+        return lines.getOrDefault("screen." + name + ".comment", "");
+    }
+
     /** The pack's explanation of an option, or an empty string. */
     public String comment(String name) {
         return lines.getOrDefault("option." + name + ".comment", "");

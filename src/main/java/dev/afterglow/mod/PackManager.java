@@ -57,6 +57,9 @@ public final class PackManager {
     private dev.afterglow.core.PackScreens loadedScreens = dev.afterglow.core.PackScreens.NONE;
     private String optionsOf = "";
     private String pendingMessage;
+    /** What went wrong when the pack named problemPack was last loaded, for the shader pack screen; null when nothing. */
+    private String problem;
+    private String problemPack = "";
     private String pendingWarning;
     private static final String CONFIG_UNREADABLE =
         "config/afterglow.json could not be read and was left as it is; fix it and press the reload key (see the log)";
@@ -568,6 +571,8 @@ public final class PackManager {
         String dimension = currentDimension();
         loadedDimension = dimension;
         closeRunner();
+        problem = null;
+        problemPack = packName;
         if (packName.isEmpty() || standingBy) {
             activeTable = BlockProperties.EMPTY;
             BlockIds.clear();
@@ -628,11 +633,14 @@ public final class PackManager {
                 AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", packName, compiled.gbufferError());
                 pendingMessage = "loaded " + packName + " without its gbuffer programs: " + compiled.gbufferError()
                     + " (see the log)";
+                problem = "Runs without its gbuffer programs: " + compiled.gbufferError();
             }
             String shadowProblem = compiled.shadowError() != null ? compiled.shadowError() : runner.shadowFailure();
             if (shadowProblem != null) {
                 AfterglowMod.LOGGER.warn("Pack {} runs without its shadow pass: {}", packName, shadowProblem);
                 pendingMessage = "loaded " + packName + " without its shadow pass: " + shadowProblem + " (see the log)";
+                problem = problem == null ? "Runs without its shadow pass: " + shadowProblem
+                    : problem + "; and without its shadow pass: " + shadowProblem;
             }
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             // LinkageError: the shader validator's native library could not be loaded.
@@ -646,6 +654,13 @@ public final class PackManager {
         BlockIds.clear();
         AfterglowMod.LOGGER.error("Pack {} failed: {}", packName, reason, cause);
         pendingMessage = "pack " + packName + " failed: " + reason + " (see the log)";
+        problem = "Failed: " + reason;
+        problemPack = packName;
+    }
+
+    /** What went wrong when the pack in use was last loaded, or null: shown on the shader pack screen. */
+    String problem() {
+        return problemPack.equals(packName) ? problem : null;
     }
 
     private void closeRunner() {

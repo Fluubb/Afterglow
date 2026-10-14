@@ -6,11 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
@@ -37,6 +35,9 @@ final class PackPagesScreen extends Screen {
     private final PackScreens.Page page;
     private final boolean main;
     private final List<Runnable> refreshers = new ArrayList<>();
+    /** What the description panel says for each widget that has something to say. */
+    private final java.util.Map<AbstractWidget, Component[]> comments = new java.util.IdentityHashMap<>();
+    private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
     private Grid grid;
 
     PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
@@ -54,15 +55,15 @@ final class PackPagesScreen extends Screen {
         grid = layout.addToContents(new Grid(minecraft));
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
         if (main) {
-            buttons.addChild(Button.builder(Component.literal("All Options"),
-                button -> minecraft.gui.setScreen(new PackOptionsScreen(this, edits, false))).width(100).build());
-            buttons.addChild(Button.builder(Component.literal("Reset All"), button -> {
+            buttons.addChild(FlatWidgets.button(Component.literal("All Options"),
+                button -> minecraft.gui.setScreen(new PackOptionsScreen(this, edits, false)), 100));
+            buttons.addChild(FlatWidgets.button(Component.literal("Reset All"), button -> {
                 edits.resetAll();
                 refresh();
-            }).width(100).build());
-            buttons.addChild(Button.builder(CommonComponents.GUI_DONE, button -> onClose()).width(100).build());
+            }, 100));
+            buttons.addChild(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 100));
         } else {
-            buttons.addChild(Button.builder(CommonComponents.GUI_BACK, button -> onClose()).width(200).build());
+            buttons.addChild(FlatWidgets.button(CommonComponents.GUI_BACK, button -> onClose(), 200));
         }
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
@@ -80,6 +81,18 @@ final class PackPagesScreen extends Screen {
 
     private void refresh() {
         refreshers.forEach(Runnable::run);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        panel.tick();
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
     }
 
     @Override
@@ -107,18 +120,21 @@ final class PackPagesScreen extends Screen {
                 case EMPTY -> cells.add(null);
                 case PROFILE -> {
                     if (!edits.screens.profileNames().isEmpty()) {
-                        Button button = Button.builder(Component.empty(), pressed -> {
+                        Button button = FlatWidgets.button(Component.empty(), pressed -> {
                             edits.nextProfile();
                             refresh();
-                        }).build();
+                        }, MAX_CELL);
                         refreshers.add(() -> button.setMessage(Component.literal("Profile: " + edits.profileText())));
                         cells.add(button);
                     }
                 }
                 case LINK -> {
                     if (edits.screens.page(item.name()) != null) {
-                        cells.add(Button.builder(Component.literal(edits.labels.screen(item.name()) + "..."),
-                            pressed -> minecraft.gui.setScreen(new PackPagesScreen(this, edits, item.name()))).build());
+                        Button link = FlatWidgets.button(Component.literal(edits.labels.screen(item.name()) + "..."),
+                            pressed -> minecraft.gui.setScreen(new PackPagesScreen(this, edits, item.name())), MAX_CELL);
+                        comments.put(link, new Component[] {FlatWidgets.commentTitle(edits.labels.screen(item.name()), item.name()),
+                            Component.literal(edits.labels.screenComment(item.name()))});
+                        cells.add(link);
                     }
                 }
                 case OPTION -> {
@@ -145,15 +161,15 @@ final class PackPagesScreen extends Screen {
             refreshers.add(slider::refresh);
             widget = slider;
         } else {
-            Button button = Button.builder(Component.empty(), pressed -> {
+            Button button = FlatWidgets.button(Component.empty(), pressed -> {
                 edits.step(option, 1);
                 refresh();
-            }).build();
+            }, MAX_CELL);
             refreshers.add(() -> button.setMessage(edits.text(option)));
             widget = new OptionButton(button, option).button;
         }
-        String comment = edits.labels.comment(option.name());
-        widget.setTooltip(Tooltip.create(Component.literal(comment.isEmpty() ? option.name() : option.name() + ": " + comment)));
+        comments.put(widget, new Component[] {FlatWidgets.commentTitle(edits.labels.option(option.name()), option.name()),
+            Component.literal(edits.labels.comment(option.name()))});
         return widget;
     }
 
@@ -172,11 +188,11 @@ final class PackPagesScreen extends Screen {
     }
 
     /** A slider with one stop for each value the option may take. */
-    private final class OptionSlider extends AbstractSliderButton {
+    private final class OptionSlider extends FlatWidgets.FlatSlider {
         private final PackOptions.Option option;
 
         OptionSlider(PackOptions.Option option) {
-            super(0, 0, MAX_CELL, 20, Component.empty(), 0);
+            super(MAX_CELL, Component.empty(), 0);
             this.option = option;
             refresh();
         }
@@ -204,6 +220,7 @@ final class PackPagesScreen extends Screen {
             super(minecraft, PackPagesScreen.this.width, PackPagesScreen.this.height - 33 - FOOTER_HEIGHT, 33, 24);
             refreshers.clear();
             optionButtons.clear();
+            comments.clear();
             List<AbstractWidget> cells = cells();
             int columns = columns();
             boolean any = false;
@@ -243,6 +260,10 @@ final class PackPagesScreen extends Screen {
                         widget.setX(getContentX() + i * (cell + GAP));
                         widget.setY(getContentY() + (getContentHeight() - widget.getHeight()) / 2);
                         widget.extractRenderState(graphics, mouseX, mouseY, a);
+                        Component[] comment = comments.get(widget);
+                        if (comment != null && widget.isHovered()) {
+                            panel.hover(widget, comment[0], comment[1].getString());
+                        }
                     }
                 }
             }

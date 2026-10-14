@@ -1,12 +1,18 @@
 package dev.afterglow.mod;
 
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
- * The flat look of the shader pack screen, as Iris draws its screen and close to Sodium's own: a dark see-through
- * panel with a thin light border, lighter when the pointer is on it and dim when it cannot be used.
+ * The flat look of Afterglow's screens, as Iris draws its own and close to Sodium's: a dark see-through panel with
+ * a thin light border, lighter when the pointer is on it and dim when it cannot be used.
  */
 final class FlatWidgets {
     private FlatWidgets() {}
@@ -33,5 +39,93 @@ final class FlatWidgets {
             panel(graphics, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), !isActive());
             extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
         }
+    }
+
+    /** A slider drawn as a flat panel with a light handle. */
+    abstract static class FlatSlider extends AbstractSliderButton {
+        FlatSlider(int width, Component message, double value) {
+            super(0, 0, width, 20, message, value);
+        }
+
+        @Override
+        public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            boolean lit = isHoveredOrFocused();
+            panel(graphics, getX(), getY(), getWidth(), getHeight(), lit, !active);
+            int handle = getX() + (int) (value * (getWidth() - 8));
+            graphics.fill(handle, getY(), handle + 8, getY() + getHeight(), lit ? 0xC0A0A0A0 : 0xC0707070);
+            graphics.outline(handle, getY(), 8, getHeight(), lit ? 0xFFFFFFFF : 0xFFC0C0C0);
+            extractScrollingStringOverContents(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE),
+                getMessage(), 2);
+            handleCursor(graphics);
+        }
+    }
+
+    /**
+     * The explanation of the option under the pointer, in a panel at the foot of the list once the pointer has
+     * rested on it for half a second, as Iris shows a pack's option comments. Rows report what they draw under
+     * the pointer each frame; the screen ticks the panel and draws it last.
+     */
+    static final class CommentPanel {
+        private static final int WIDTH = 314;
+        private static final int DELAY_TICKS = 10;
+
+        private Object hovered;
+        private Object hoveredThisFrame;
+        private Component title;
+        private String comment;
+        private int ticks;
+
+        /** Called while drawing a widget that is under the pointer. */
+        void hover(Object widget, Component title, String comment) {
+            hoveredThisFrame = widget;
+            if (widget != hovered) {
+                hovered = widget;
+                this.title = title;
+                this.comment = comment;
+                ticks = 0;
+            }
+        }
+
+        void tick() {
+            if (hovered != null) {
+                ticks++;
+            }
+        }
+
+        /** Draws the panel above bottom, and forgets a widget the pointer has left. */
+        void draw(GuiGraphicsExtractor graphics, Font font, int screenWidth, int bottom) {
+            if (hoveredThisFrame == null) {
+                hovered = null;
+                ticks = 0;
+            }
+            hoveredThisFrame = null;
+            if (hovered == null || ticks < DELAY_TICKS || comment == null || comment.isBlank()) {
+                return;
+            }
+            List<FormattedCharSequence> body = new ArrayList<>();
+            String text = comment.strip();
+            if (text.endsWith(".")) {
+                text = text.substring(0, text.length() - 1);
+            }
+            // Packs write their explanations as sentences on one line: one sentence a line reads better.
+            for (String sentence : text.split("\\. +")) {
+                body.addAll(font.split(Component.literal(sentence), WIDTH - 8));
+            }
+            int height = Math.max(30, 18 + body.size() * 10);
+            int x = screenWidth / 2 - WIDTH / 2;
+            int y = bottom - height - 4;
+            graphics.fill(x, y, x + WIDTH, y + height, 0xDE000000);
+            graphics.outline(x, y, WIDTH, height, 0xDEDEDEDE);
+            graphics.text(font, title, x + 4, y + 4, -1);
+            for (int i = 0; i < body.size(); i++) {
+                graphics.text(font, body.get(i), x + 4, y + 16 + i * 10, -1);
+            }
+        }
+    }
+
+    /** An option's title for the panel: the pack's label, and the name of its define in grey. */
+    static Component commentTitle(String label, String name) {
+        Component title = Component.literal(label).withStyle(ChatFormatting.YELLOW);
+        return label.equals(name) ? title : Component.empty().append(title).append(Component.literal("  " + name).withStyle(ChatFormatting.GRAY));
     }
 }
