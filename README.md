@@ -59,9 +59,10 @@ open its further screens (`screen.NAME=`), and its profile button. Names are the
   is the whole options screen for a pack that lays out none. "Reset All" puts every option back.
 - Done on the main screen (or Escape) applies the changes and reloads the pack. What differs from the defaults
   is kept under `"options"` in `config/afterglow.json`.
-- Only `#define` options are options here. One a pack declares as a constant (`const float shadowDistance`,
-  `shadowMapResolution`, `sunPathRotation`) cannot be changed: its place on a screen is left empty, and a profile's
-  setting for it is passed over, both in applying the profile and in telling which profile is in force.
+- A constant is an option as it is in OptiFine: `const int` or `const float` with a list of values in its comment
+  (`const float shadowDistance = 256.0; // [128.0 256.0 512.0]`), or a `const bool` that a screen names. A constant
+  with no list, like Complementary's `sunPathRotation`, cannot be changed, and its place on a screen stays empty.
+  Constants are not macros, so `shaders.properties` cannot test them in `#if`.
 - A profile's `program.NAME` switches are passed over too, and `screen.NAME.comment` is not shown.
 - Only the pack in use has options to show. Pick another pack and press Done first.
 - All of these screens open only in a world.

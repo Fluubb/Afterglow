@@ -9,13 +9,17 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** A pack's user-facing options: the defines it lets a player change, and the player's overrides for them. */
+/**
+ * A pack's user-facing options: the defines and consts it lets a player change, and the player's overrides for them.
+ * A const is an option the way OptiFine reads one: `const int|float NAME = value; // [list]`, or a `const bool` that
+ * a screen names. Consts are not macros, so shaders.properties cannot test them.
+ */
 public final class PackOptions {
     public record Option(String name, boolean toggle, String defaultValue, List<String> allowed, String file) {}
 
     public record Checked(Map<String, String> accepted, List<String> rejected) {}
 
-    public static final PackOptions NONE = new PackOptions(new LinkedHashMap<>());
+    public static final PackOptions NONE = new PackOptions(new LinkedHashMap<>(), Set.of());
 
     /** `#define NAME value // ... [a b c]`: groups are prefix, name, gap, value, rest (with the list). */
     private static final Pattern VALUE =
@@ -23,19 +27,46 @@ public final class PackOptions {
     /** `#define NAME` or `//#define NAME`, optionally with a trailing comment. */
     private static final Pattern TOGGLE =
         Pattern.compile("^([ \\t]*)(//[ \\t]*)?(#define[ \\t]+)(\\w+)([ \\t]*(//.*)?)$");
+    /** `const int|float NAME = value; // ... [a b c]`: the same groups as VALUE. */
+    private static final Pattern CONST_VALUE = Pattern.compile(
+        "^([ \\t]*const[ \\t]+(?:int|float)[ \\t]+)(\\w+)([ \\t]*=[ \\t]*)([^;\\s]+)([ \\t]*;[ \\t]*//.*\\[([^\\]]*)\\].*)$");
+    /** `const bool NAME = true|false;`, optionally with a trailing comment: prefix, name, gap, value, rest. */
+    private static final Pattern CONST_TOGGLE =
+        Pattern.compile("^([ \\t]*const[ \\t]+bool[ \\t]+)(\\w+)([ \\t]*=[ \\t]*)(true|false)([ \\t]*;.*)$");
     private static final List<String> BOOLEANS = List.of("true", "false");
 
     private final Map<String, Option> byName;
+    private final Set<String> consts;
 
-    private PackOptions(Map<String, Option> byName) {
+    private PackOptions(Map<String, Option> byName, Set<String> consts) {
         this.byName = byName;
+        this.consts = consts;
     }
 
     public static PackOptions discover(Map<String, String> sourcesByPath, String shadersProperties) {
         Set<String> onScreens = shadersProperties == null ? null : screenNames(shadersProperties);
         Map<String, Option> found = new LinkedHashMap<>();
+        Set<String> consts = new HashSet<>();
         for (Map.Entry<String, String> source : sourcesByPath.entrySet()) {
             for (String line : source.getValue().split("\n", -1)) {
+                Matcher constValue = CONST_VALUE.matcher(line);
+                if (constValue.matches()) {
+                    List<String> allowed = List.of(constValue.group(6).strip().split("\\s+"));
+                    if (found.putIfAbsent(constValue.group(2), new Option(constValue.group(2), false,
+                            constValue.group(4), allowed, source.getKey())) == null) {
+                        consts.add(constValue.group(2));
+                    }
+                    continue;
+                }
+                Matcher constToggle = CONST_TOGGLE.matcher(line);
+                if (constToggle.matches()) {
+                    if ((onScreens == null || onScreens.contains(constToggle.group(2))) && found.putIfAbsent(
+                            constToggle.group(2), new Option(constToggle.group(2), true, constToggle.group(4),
+                                BOOLEANS, source.getKey())) == null) {
+                        consts.add(constToggle.group(2));
+                    }
+                    continue;
+                }
                 Matcher value = VALUE.matcher(line);
                 if (value.matches()) {
                     List<String> allowed = List.of(value.group(6).strip().split("\\s+"));
@@ -50,7 +81,7 @@ public final class PackOptions {
                 }
             }
         }
-        return new PackOptions(found);
+        return new PackOptions(found, Set.copyOf(consts));
     }
 
     /** Every name listed in a screen, screen.NAME or sliders key of shaders.properties. */
@@ -112,6 +143,18 @@ public final class PackOptions {
         String[] lines = fileText.split("\n", -1);
         boolean changed = false;
         for (int i = 0; i < lines.length; i++) {
+            Matcher constant = CONST_VALUE.matcher(lines[i]);
+            if (!constant.matches()) {
+                constant = CONST_TOGGLE.matcher(lines[i]);
+            }
+            if (constant.matches()) {
+                String override = accepted.get(constant.group(2));
+                if (override != null && consts.contains(constant.group(2)) && !override.equals(constant.group(4))) {
+                    lines[i] = constant.group(1) + constant.group(2) + constant.group(3) + override + constant.group(5);
+                    changed = true;
+                }
+                continue;
+            }
             Matcher value = VALUE.matcher(lines[i]);
             if (value.matches()) {
                 String override = accepted.get(value.group(2));
@@ -143,6 +186,9 @@ public final class PackOptions {
     public Map<String, String> macroValues(Map<String, String> accepted) {
         Map<String, String> macros = new LinkedHashMap<>();
         for (Option option : byName.values()) {
+            if (consts.contains(option.name())) {
+                continue;
+            }
             String current = accepted.getOrDefault(option.name(), option.defaultValue());
             if (!option.toggle()) {
                 macros.put(option.name(), current);

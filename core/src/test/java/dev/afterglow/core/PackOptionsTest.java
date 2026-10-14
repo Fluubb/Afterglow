@@ -113,6 +113,44 @@ class PackOptionsTest {
         assertEquals("", changed.get("VIGNETTE"));
     }
 
+    static final String CONSTS = "const int shadowMapResolution = 2048; //[512 1024 2048 4096]\n"
+        + "const float shadowDistance          = 128.0; // Distance [64.0 128.0 256.0]\n"
+        + "const float sunPathRotation = 0.0;\n"
+        + "  const bool shadowHardwareFiltering = true; // on a screen\n"
+        + "const bool generateShadowMipmap = false;\n";
+
+    static PackOptions discoverConsts(String properties) {
+        return PackOptions.discover(Map.of("shaders/lib/common.glsl", CONSTS), properties);
+    }
+
+    @Test
+    void constsWithAValueListAndConstBoolsOnAScreenAreOptions() {
+        PackOptions o = discoverConsts("screen=shadowMapResolution shadowDistance shadowHardwareFiltering\n");
+        assertEquals("2048", option(o, "shadowMapResolution").defaultValue());
+        assertEquals(List.of("512", "1024", "2048", "4096"), option(o, "shadowMapResolution").allowed());
+        assertEquals("128.0", option(o, "shadowDistance").defaultValue());
+        assertFalse(option(o, "shadowDistance").toggle());
+        assertNull(option(o, "sunPathRotation"), "a const with no value list is not an option");
+        assertTrue(option(o, "shadowHardwareFiltering").toggle());
+        assertEquals("true", option(o, "shadowHardwareFiltering").defaultValue());
+        assertNull(option(o, "generateShadowMipmap"), "not named on any screen");
+        assertTrue(o.macroValues(Map.of()).isEmpty(), "consts are not macros");
+    }
+
+    @Test
+    void applyingAConstOverrideRewritesItsValueOnly() throws PackException {
+        PackOptions o = discoverConsts("screen=shadowHardwareFiltering\n");
+        String changed = o.apply(CONSTS, Map.of("shadowDistance", "256.0", "shadowMapResolution", "4096",
+            "shadowHardwareFiltering", "false"));
+        String[] after = changed.split("\n", -1);
+        assertEquals("const int shadowMapResolution = 4096; //[512 1024 2048 4096]", after[0]);
+        assertEquals("const float shadowDistance          = 256.0; // Distance [64.0 128.0 256.0]", after[1]);
+        assertEquals("const float sunPathRotation = 0.0;", after[2]);
+        assertEquals("  const bool shadowHardwareFiltering = false; // on a screen", after[3]);
+        assertEquals("const bool generateShadowMipmap = false;", after[4]);
+        assertEquals(256f, ShadowSettings.parse(List.of(changed), new java.util.ArrayList<>()).distance());
+    }
+
     @Test
     void theReportListsEveryOptionWithItsCurrentValue() {
         PackOptions o = discover(PROPERTIES);
