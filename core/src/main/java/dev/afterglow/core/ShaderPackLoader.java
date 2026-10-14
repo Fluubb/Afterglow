@@ -21,14 +21,8 @@ public final class ShaderPackLoader {
 
         // 1. Options: discovered from the untouched sources, then applied to every file read after this.
         files.setTransform(null);
-        Map<String, String> sources = new LinkedHashMap<>();
-        for (String path : files.listFiles()) {
-            if (path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")) {
-                sources.put(path, files.read(path).orElse(""));
-            }
-        }
         String shadersProperties = files.read("shaders/shaders.properties").orElse(null);
-        PackOptions options = PackOptions.discover(sources, shadersProperties);
+        PackOptions options = PackOptions.read(files);
         PackOptions.Checked checked = options.check(context.optionOverrides());
         warnings.addAll(checked.rejected());
         Map<String, String> accepted = checked.accepted();

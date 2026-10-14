@@ -50,6 +50,7 @@ public final class PackManager {
     private static final String SCREEN_TEST = System.getProperty("afterglow.packScreen", "");
     private int framesForScreenTest;
     /** The options of the pack that was read last, what they are set to, and the pack's names for them. */
+    private dev.afterglow.core.PackOptions loadedPackOptions = dev.afterglow.core.PackOptions.NONE;
     private List<dev.afterglow.core.PackOptions.Option> loadedOptions = List.of();
     private java.util.Map<String, String> loadedValues = java.util.Map.of();
     private dev.afterglow.core.PackLabels loadedLabels = dev.afterglow.core.PackLabels.NONE;
@@ -342,7 +343,7 @@ public final class PackManager {
         boolean testOpens = !SCREEN_TEST.isEmpty() && ++framesForScreenTest == 300;
         Minecraft mc = Minecraft.getInstance();
         if ((menuDown && !menuKeyWasDown || testOpens && SCREEN_TEST.equals("open")) && mc.gui.screen() == null) {
-            mc.gui.setScreen(new PackScreen(this));
+            mc.gui.setScreen(new PackScreen(null, this));
         }
         if (testOpens && SCREEN_TEST.startsWith("pick:")) {
             choose(SCREEN_TEST.substring(5), true);
@@ -377,6 +378,23 @@ public final class PackManager {
 
     // ---- the shader pack screen ----
 
+    /**
+     * Opens the shader pack screen over a menu outside the level (the title screen, the pause menu) when the
+     * menu key is what was pressed; in a world with no screen open, the key is polled each frame instead.
+     */
+    public boolean menuKeyPressed(net.minecraft.client.gui.screens.Screen over) {
+        if (!InputConstants.isKeyDown(config.menuKey)) {
+            return false;
+        }
+        Minecraft.getInstance().gui.setScreen(new PackScreen(over, this));
+        return true;
+    }
+
+    /** The shader pack screen, for a button on another screen. */
+    public net.minecraft.client.gui.screens.Screen packScreen(net.minecraft.client.gui.screens.Screen parent) {
+        return new PackScreen(parent, this);
+    }
+
     /** The packs in the shaderpacks folder. */
     List<String> availablePacks() {
         return dev.afterglow.core.PackList.find(shaderpacks);
@@ -391,9 +409,31 @@ public final class PackManager {
         return on();
     }
 
-    /** True when the pack in use has been read and has options to show. */
+    /** True when the pack in use has options to show. They are read from its files if no world has loaded it. */
     boolean hasOptions() {
+        readOptions();
         return !packName.isEmpty() && optionsOf.equals(packName) && !loadedOptions.isEmpty();
+    }
+
+    /** Reads the options of the pack in use without loading it, for the screens outside a world. */
+    private void readOptions() {
+        if (packName.isEmpty() || optionsOf.equals(packName)) {
+            return;
+        }
+        try (PackFiles files = PackFiles.openNamed(shaderpacks, packName)) {
+            setOptions(dev.afterglow.core.PackOptions.read(files), files);
+        } catch (IOException | PackException | RuntimeException e) {
+            AfterglowMod.LOGGER.warn("Could not read the options of {}", packName, e);
+        }
+    }
+
+    private void setOptions(dev.afterglow.core.PackOptions packOptions, PackFiles files) throws IOException {
+        loadedPackOptions = packOptions;
+        loadedOptions = packOptions.options();
+        loadedValues = packOptions.check(options).accepted();
+        loadedLabels = dev.afterglow.core.PackLabels.read(files);
+        loadedScreens = dev.afterglow.core.PackScreens.parse(files.read("shaders/shaders.properties").orElse(null));
+        optionsOf = packName;
     }
 
     /** The loaded pack's options, to be changed on a screen and applied when it is left. */
@@ -447,6 +487,8 @@ public final class PackManager {
             config.save(configFile);
         }
         readSelection();
+        // Known now, not only once a world loads the pack again.
+        loadedValues = loadedPackOptions.check(options).accepted();
         requestReload();
     }
 
@@ -517,11 +559,7 @@ public final class PackManager {
             // The options are known once the pack is read: report them even if a program then fails to compile,
             // because switching an option off is how a player gets past a feature Afterglow lacks.
             writeOptionReport(pack);
-            loadedOptions = pack.options().options();
-            loadedValues = pack.acceptedOverrides();
-            loadedLabels = dev.afterglow.core.PackLabels.read(files);
-            loadedScreens = dev.afterglow.core.PackScreens.parse(files.read("shaders/shaders.properties").orElse(null));
-            optionsOf = packName;
+            setOptions(pack.options(), files);
             List<String> rejected = pack.warnings().stream().filter(w -> w.startsWith("option ")).toList();
             if (!rejected.isEmpty()) {
                 pendingWarning = rejected.size() == 1 ? rejected.get(0)

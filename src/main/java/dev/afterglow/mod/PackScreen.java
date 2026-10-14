@@ -20,14 +20,18 @@ final class PackScreen extends Screen {
     private static final int NOTE_COLOUR = 0xFFBABABA;
 
     private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
+    private final Screen parent;
     private final PackManager packs;
     private final List<String> names;
     private PackList list;
     private Button toggle;
+    private Button options;
     private boolean on;
 
-    PackScreen(PackManager packs) {
+    /** parent is the screen it was opened from, shown again when it closes; null in a world with no screen open. */
+    PackScreen(Screen parent, PackManager packs) {
         super(Component.literal("Shader Packs"));
+        this.parent = parent;
         this.packs = packs;
         this.names = packs.availablePacks();
         this.on = packs.shadersOn();
@@ -46,10 +50,9 @@ final class PackScreen extends Screen {
             on = !on;
             toggle.setMessage(toggleLabel());
         }).width(100).build());
-        Button options = buttons.addChild(Button.builder(Component.literal("Options..."),
-            button -> minecraft.gui.setScreen(packs.optionsScreen(this))).width(100).build());
-        // Only the pack in use has been read, so only its options are known.
-        options.active = packs.hasOptions();
+        options = buttons.addChild(Button.builder(Component.literal("Options..."), button -> openOptions())
+            .width(100).build());
+        updateOptionsButton();
         buttons.addChild(Button.builder(CommonComponents.GUI_DONE, button -> done()).width(100).build());
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
@@ -67,6 +70,32 @@ final class PackScreen extends Screen {
         }
     }
 
+    private void updateOptionsButton() {
+        PackList.Entry selected = list == null ? null : list.getSelected();
+        options.active = selected != null && !selected.name.isEmpty();
+        options.setMessage(Component.literal("Options..."));
+    }
+
+    /**
+     * The options of the selected pack. Options are kept for the pack in use only, so a pack picked here
+     * becomes the one in use first, as Done would make it.
+     */
+    private void openOptions() {
+        PackList.Entry selected = list.getSelected();
+        if (selected == null || selected.name.isEmpty()) {
+            return;
+        }
+        if (!selected.name.equals(packs.currentPack()) || on != packs.shadersOn()) {
+            packs.choose(selected.name, on);
+        }
+        if (packs.hasOptions()) {
+            minecraft.gui.setScreen(packs.optionsScreen(this));
+        } else {
+            options.active = false;
+            options.setMessage(Component.literal("No Options"));
+        }
+    }
+
     private void done() {
         PackList.Entry selected = list == null ? null : list.getSelected();
         packs.choose(selected == null ? packs.currentPack() : selected.name, on);
@@ -75,7 +104,7 @@ final class PackScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.gui.setScreen(null);
+        minecraft.gui.setScreen(parent);
     }
 
     private final class PackList extends ObjectSelectionList<PackList.Entry> {
@@ -91,6 +120,14 @@ final class PackScreen extends Screen {
                 add(new Entry(current, Component.literal(current + " (missing)")), current);
             }
             centerScrollOn(getSelected());
+        }
+
+        @Override
+        public void setSelected(Entry entry) {
+            super.setSelected(entry);
+            if (options != null) {
+                updateOptionsButton();
+            }
         }
 
         private void add(Entry entry, String current) {

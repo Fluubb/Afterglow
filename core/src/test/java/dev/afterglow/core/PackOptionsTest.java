@@ -152,6 +152,21 @@ class PackOptionsTest {
     }
 
     @Test
+    void optionsAreReadFromAPackWithoutLoadingIt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        java.nio.file.Path shaders = java.nio.file.Files.createDirectories(dir.resolve("pack/shaders/lib"));
+        java.nio.file.Files.writeString(shaders.resolve("settings.glsl"), SETTINGS);
+        java.nio.file.Files.writeString(shaders.resolve("common.glsl"), CONSTS);
+        java.nio.file.Files.writeString(shaders.getParent().resolve("shaders.properties"), PROPERTIES);
+        try (PackFiles files = PackFiles.open(dir.resolve("pack"))) {
+            PackOptions o = PackOptions.read(files);
+            assertEquals("2", option(o, "SHADOW_QUALITY").defaultValue());
+            assertNull(option(o, "INTERNAL_HELPER"), "shaders.properties was read: not on a screen");
+            assertEquals("128.0", option(o, "shadowDistance").defaultValue());
+        }
+    }
+
+    @Test
     void theReportListsEveryOptionWithItsCurrentValue() {
         PackOptions o = discover(PROPERTIES);
         String report = o.report(Map.of("SHADOW_QUALITY", "-1"));

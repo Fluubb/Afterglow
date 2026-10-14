@@ -8,7 +8,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class IrisCompat {
     private IrisCompat() {}
 
-    static final boolean INSTALLED = FabricLoader.getInstance().isModLoaded("iris");
+    public static final boolean INSTALLED = FabricLoader.getInstance().isModLoaded("iris");
 
     /**
      * True when Iris is installed and has not stood aside. Iris decides once, at start-up, from the graphics

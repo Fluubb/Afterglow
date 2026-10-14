@@ -6,7 +6,8 @@
   "description": "Runs legacy shader packs on Minecraft's Vulkan renderer.",
   "environment": "client",
   "entrypoints": {
-    "client": ["dev.afterglow.mod.AfterglowMod"]
+    "client": ["dev.afterglow.mod.AfterglowMod"],
+    "sodium:config_api_user": ["dev.afterglow.mod.sodium.SodiumOptionsPage"]
   },
   "mixins": ["afterglow.mixins.json", "afterglow.sodium.mixins.json"],
   "depends": {

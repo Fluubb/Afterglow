@@ -38,14 +38,17 @@ options screen is not supported.
 ## Use
 
 1. Put a pack folder or zip in `shaderpacks/` in the game directory.
-2. In a world, press F8 for the shader pack screen, pick the pack and press Done. The screen lists every zip
+2. Open the shader pack screen, pick the pack and press Done. F8 opens it in a world, on the pause menu and on
+   the title screen, and "Shader Packs..." at the end of Video Settings opens it too (with Sodium installed, it is
+   a page of Afterglow's in Sodium's video settings; with Iris installed, Iris's own button is there). The screen lists every zip
    and every folder with a `shaders` folder in it, has a button that switches shaders on and off, and applies the
    choice on Done (or on a double click). The choice is kept as `"pack"` and `"enabled"` in
    `config/afterglow.json`, which can also be set by hand.
 3. F9 reloads the pack and F10 turns the effect on and off. Change the keys with `menuKey`, `reloadKey` and
    `toggleKey` in the config file; the values are SDL scancodes (65 is F8, 66 is F9, 67 is F10).
 
-"Options..." on that screen opens the options of the pack in use, laid out as the pack asks in its
+"Options..." on that screen opens the options of the pack selected in the list, which becomes the pack in use
+(Done is not needed first, and no world needs to be open). They are laid out as the pack asks in its
 `shaders.properties`: its main screen (`screen=`) as a grid with the pack's number of columns, buttons that
 open its further screens (`screen.NAME=`), and its profile button. Names are the ones the pack gives in its
 `shaders/lang/en_US.lang` (the name of the define where it gives none).
@@ -64,8 +67,9 @@ open its further screens (`screen.NAME=`), and its profile button. Names are the
   with no list, like Complementary's `sunPathRotation`, cannot be changed, and its place on a screen stays empty.
   Constants are not macros, so `shaders.properties` cannot test them in `#if`.
 - A profile's `program.NAME` switches are passed over too, and `screen.NAME.comment` is not shown.
-- Only the pack in use has options to show. Pick another pack and press Done first.
-- All of these screens open only in a world.
+- Outside a world the options are read from the pack's files without loading it; the pack loads with them when
+  a world opens. With Sodium, Escape from the shader pack screen opened from its page goes back to the game's
+  Options screen, the parent Sodium hands over.
 - The pack screen and the first options screen were clicked through by the user. The pack's own screens have
   been seen open (Complementary's main screen and its performance screen, BSL's lighting screen with a slider),
   and stepping Complementary from its High profile to Very High was tested through a developer option

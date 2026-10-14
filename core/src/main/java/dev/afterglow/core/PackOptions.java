@@ -43,6 +43,17 @@ public final class PackOptions {
         this.consts = consts;
     }
 
+    /** The options of a pack, from every shader source in it as written: what loading it would find first. */
+    public static PackOptions read(PackFiles files) throws java.io.IOException {
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (String path : files.listFiles()) {
+            if (path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")) {
+                sources.put(path, files.read(path).orElse(""));
+            }
+        }
+        return discover(sources, files.read("shaders/shaders.properties").orElse(null));
+    }
+
     public static PackOptions discover(Map<String, String> sourcesByPath, String shadersProperties) {
         Set<String> onScreens = shadersProperties == null ? null : screenNames(shadersProperties);
         Map<String, Option> found = new LinkedHashMap<>();
