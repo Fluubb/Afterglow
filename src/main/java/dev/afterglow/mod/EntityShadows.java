@@ -74,6 +74,15 @@ final class EntityShadows implements AutoCloseable {
                 entities++;
             }
         }
+        // In first person the game gathers nothing of the player, who still casts a shadow, as on Iris.
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null && minecraft.getCameraEntity() == minecraft.player
+                && minecraft.options.getCameraType().isFirstPerson() && !minecraft.player.isInvisible()
+                && !minecraft.player.isSpectator() && settings.entityShadows(true)) {
+            EntityRenderState own = level.entityRenderDispatcher().extractEntity(minecraft.player, camera.cameraEntityPartialTicks);
+            level.entityRenderDispatcher().submit(own, camera, own.x - at.x(), own.y - at.y(), own.z - at.z(), pose, storage);
+            entities++;
+        }
         if (!settings.blockEntityShadowsOff()) {
             for (BlockEntityRenderState blockEntity : state.blockEntityRenderStates) {
                 BlockPos pos = blockEntity.blockPos;

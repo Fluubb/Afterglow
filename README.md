@@ -276,7 +276,7 @@ Two published packs have been tried so far. Both run in part.
 What still differs from the pack on Iris:
 
 - Entities and block entities cast shadows only while the camera sees them: the game gathers no others. The
-  player casts one seen from behind, not in first person. Their shadows come from the pack's `shadow` program over
+  player casts one in first person too, as on Iris. Their shadows come from the pack's `shadow` program over
   the game's entity vertex; the round shadows the game draws under entities, name tags and the enchantment glint
   are left out of the shadow map. `shadowEntities`, `shadowBlockEntities` and `shadowPlayer` in
   `shaders.properties` are followed (Complementary's defaults: entities yes, block entities no).
