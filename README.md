@@ -40,7 +40,7 @@ options screen is not supported.
 1. Put a pack folder or zip in `shaderpacks/` in the game directory.
 2. Open the shader pack screen, pick the pack and press Done. F8 opens it in a world, on the pause menu and on
    the title screen, and "Shader Packs..." at the end of Video Settings opens it too (with Sodium installed, it is
-   a page of Afterglow's in Sodium's video settings; with Iris installed, Iris's own button is there). The screen lists every zip
+   a page of Afterglow's in Sodium's video settings; with Iris installed, Iris's own page and key open it on Vulkan). The screen lists every zip
    and every folder with a `shaders` folder in it, has a button that switches shaders on and off, and applies the
    choice on Done (or on a double click). The choice is kept as `"pack"` and `"enabled"` in
    `config/afterglow.json`, which can also be set by hand.
@@ -98,8 +98,9 @@ leaves its own renderer out at start-up. Afterglow follows Iris's decision.
   `config/afterglow.json` is not used then. `"options"` there are laid over Iris's, for a setting only Afterglow
   needs, and `"enabled"` (the toggle key) still switches Afterglow off on its own.
 - A change to Iris's files is picked up within about a second, without the reload key.
-- Iris's shader pack screen does not open on Vulkan (Iris offers to switch to OpenGL in its place). Afterglow's
-  own screen (F8) does, and with Iris installed it writes the choice into `config/iris.properties`, keeping the
+- On Vulkan, Afterglow stands in for Iris's shader pack screen: Iris's "Shader Packs" page in Sodium's video
+  settings and Iris's key (I by default) open Afterglow's screen, where Iris would only offer to switch to OpenGL.
+  With Iris installed, Afterglow's screen writes the choice into `config/iris.properties`, keeping the
   file's other lines, so that Iris runs the same pack when the game is next on OpenGL. A pack's options set on
   Afterglow's screen go where Iris keeps them (`shaderpacks/NAME.txt`), and an option set there is taken out of
   `"options"` in `afterglow.json`.

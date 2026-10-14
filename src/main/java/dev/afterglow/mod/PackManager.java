@@ -390,6 +390,11 @@ public final class PackManager {
         return true;
     }
 
+    /** True when Iris is installed but stood aside for Vulkan: Afterglow's screens then stand in for Iris's. */
+    public boolean replacesIris() {
+        return IrisCompat.INSTALLED && !standingBy;
+    }
+
     /** The shader pack screen, for a button on another screen. */
     public net.minecraft.client.gui.screens.Screen packScreen(net.minecraft.client.gui.screens.Screen parent) {
         return new PackScreen(parent, this);
