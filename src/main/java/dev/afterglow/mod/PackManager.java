@@ -422,6 +422,11 @@ public final class PackManager {
         return dev.afterglow.core.PackList.find(shaderpacks);
     }
 
+    /** The shaderpacks folder in the game directory. */
+    java.nio.file.Path shaderpacksFolder() {
+        return shaderpacks;
+    }
+
     /** The pack in use, by its name in the shaderpacks folder; empty for none. */
     String currentPack() {
         return packName;

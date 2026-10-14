@@ -28,4 +28,17 @@ class PackListTest {
         Files.createDirectories(dir.resolve("not a pack").resolve("textures"));
         assertEquals(List.of("Alpha.ZIP", "beta.zip", "cello"), PackList.find(dir));
     }
+
+    @Test
+    void whatCanBeAddedIsWhatIsListed() throws IOException {
+        Files.writeString(dir.resolve("pack.zip"), "");
+        Files.writeString(dir.resolve("readme.txt"), "");
+        Files.createDirectories(dir.resolve("folder").resolve("shaders"));
+        Files.createDirectories(dir.resolve("plain"));
+        assertTrue(PackList.isPack(dir.resolve("pack.zip")));
+        assertTrue(PackList.isPack(dir.resolve("folder")));
+        assertFalse(PackList.isPack(dir.resolve("readme.txt")));
+        assertFalse(PackList.isPack(dir.resolve("plain")));
+        assertFalse(PackList.isPack(dir.resolve("missing.zip")));
+    }
 }

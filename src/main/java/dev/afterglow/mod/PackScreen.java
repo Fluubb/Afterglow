@@ -1,183 +1,488 @@
 package dev.afterglow.mod;
 
+import com.mojang.blaze3d.Blaze3D;
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardWatchEventKinds;
+import java.nio.file.WatchKey;
+import java.nio.file.WatchService;
 import java.util.List;
+import java.util.stream.Stream;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ObjectSelectionList;
-import net.minecraft.client.gui.components.StringWidget;
-import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
-import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
-/** Where a player picks a shader pack and switches shaders on and off. The choice is applied on Done. */
+/**
+ * Where a player picks a shader pack and switches shaders on and off, laid out as Iris's screen is: the switch at
+ * the top of the list, the pack in use in yellow, and Cancel, Apply and Done. Nothing changes until Apply or Done;
+ * Cancel leaves everything as it was. Packs dropped on the screen are copied into the shaderpacks folder.
+ */
 final class PackScreen extends Screen {
-    private static final int FOOTER_HEIGHT = 53;
-    private static final int NOTE_COLOUR = 0xFFBABABA;
+    private static final Component SELECT = Component.literal("Select").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+    private static final Component DROP_HINT =
+        Component.literal("+ Drag and Drop Shader Packs to add").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+    /** Iris's colours: the pack in use, and the packs while shaders are switched off. */
+    private static final int APPLIED_COLOUR = 0xFFFFF263;
+    private static final int OFF_COLOUR = 0xFFA2A2A2;
+    private static final int ROW_HEIGHT = 20;
 
-    private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
     private final Screen parent;
     private final PackManager packs;
-    private final List<String> names;
+    private final Component version;
     private PackList list;
-    private Button toggle;
-    private Button options;
+    private Button settings;
+    private Button openFolder;
+    private Button cancel;
+    private Button apply;
+    private Button done;
+    /** The switch as set on this screen; applied with the selected pack. */
     private boolean on;
+    /** The pack in use, as last applied. */
+    private String applied;
+    private Component notice;
+    private int noticeTicks;
+    private WatchService watcher;
+    private WatchKey watchKey;
 
     /** parent is the screen it was opened from, shown again when it closes; null in a world with no screen open. */
     PackScreen(Screen parent, PackManager packs) {
         super(Component.literal("Shader Packs"));
         this.parent = parent;
         this.packs = packs;
-        this.names = packs.availablePacks();
         this.on = packs.shadersOn();
-        this.layout.setFooterHeight(FOOTER_HEIGHT);
+        this.applied = packs.currentPack();
+        String modVersion = FabricLoader.getInstance().getModContainer("afterglow")
+            .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+        this.version = Component.literal("Afterglow " + modVersion).withStyle(ChatFormatting.GRAY);
     }
 
     @Override
     protected void init() {
-        layout.addTitleHeader(title, font);
-        list = layout.addToContents(new PackList(minecraft));
-        LinearLayout footer = layout.addToFooter(LinearLayout.vertical()).spacing(8);
-        footer.defaultCellSetting().alignHorizontallyCenter();
-        footer.addChild(new StringWidget(Component.literal(packs.screenNote()).withColor(NOTE_COLOUR), font));
-        LinearLayout buttons = footer.addChild(LinearLayout.horizontal().spacing(8));
-        toggle = buttons.addChild(Button.builder(toggleLabel(), button -> {
-            on = !on;
-            toggle.setMessage(toggleLabel());
-        }).width(100).build());
-        options = buttons.addChild(Button.builder(Component.literal("Options..."), button -> openOptions())
-            .width(100).build());
-        updateOptionsButton();
-        buttons.addChild(Button.builder(CommonComponents.GUI_DONE, button -> done()).width(100).build());
-        layout.visitWidgets(this::addRenderableWidget);
+        list = addRenderableWidget(new PackList(minecraft));
+        openFolder = addRenderableWidget(FlatWidgets.button(Component.literal("Open Shader Pack Folder..."), button -> openFolder(), 150));
+        settings = addRenderableWidget(FlatWidgets.button(Component.literal("Shader Pack Settings..."), button -> openSettings(), 150));
+        cancel = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_CANCEL, button -> cancel(), 100));
+        apply = addRenderableWidget(FlatWidgets.button(Component.literal("Apply"), button -> apply(), 100));
+        done = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 100));
+        watchFolder();
         repositionElements();
-    }
-
-    private Component toggleLabel() {
-        return Component.literal("Shaders: " + (on ? "On" : "Off"));
+        updateButtons();
     }
 
     @Override
     protected void repositionElements() {
-        layout.arrangeElements();
-        if (list != null) {
-            list.updateSize(width, layout);
-        }
-    }
-
-    private void updateOptionsButton() {
-        PackList.Entry selected = list == null ? null : list.getSelected();
-        options.active = selected != null && !selected.name.isEmpty();
-        options.setMessage(Component.literal("Options..."));
-    }
-
-    /**
-     * The options of the selected pack. Options are kept for the pack in use only, so a pack picked here
-     * becomes the one in use first, as Done would make it.
-     */
-    private void openOptions() {
-        PackList.Entry selected = list.getSelected();
-        if (selected == null || selected.name.isEmpty()) {
+        if (list == null) {
             return;
         }
-        if (!selected.name.equals(packs.currentPack()) || on != packs.shadersOn()) {
-            packs.choose(selected.name, on);
-        }
-        if (packs.hasOptions()) {
-            minecraft.gui.setScreen(packs.optionsScreen(this));
-        } else {
-            options.active = false;
-            options.setMessage(Component.literal("No Options"));
-        }
-    }
-
-    private void done() {
-        PackList.Entry selected = list == null ? null : list.getSelected();
-        packs.choose(selected == null ? packs.currentPack() : selected.name, on);
-        onClose();
+        list.updateSizeAndPosition(width, height - 32 - 58, 32);
+        int centre = width / 2;
+        openFolder.setPosition(centre - 154, height - 51);
+        settings.setPosition(centre + 4, height - 51);
+        cancel.setPosition(centre - 154, height - 27);
+        apply.setPosition(centre - 50, height - 27);
+        done.setPosition(centre + 54, height - 27);
     }
 
     @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        graphics.centeredText(font, title, width / 2, 8, -1);
+        graphics.centeredText(font, noticeTicks > 0 && notice != null ? notice : SELECT, width / 2, 21, -1);
+        graphics.text(font, version, 2, height - 10, -1);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (noticeTicks > 0) {
+            noticeTicks--;
+        }
+        if (watchKey != null) {
+            // Packs added or removed while the screen is open appear and disappear, as on Iris.
+            if (!watchKey.pollEvents().isEmpty()) {
+                list.refresh();
+            }
+            if (!watchKey.reset()) {
+                watchKey = null;
+            }
+        }
+    }
+
+    private void notify(Component text) {
+        notice = text;
+        noticeTicks = 100;
+    }
+
+    private void updateButtons() {
+        PackList.PackEntry selected = list.selectedPack();
+        settings.active = on && selected != null && !selected.missing;
+    }
+
+    /** Takes the switch and the selected pack. */
+    private void apply() {
+        PackList.PackEntry selected = list.selectedPack();
+        String pack = selected != null ? selected.name : applied;
+        packs.choose(pack, on);
+        applied = packs.currentPack();
+        on = packs.shadersOn();
+    }
+
+    /**
+     * The options of the selected pack. Options are kept for the pack in use only, so the choice made here is
+     * applied first, as Iris does.
+     */
+    private void openSettings() {
+        apply();
+        if (packs.hasOptions()) {
+            minecraft.gui.setScreen(packs.optionsScreen(this));
+        } else {
+            notify(Component.literal("This pack has no options").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+        }
+    }
+
+    private void openFolder() {
+        Path folder = packs.shaderpacksFolder();
+        try {
+            Files.createDirectories(folder);
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not create {}", folder, e);
+        }
+        Blaze3D.openPath(folder);
+    }
+
+    private void cancel() {
+        close();
+    }
+
+    /** Done and Escape apply what was chosen, as on Iris; Cancel does not. */
+    @Override
     public void onClose() {
+        apply();
+        close();
+    }
+
+    private void close() {
+        stopWatching();
         minecraft.gui.setScreen(parent);
     }
 
-    private final class PackList extends ObjectSelectionList<PackList.Entry> {
+    @Override
+    public void removed() {
+        stopWatching();
+        super.removed();
+    }
+
+    private void watchFolder() {
+        if (watcher != null) {
+            return;
+        }
+        Path folder = packs.shaderpacksFolder();
+        if (!Files.isDirectory(folder)) {
+            return;
+        }
+        try {
+            watcher = FileSystems.getDefault().newWatchService();
+            watchKey = folder.register(watcher, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE,
+                StandardWatchEventKinds.ENTRY_MODIFY);
+        } catch (IOException | RuntimeException e) {
+            AfterglowMod.LOGGER.warn("Could not watch {} for new packs", folder, e);
+            stopWatching();
+        }
+    }
+
+    private void stopWatching() {
+        if (watchKey != null) {
+            watchKey.cancel();
+            watchKey = null;
+        }
+        if (watcher != null) {
+            try {
+                watcher.close();
+            } catch (IOException ignored) {
+                // Nothing is left to release.
+            }
+            watcher = null;
+        }
+    }
+
+    /** Packs dropped on the screen are copied into the shaderpacks folder; the one added is selected. */
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        List<Path> dropped = paths.stream().filter(dev.afterglow.core.PackList::isPack).toList();
+        if (dropped.isEmpty()) {
+            notify(Component.literal(paths.size() == 1 ? paths.getFirst().getFileName() + " is not a shader pack"
+                : "None of those are shader packs").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+            return;
+        }
+        Path folder = packs.shaderpacksFolder();
+        for (Path pack : dropped) {
+            String name = pack.getFileName().toString();
+            try {
+                Files.createDirectories(folder);
+                copy(pack, folder.resolve(name));
+            } catch (FileAlreadyExistsException e) {
+                notify(Component.literal(name + " is already in the shaderpacks folder").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+                list.refresh();
+                return;
+            } catch (IOException | RuntimeException e) {
+                AfterglowMod.LOGGER.warn("Could not copy {} into {}", pack, folder, e);
+                notify(Component.literal("Could not add " + name + " (see the log)").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+                list.refresh();
+                return;
+            }
+        }
+        list.refresh();
+        String first = dropped.getFirst().getFileName().toString();
+        if (dropped.size() == 1) {
+            list.select(first);
+            notify(Component.literal("Added " + first).withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+        } else {
+            notify(Component.literal("Added " + dropped.size() + " packs").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+        }
+    }
+
+    /** Copies a zip, or a folder with everything in it. The target must not exist. */
+    private static void copy(Path from, Path to) throws IOException {
+        if (Files.exists(to)) {
+            throw new FileAlreadyExistsException(to.toString());
+        }
+        if (!Files.isDirectory(from)) {
+            Files.copy(from, to);
+            return;
+        }
+        try (Stream<Path> files = Files.walk(from)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                Path target = to.resolve(from.relativize(file).toString());
+                if (Files.isDirectory(file)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(file, target, StandardCopyOption.COPY_ATTRIBUTES);
+                }
+            }
+        }
+    }
+
+    private final class PackList extends ObjectSelectionList<PackList.Row> {
+        private final ToggleRow toggle = new ToggleRow();
+
         PackList(Minecraft minecraft) {
-            super(minecraft, PackScreen.this.width, PackScreen.this.height - 33 - FOOTER_HEIGHT, 33, 18);
-            String current = packs.currentPack();
-            add(new Entry("", Component.literal("None")), current);
+            super(minecraft, PackScreen.this.width, PackScreen.this.height - 32 - 58, 32, ROW_HEIGHT);
+            refresh();
+            PackEntry selected = selectedPack();
+            if (selected != null) {
+                centerScrollOn(selected);
+            }
+        }
+
+        /** Rebuilds the rows from the folder, keeping the selection by name. */
+        void refresh() {
+            PackEntry before = selectedPack();
+            String keep = before != null ? before.name : applied;
+            clearEntries();
+            List<String> names = packs.availablePacks();
+            toggle.anyPacks = !names.isEmpty();
+            addEntry(toggle);
             for (String name : names) {
-                add(new Entry(name, Component.literal(name)), current);
+                addEntry(new PackEntry(name, false));
             }
             // A pack that is chosen but no longer in the folder is still shown, so the choice can be seen.
-            if (getSelected() == null) {
-                add(new Entry(current, Component.literal(current + " (missing)")), current);
+            if (!applied.isEmpty() && !names.contains(applied)) {
+                addEntry(new PackEntry(applied, true));
             }
-            centerScrollOn(getSelected());
+            addEntry(new LabelRow(DROP_HINT));
+            select(keep);
+            if (settings != null) {
+                updateButtons();
+            }
+        }
+
+        void select(String name) {
+            for (Row row : children()) {
+                if (row instanceof PackEntry entry && entry.name.equals(name)) {
+                    setSelected(entry);
+                    return;
+                }
+            }
+        }
+
+        PackEntry selectedPack() {
+            return getSelected() instanceof PackEntry entry ? entry : null;
         }
 
         @Override
-        public void setSelected(Entry entry) {
-            super.setSelected(entry);
-            if (options != null) {
-                updateOptionsButton();
-            }
-        }
-
-        private void add(Entry entry, String current) {
-            addEntry(entry);
-            if (entry.name.equals(current)) {
-                setSelected(entry);
+        public void setSelected(Row row) {
+            // Only packs can be selected: the switch and the hint are not choices.
+            if (row == null || row instanceof PackEntry) {
+                super.setSelected(row);
+                if (settings != null) {
+                    updateButtons();
+                }
             }
         }
 
         @Override
         public int getRowWidth() {
-            return super.getRowWidth() + 50;
+            return Math.min(308, width - 50);
         }
 
-        final class Entry extends ObjectSelectionList.Entry<Entry> {
-            private final String name;
-            private final Component label;
+        /** The selected pack in a lighter panel, as Iris shows it. */
+        @Override
+        protected void extractSelection(GuiGraphicsExtractor graphics, Row row, int colour) {
+            FlatWidgets.panel(graphics, row.getContentX() - 2, row.getContentY() - 2, row.getContentWidth() + 4,
+                row.getContentHeight() + 4, true, false);
+        }
 
-            Entry(String name, Component label) {
-                this.name = name;
-                this.label = label;
+        abstract class Row extends ObjectSelectionList.Entry<Row> {
+        }
+
+        /** The switch, drawn as a button across the row: green when shaders are on, red when off. */
+        final class ToggleRow extends Row {
+            boolean anyPacks = true;
+
+            private Component label() {
+                if (!anyPacks) {
+                    return Component.literal("No shader packs present").withStyle(ChatFormatting.GRAY);
+                }
+                MutableComponent state = on ? Component.literal("Enabled").withStyle(ChatFormatting.GREEN)
+                    : Component.literal("Disabled").withStyle(ChatFormatting.RED);
+                return Component.literal("Shaders: ").append(state);
             }
 
             @Override
-            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
-                graphics.centeredText(font, label, PackList.this.width / 2, getContentYMiddle() - 9 / 2, -1);
+            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float delta) {
+                FlatWidgets.panel(graphics, getContentX() - 2, getContentY() - 2, getContentWidth() + 4, getContentHeight() + 4,
+                    hovered, !anyPacks);
+                graphics.centeredText(font, label(), getContentXMiddle(), getContentYMiddle() - 4, -1);
+            }
+
+            private boolean flip() {
+                if (!anyPacks) {
+                    return false;
+                }
+                on = !on;
+                minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                    net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0f));
+                updateButtons();
+                return true;
+            }
+
+            @Override
+            public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+                return flip();
             }
 
             @Override
             public boolean keyPressed(KeyEvent event) {
-                if (event.isSelection()) {
-                    PackList.this.setSelected(this);
-                    done();
+                return event.isConfirmation() ? flip() : super.keyPressed(event);
+            }
+
+            @Override
+            public Component getNarration() {
+                return label();
+            }
+        }
+
+        final class PackEntry extends Row {
+            final String name;
+            final boolean missing;
+
+            PackEntry(String name, boolean missing) {
+                this.name = name;
+                this.missing = missing;
+            }
+
+            @Override
+            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float delta) {
+                if (hovered && PackList.this.getSelected() != this) {
+                    FlatWidgets.panel(graphics, getContentX() - 2, getContentY() - 2, getContentWidth() + 4, getContentHeight() + 4,
+                        false, false);
+                }
+                String shown = missing ? name + " (missing)" : name;
+                if (font.width(shown) > getRowWidth() - 8) {
+                    shown = font.plainSubstrByWidth(shown, getRowWidth() - 14) + "...";
+                }
+                MutableComponent text = Component.literal(shown);
+                if (hovered) {
+                    text = text.withStyle(ChatFormatting.BOLD);
+                }
+                int colour = -1;
+                if (on && name.equals(applied)) {
+                    colour = APPLIED_COLOUR;
+                }
+                if (!on && !hovered) {
+                    colour = OFF_COLOUR;
+                }
+                graphics.centeredText(font, text, getContentXMiddle(), getContentYMiddle() - 4, colour);
+            }
+
+            /** Picking a pack switches shaders on, as on Iris; a double click applies it. */
+            private void choose() {
+                PackList.this.setSelected(this);
+                if (!on) {
+                    on = true;
+                    updateButtons();
+                }
+            }
+
+            @Override
+            public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+                choose();
+                if (doubleClick) {
+                    apply();
+                }
+                return true;
+            }
+
+            @Override
+            public boolean keyPressed(KeyEvent event) {
+                if (event.isConfirmation()) {
+                    choose();
+                    apply();
                     return true;
                 }
                 return super.keyPressed(event);
             }
 
             @Override
+            public Component getNarration() {
+                return Component.translatable("narrator.select", name);
+            }
+        }
+
+        /** A line of text in the list that is not a choice. */
+        final class LabelRow extends Row {
+            private final Component text;
+
+            LabelRow(Component text) {
+                this.text = text;
+            }
+
+            @Override
+            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float delta) {
+                graphics.centeredText(font, text, getContentXMiddle(), getContentYMiddle() - 4, -1);
+            }
+
+            @Override
             public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-                PackList.this.setSelected(this);
-                if (doubleClick) {
-                    done();
-                }
-                return super.mouseClicked(event, doubleClick);
+                return false;
             }
 
             @Override
             public Component getNarration() {
-                return Component.translatable("narrator.select", label);
+                return text;
             }
         }
     }

@@ -23,11 +23,8 @@ public final class PackList {
         }
         try (Stream<Path> entries = Files.list(shaderpacks)) {
             entries.forEach(entry -> {
-                String name = entry.getFileName().toString();
-                boolean pack = Files.isDirectory(entry) ? Files.isDirectory(entry.resolve("shaders"))
-                    : name.toLowerCase(Locale.ROOT).endsWith(".zip");
-                if (pack) {
-                    names.add(name);
+                if (isPack(entry)) {
+                    names.add(entry.getFileName().toString());
                 }
             });
         } catch (IOException | RuntimeException e) {
@@ -35,5 +32,11 @@ public final class PackList {
         }
         names.sort(String.CASE_INSENSITIVE_ORDER);
         return names;
+    }
+
+    /** A zip file, or a folder with a shaders folder in it: what this list shows, and what can be added to it. */
+    public static boolean isPack(Path path) {
+        return Files.isDirectory(path) ? Files.isDirectory(path.resolve("shaders"))
+            : Files.isRegularFile(path) && path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip");
     }
 }
