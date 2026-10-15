@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -116,6 +117,32 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
 
     private static PackException fail(int line, String message) {
         return new PackException(message, "shaders/shaders.properties", line);
+    }
+
+    /**
+     * Why these images cannot be made on a device with these limits, or empty. budget is the memory the images may
+     * take in all: Afterglow allows three quarters of the device's largest local heap.
+     */
+    public Optional<String> tooLarge(int screenWidth, int screenHeight, int max2d, int max3d, long budget) {
+        long total = 0;
+        for (Image image : images) {
+            int[] s = image.size(screenWidth, screenHeight);
+            int max = image.dimensions() == 3 ? max3d : max2d;
+            if (s[0] > max || s[1] > max || (image.dimensions() == 3 && s[2] > max)) {
+                return Optional.of("image " + image.name() + " is " + sizeText(image, s) + ", larger than the "
+                    + max + " a side this graphics card allows");
+            }
+            total += image.bytes(screenWidth, screenHeight);
+        }
+        if (total > budget) {
+            return Optional.of("the pack's images need " + (total >> 20) + " MiB, more than the " + (budget >> 20)
+                + " MiB Afterglow lets them have on this graphics card");
+        }
+        return Optional.empty();
+    }
+
+    private static String sizeText(Image image, int[] s) {
+        return s[0] + "x" + s[1] + (image.dimensions() == 3 ? "x" + s[2] : "") + " " + image.format().glsl();
     }
 
     /** Every image and image sampler by name, with its binding in set 1 and the layout qualifier that declares it. */

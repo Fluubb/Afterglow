@@ -159,6 +159,8 @@ public final class PassRunner implements AutoCloseable {
     private final List<AutoCloseable> packTextureResources = new ArrayList<>();
     private final List<CompiledRenderPipeline> deferredPipelines = new ArrayList<>();
     private ShadowPass shadowPass;
+    /** The pack's own images on Vulkan (image.NAME), or null. Made before any pipeline, which may declare them. */
+    private dev.afterglow.mod.vulkan.PackImages images;
     private String shadowFailure;
     private GpuTexture white;
     private GpuTextureView whiteView;
@@ -292,6 +294,12 @@ public final class PassRunner implements AutoCloseable {
             GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16L);
         uniforms = device.createBuffer(() -> "afterglow uniforms",
             GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, (long) UniformLayout.STANDARD.size());
+
+        if (!pack.images().images().isEmpty()) {
+            images = new dev.afterglow.mod.vulkan.PackImages(pack.images());
+            images.activate();
+            images.allocate(Math.max(1, mainTarget.width), Math.max(1, mainTarget.height));
+        }
 
         blitToBuffer0 = buildPipeline("internal/blit_buffer", SCREEN_VERTEX, BLIT_FRAGMENT,
             List.of("InSampler"), List.of(), formats[0]);
@@ -443,6 +451,9 @@ public final class PassRunner implements AutoCloseable {
     /** Called just before the game opens its main pass. */
     void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
         if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
+            if (images != null) {
+                images.clearForFrame();
+            }
             shadowPass.render(level, encoder, currentState, cameraX, cameraY, cameraZ);
         }
     }
@@ -656,6 +667,13 @@ public final class PassRunner implements AutoCloseable {
         width = w;
         height = h;
         previousState = null;
+        if (images != null) {
+            try {
+                images.allocate(w, h);
+            } catch (PackException e) {
+                throw new IllegalStateException(e.getMessage(), e);
+            }
+        }
         CommandEncoder encoder = device.createCommandEncoder();
         for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
             if (!used[i]) {
@@ -1126,6 +1144,10 @@ public final class PassRunner implements AutoCloseable {
         if (shadowPass != null) {
             shadowPass.close();
             shadowPass = null;
+        }
+        if (images != null) {
+            images.close();
+            images = null;
         }
         for (PipelineVariants staged : stageVariants.values()) {
             if (staged != variants) {
