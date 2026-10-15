@@ -125,6 +125,26 @@ class ComputeCompileTest {
     }
 
     @Test
+    void aComputeProgramUsesTheStorageBuffers(@TempDir Path tmp) throws Exception {
+        pack(tmp, false);
+        ShadowCompileTest.write(tmp, "shaders/shaders.properties", """
+            image.voxel_img = voxel_sampler red_integer r16ui unsigned_int true false 8 8 8
+            image.copy_img = copy_sampler red_integer r16ui unsigned_int true false 8 8 8
+            bufferObject.0 = 16
+            """);
+        ShadowCompileTest.write(tmp, "shaders/shadowcomp.csh", """
+            #version 430
+            layout(local_size_x = 1) in;
+            layout(std430, binding = 0) buffer counter { uint faces; } faceCount;
+            void main() { atomicAdd(faceCount.faces, 1u); }
+            """);
+        PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.computeError());
+        assertTrue(c.computePrograms().get(0).source().contains("layout(std430, set = 1, binding = 4) buffer counter"),
+            c.computePrograms().get(0).source());
+    }
+
+    @Test
     void aDisabledShadowcompIsNotLoaded(@TempDir Path tmp) throws Exception {
         pack(tmp, true);
         ShadowCompileTest.write(tmp, "shaders/shaders.properties", """

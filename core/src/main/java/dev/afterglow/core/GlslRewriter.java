@@ -232,27 +232,93 @@ public final class GlslRewriter {
         return any;
     }
 
+    private static final Pattern BUFFER_BINDING = Pattern.compile("\\bbinding\\s*=\\s*(\\d+)");
+    private static final Pattern BUFFER_PACKING = Pattern.compile("\\b(std430|std140)\\b");
+
     /**
-     * A storage buffer block (`buffer NAME {` at global scope, a pack's bufferObject.N) has nothing behind it yet:
-     * the game would refuse the pipeline when it is built, so the program is refused here, by the block's name.
+     * Moves each storage buffer block (`layout(std430, binding = N) ... buffer NAME {` at global scope) into set 1,
+     * where the pack's bufferObject.N is bound. A block with no layout, no binding, or no bufferObject of its binding
+     * would have nothing behind it: the program is refused by the block's name. Returns whether any was placed.
      */
-    private static void refuseStorageBuffers(List<Token> tokens) throws PackException {
+    private static boolean placeStorageBuffers(List<Token> tokens, Map<String, ImageDirectives.Binding> images)
+            throws PackException {
+        boolean placed = false;
         int depth = 0;
         for (int i = 0; i < tokens.size(); i++) {
             Token t = tokens.get(i);
             if (isPunct(t, "{")) {
                 depth++;
-            } else if (isPunct(t, "}")) {
+                continue;
+            }
+            if (isPunct(t, "}")) {
                 depth--;
-            } else if (depth == 0 && t.kind() == Kind.IDENT && t.text().equals("buffer")) {
-                int name = nextCode(tokens, i);
-                int brace = name < 0 ? -1 : nextCode(tokens, name);
-                if (brace >= 0 && tokens.get(name).kind() == Kind.IDENT && isPunct(tokens.get(brace), "{")) {
-                    throw new PackException("storage buffer " + tokens.get(name).text()
-                        + " (bufferObject in shaders.properties) is not supported yet", null, 0);
+                continue;
+            }
+            if (depth != 0 || t.kind() != Kind.IDENT || !t.text().equals("buffer")) {
+                continue;
+            }
+            int nameAt = nextCode(tokens, i);
+            int brace = nameAt < 0 ? -1 : nextCode(tokens, nameAt);
+            if (brace < 0 || tokens.get(nameAt).kind() != Kind.IDENT || !isPunct(tokens.get(brace), "{")) {
+                continue;
+            }
+            String name = tokens.get(nameAt).text();
+            // Back over the qualifiers (readonly, or a macro standing for them) to the layout's closing parenthesis.
+            int close = previousCode(tokens, i);
+            while (close >= 0 && tokens.get(close).kind() == Kind.IDENT) {
+                close = previousCode(tokens, close);
+            }
+            int open = -1;
+            if (close >= 0 && isPunct(tokens.get(close), ")")) {
+                for (int j = close - 1; j >= 0; j--) {
+                    if (isPunct(tokens.get(j), "(")) {
+                        open = j;
+                        break;
+                    }
                 }
             }
+            int layoutAt = open < 0 ? -1 : previousCode(tokens, open);
+            if (layoutAt < 0 || !tokens.get(layoutAt).text().equals("layout")) {
+                throw new PackException("storage buffer " + name + " has no layout(binding = N); Afterglow cannot bind it", null, 0);
+            }
+            StringBuilder inside = new StringBuilder();
+            for (int j = open + 1; j < close; j++) {
+                inside.append(tokens.get(j).text());
+            }
+            Matcher binding = BUFFER_BINDING.matcher(inside);
+            if (!binding.find()) {
+                throw new PackException("storage buffer " + name + " has no binding; Afterglow cannot bind it", null, 0);
+            }
+            String key = ImageDirectives.BUFFER_PREFIX + binding.group(1);
+            ImageDirectives.Binding target = images.get(key);
+            if (target == null) {
+                throw new PackException("storage buffer " + name + " (binding " + binding.group(1) + ") has no " + key
+                    + " in shaders.properties", null, 0);
+            }
+            Matcher packing = BUFFER_PACKING.matcher(inside);
+            String layout = "layout(" + (packing.find() ? packing.group(1) : "std430") + ", set = " + ImageDirectives.SET
+                + ", binding = " + target.binding() + ")";
+            StringBuilder removed = new StringBuilder();
+            for (int j = layoutAt; j <= close; j++) {
+                removed.append(tokens.get(j).text());
+            }
+            tokens.subList(layoutAt, close + 1).clear();
+            tokens.add(layoutAt, new Token(Kind.SPACE, layout + blank(removed.toString()).text()));
+            // On past this block's `buffer`, which moved back by the tokens the layout took.
+            i -= close - layoutAt;
+            placed = true;
         }
+        return placed;
+    }
+
+    /** The index of the previous token that is not white space or a comment, or -1. */
+    private static int previousCode(List<Token> tokens, int from) {
+        for (int i = from - 1; i >= 0; i--) {
+            if (tokens.get(i).kind() != Kind.SPACE && tokens.get(i).kind() != Kind.COMMENT) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** The index of the next token that is not white space or a comment, or -1. */
@@ -269,7 +335,7 @@ public final class GlslRewriter {
                                   Varyings upstream, Map<String, Integer> customSlots,
                                   Map<String, ImageDirectives.Binding> images) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
-        refuseStorageBuffers(tokens);
+        boolean storageBuffers = placeStorageBuffers(tokens, images);
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
         Map<String, String> renames = new HashMap<>(COMMON);
@@ -421,8 +487,8 @@ public final class GlslRewriter {
                 }
             }
         }
-        if (packImages[0]) {
-            // Image types and qualifiers in any order are core from 4.20 on.
+        if (packImages[0] || storageBuffers) {
+            // Image types, storage buffers and qualifiers in any order are core from 4.30 on.
             version = Math.max(version, 430);
         }
         if (stage == Stage.COMPUTE) {
@@ -449,7 +515,8 @@ public final class GlslRewriter {
             header.append(SEPARATE_OBJECTS).append('\n');
         }
         for (String extension : extensions) {
-            if (!extension.contains("GL_ARB_separate_shader_objects") && !extension.contains("GL_ARB_shader_image_load_store")) {
+            if (!extension.contains("GL_ARB_separate_shader_objects") && !extension.contains("GL_ARB_shader_image_load_store")
+                    && !extension.contains("GL_ARB_shader_storage_buffer_object")) {
                 header.append(extension).append('\n');
             }
         }

@@ -76,6 +76,65 @@ class ImageRewriteTest {
         assertTrue(r.source().startsWith("#version 330\n"), r.source());
     }
 
+    static final Map<String, ImageDirectives.Binding> WITH_BUFFER;
+    static {
+        try {
+            WITH_BUFFER = ImageDirectives.parse("""
+                image.voxel_img = voxel_sampler red_integer r16ui unsigned_int true false 8 8 8
+                bufferObject.0 = 4096
+                """).bindings();
+        } catch (PackException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void aDeclaredBufferIsPlacedInSetOne() throws Exception {
+        String vertex = """
+            #version 120
+            #extension GL_ARB_shader_storage_buffer_object : enable
+            #define SSBO_QUALIFIER
+            layout(std430, binding = 0) SSBO_QUALIFIER buffer blockDataBuffer {
+                uvec4 data[];
+            } blockDataSSBO;
+            void main() {
+                gl_Position = ftransform();
+                blockDataSSBO.data[gl_VertexID] = uvec4(1u);
+            }
+            """;
+        GlslRewriter.Result r = GlslRewriter.rewriteGbuffer(vertex, Stage.VERTEX, VertexLayout.shadow(), new int[0],
+            GlslRewriter.Varyings.NONE, Map.of(), WITH_BUFFER);
+        assertTrue(r.source().startsWith("#version 430\n"), r.source());
+        assertTrue(r.source().contains("layout(std430, set = 1, binding = 2) SSBO_QUALIFIER buffer blockDataBuffer"), r.source());
+        assertFalse(r.source().contains("GL_ARB_shader_storage_buffer_object"), r.source());
+        String full = IncludeExpander.expand(PackCompiler.withDefines(r.source(), "#define MULTIDRAW_TERRAIN\n"), VanillaStandIns.INCLUDES);
+        assertEquals(java.util.Optional.empty(), validator.validate(full, Stage.VERTEX, "shadow"));
+    }
+
+    @Test
+    void aReadonlyBufferInAFragmentStageValidates() throws Exception {
+        String fragment = """
+            #version 120
+            layout(std430, binding = 0) readonly buffer blockDataBuffer { uvec4 data[]; } blockDataSSBO;
+            void main() { gl_FragColor = vec4(blockDataSSBO.data[0]); }
+            """;
+        GlslRewriter.Result r = GlslRewriter.rewrite(fragment, Stage.FRAGMENT, 1, GlslRewriter.DEFAULT_VARYINGS, Map.of(), WITH_BUFFER);
+        assertTrue(r.source().contains("layout(std430, set = 1, binding = 2) readonly buffer blockDataBuffer"), r.source());
+        assertEquals(java.util.Optional.empty(), validator.validate(r.source(), Stage.FRAGMENT, "composite"));
+    }
+
+    @Test
+    void aBufferWithoutItsBufferObjectIsRefused() {
+        String fragment = """
+            #version 430
+            layout(std430, binding = 3) buffer playerVerticesBuffer { vec3 p[216]; };
+            void main() { gl_FragColor = vec4(p[0], 1.0); }
+            """;
+        PackException e = assertThrows(PackException.class,
+            () -> GlslRewriter.rewrite(fragment, Stage.FRAGMENT, 1, GlslRewriter.DEFAULT_VARYINGS, Map.of(), WITH_BUFFER));
+        assertTrue(e.getMessage().contains("playerVerticesBuffer") && e.getMessage().contains("bufferObject.3"), e.getMessage());
+    }
+
     @Test
     void aStorageBufferIsRefusedByName() {
         String fragment = """
