@@ -38,9 +38,17 @@ final class FlatWidgets {
         return new FlatButton(message, onPress, width, true);
     }
 
+    /** A button that stands out a little at rest, lighter and with a bright border: one a player should find at once. */
+    static Button featuredButton(Component message, Button.OnPress onPress, int width) {
+        FlatButton button = new FlatButton(message, onPress, width, false);
+        button.featured = true;
+        return button;
+    }
+
     /** A button drawn as a flat panel that lights up as the pointer comes onto it. */
     static final class FlatButton extends Button {
         private final boolean accent;
+        private boolean featured;
         private final Motion hover = new Motion(0, 16);
         private final Motion usable = new Motion(1, 12);
 
@@ -52,7 +60,8 @@ final class FlatWidgets {
         @Override
         protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
             hover.set(isHoveredOrFocused() && isActive());
-            float lit = hover.get();
+            // A featured button rests part of the way to lit, so it reads before the pointer reaches it.
+            float lit = featured && isActive() ? 0.45f + 0.55f * hover.get() : hover.get();
             usable.set(isActive());
             float glow = accent ? usable.get() : 0;
             panel(graphics, getX(), getY(), getWidth(), getHeight(), lit, !isActive() && glow <= 0);

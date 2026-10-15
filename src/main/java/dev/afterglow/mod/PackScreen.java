@@ -117,7 +117,7 @@ final class PackScreen extends Screen implements PackList.Host {
         list = addRenderableWidget(new PackList(minecraft, this, packs.shaderpacksFolder()));
         preview = new PackPreview(font);
         toggle = addRenderableWidget(FlatWidgets.toggle(Component.literal("Shaders"), () -> on, button -> flip(), 84));
-        settings = addRenderableWidget(FlatWidgets.button(settingsLabel(false), button -> openSettings(), 104));
+        settings = addRenderableWidget(FlatWidgets.featuredButton(settingsLabel(false), button -> openSettings(), 104));
         savePatch = addRenderableWidget(FlatWidgets.button(Component.literal("Save Patch..."), button -> savePatchPressed(), 96));
         cancel = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_CANCEL, button -> close(), 64));
         apply = addRenderableWidget(FlatWidgets.accentButton(Component.literal("Apply"), button -> apply(true), 64));
@@ -150,10 +150,9 @@ final class PackScreen extends Screen implements PackList.Host {
         return Math.clamp((width - 2 * left() - GUTTER) * 2 / 5, 120, 210);
     }
 
-    /** "Pack Settings..." after a small grey gear, with a dot while changes made on the options screens wait. */
+    /** "Pack Settings..." in bold, with a dot while changes made on the options screens wait. */
     private static Component settingsLabel(boolean waiting) {
-        return Component.literal("⚙ ").withColor(0xFF9A9A9A).append(Component.literal(waiting ? "Pack Settings... •" : "Pack Settings...")
-            .withColor(0xFFFFFFFF));
+        return Component.literal(waiting ? "Pack Settings... •" : "Pack Settings...").withStyle(ChatFormatting.BOLD);
     }
 
     @Override
@@ -715,7 +714,7 @@ final class PackScreen extends Screen implements PackList.Host {
         boolean missing = list.selectedMissing();
         List<PopupMenu.Item> items = new ArrayList<>();
         items.add(PopupMenu.Item.of("Apply", !missing, () -> apply(true)));
-        items.add(PopupMenu.Item.of("⚙ Pack Settings...", !missing, this::openSettings));
+        items.add(PopupMenu.Item.of("Pack Settings...", !missing, this::openSettings));
         items.add(null);
         if (patch != null) {
             items.add(PopupMenu.Item.of("Rename...", true, () -> renamePatch(pack, patch)));
