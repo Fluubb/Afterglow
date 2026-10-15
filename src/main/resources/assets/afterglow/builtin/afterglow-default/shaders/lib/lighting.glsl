@@ -1,0 +1,59 @@
+#ifndef LIGHTING_GLSL
+#define LIGHTING_GLSL
+#include "/lib/distort.glsl"
+#include "/lib/sky.glsl"
+// A program that includes this declares uniform sampler2D shadowtex0 first when SHADOWS is defined.
+
+float shadowAt(vec3 viewPos, vec3 normal) {
+#ifdef SHADOWS
+    float distanceFade = smoothstep(shadowDistance * 0.8, shadowDistance, length(viewPos));
+    vec3 offset = normal * (0.03 + length(viewPos) * 0.002);
+    vec4 world = gbufferModelViewInverse * vec4(viewPos + offset, 1.0);
+    vec4 clip = shadowProjection * (shadowModelView * world);
+    clip.xy = distortShadow(clip.xy);
+    clip.z *= SHADOW_Z_SCALE;
+    vec3 p = clip.xyz * 0.5 + 0.5;
+    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) {
+        return 1.0;
+    }
+    float texel = 1.0 / float(shadowMapResolution);
+    float lit = 0.0;
+#if SHADOW_TAPS == 1
+    lit = step(p.z - 0.0002, texture2D(shadowtex0, p.xy).r);
+#else
+    float radius = SHADOW_TAPS >= 8 ? 1.6 : 1.0;
+    for (int i = 0; i < SHADOW_TAPS; i++) {
+        float r = sqrt((float(i) + 0.5) / float(SHADOW_TAPS)) * radius;
+        float a = float(i) * 2.39996;
+        vec2 o = vec2(cos(a), sin(a)) * r * texel;
+        lit += step(p.z - 0.0002, texture2D(shadowtex0, p.xy + o).r);
+    }
+    lit /= float(SHADOW_TAPS);
+#endif
+    return mix(lit, 1.0, distanceFade);
+#else
+    return 1.0;
+#endif
+}
+
+vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float emission) {
+    float day = dayAmount();
+    vec3 sun = vec3(1.0, 0.92, 0.82) * agSunTint * agSunStrength * 3.0;
+    sun = mix(sun, vec3(1.0, 0.55, 0.3) * agSunTint * agSunStrength * 2.0, duskAmount());
+    vec3 moon = vec3(0.12, 0.15, 0.24) * agMoonStrength;
+    vec3 direct = mix(moon, sun, day) * (1.0 - rainStrength * 0.85);
+
+    vec3 l = normalize(shadowLightPosition);
+    float nl = dot(normal, l);
+    float diffuse = mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
+    float skyAccess = smoothstep(0.05, 0.35, light.y);
+    vec3 lit = direct * diffuse * shadowAt(viewPos, normal) * skyAccess;
+
+    float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
+    vec3 ambient = skyColor(normalize(upPosition)) * agSkyStrength * (0.35 + 0.65 * up) * light.y * light.y;
+    vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
+    vec3 block = warm * pow(light.x, 2.6) * 1.6;
+    vec3 floorLight = vec3(0.006) + vec3(nightVision * 0.4);
+    return albedo * (lit + ambient + block + floorLight) + albedo * emission * 3.0;
+}
+#endif

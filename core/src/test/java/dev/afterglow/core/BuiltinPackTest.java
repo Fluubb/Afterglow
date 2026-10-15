@@ -50,6 +50,16 @@ class BuiltinPackTest {
     }
 
     @Test
+    void hasShadowsAndDeferredLighting() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of());
+        assertNotNull(compiled.shadowProgram(), "shadow program");
+        assertTrue(compiled.deferredPrograms().stream().anyMatch(p -> p.name().equals("deferred")), "deferred program");
+        for (String name : java.util.List.of("agFogDensity", "agSunTint", "agWaterTint")) {
+            assertTrue(compiled.customUniforms().slots().containsKey(name), name);
+        }
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));
