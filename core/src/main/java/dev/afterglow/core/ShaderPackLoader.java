@@ -26,8 +26,8 @@ public final class ShaderPackLoader {
         PackOptions.Checked checked = options.check(context.optionOverrides());
         warnings.addAll(checked.rejected());
         Map<String, String> accepted = checked.accepted();
-        files.setTransform((path, text) ->
-            path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") ? options.apply(text, accepted) : text);
+        files.setTransform((path, text) -> path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")
+            || path.endsWith(".csh") ? options.apply(text, accepted) : text);
 
         // 2. The folder for this dimension.
         String folder = DimensionFolders.parse(files.read("shaders/dimension.properties").orElse(null))
@@ -54,6 +54,22 @@ public final class ShaderPackLoader {
         allMacros.putAll(options.macroValues(accepted));
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros);
         warnings.addAll(customUniforms.warnings());
+        IrisFeatures features = IrisFeatures.parse(processedProperties);
+        List<String> missing = features.missing(context.macros().keySet());
+        if (!missing.isEmpty()) {
+            throw new PackException("the pack requires Iris features Afterglow does not have here: "
+                + String.join(", ", missing), "shaders/shaders.properties", 0);
+        }
+        boolean customImages = context.macros().containsKey(IrisFeatures.CUSTOM_IMAGES);
+        ImageDirectives images = ImageDirectives.NONE;
+        if (customImages) {
+            images = ImageDirectives.parse(processedProperties);
+        } else {
+            for (ImageDirectives.Image image : ImageDirectives.parse(processedProperties).images()) {
+                warnings.add("image." + image.name() + " is ignored: the pack's own images need the Vulkan renderer "
+                    + "on a graphics card that can write them from shaders");
+            }
+        }
 
         // 3. Programs, each from the dimension folder when it has that file. Every program file that will be
         // wanted is read first, side by side: expanding its includes and evaluating its conditionals is most of
@@ -147,7 +163,7 @@ public final class ShaderPackLoader {
         files.setTransform(null);
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
-            usedFolder[0] ? folder : "", textures, shadow, geometryStates, settings, customUniforms, entityIds);
+            usedFolder[0] ? folder : "", textures, shadow, geometryStates, settings, customUniforms, entityIds, images);
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */

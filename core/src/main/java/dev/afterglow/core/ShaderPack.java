@@ -13,13 +13,14 @@ import java.util.Map;
  * customUniforms are its uniform and variable lines.
  * entityIds are the IDs of entity.properties.
  * macros are the standard macros the sources were evaluated with; the compiler hands them to the game too.
+ * images are the pack's image.NAME lines; empty unless the standard macros have IRIS_FEATURE_CUSTOM_IMAGES.
  */
 public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List<ProgramSource> programs,
                          List<ProgramSource> gbufferPrograms, String blockProperties, PackOptions options,
                          Map<String, String> acceptedOverrides, Map<String, String> macros, List<String> warnings,
                          String folder, PackTextures textures, ProgramSource shadowProgram,
                          GeometryStates geometryStates, PackSettings settings, CustomUniforms customUniforms,
-                         EntityIds entityIds) {
+                         EntityIds entityIds, ImageDirectives images) {
     /** vertex is null when a composite or final program has no .vsh. Gbuffer programs always have both. */
     public record ProgramSource(String name, ResolvedSource vertex, ResolvedSource fragment) {}
 }
