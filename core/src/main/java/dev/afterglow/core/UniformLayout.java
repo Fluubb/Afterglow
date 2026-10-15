@@ -125,6 +125,8 @@ public final class UniformLayout {
         add("previousCameraPositionInt", Type.IVEC3, state -> wholeBlock(state.previousCameraPosition()));
         add("cameraPositionFract", Type.VEC3, state -> fraction(state.cameraPosition()));
         add("previousCameraPositionFract", Type.VEC3, state -> fraction(state.previousCameraPosition()));
+        // Slice 29: the block atlas's size, for packs that find a block's texture in it themselves.
+        add("atlasSize", Type.IVEC2, state -> new org.joml.Vector2i(state.game().atlasWidth(), state.game().atlasHeight()));
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);

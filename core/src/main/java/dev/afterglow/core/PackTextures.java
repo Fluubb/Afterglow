@@ -16,10 +16,19 @@ import java.util.regex.Pattern;
  * The textures a pack supplies through shaders.properties: its noise texture, and textures that stand in for a
  * colour buffer while one stage's programs read it. Core holds the PNG bytes; decoding is the mod's job.
  */
-public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byStage, List<String> warnings) {
+public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byStage, Map<String, CustomTexture> custom,
+                           List<String> warnings) {
     public record Texture(String path, byte[] png) {}
 
-    public static final PackTextures NONE = new PackTextures(null, Map.of(), List.of());
+    /**
+     * A customTexture.NAME line: a texture bound under NAME in every program. png is a file of the pack, or
+     * gameLocation a texture the game has loaded (minecraft:textures/atlas/blocks.png is the block atlas); one is null.
+     */
+    public record CustomTexture(String name, Texture png, String gameLocation) {}
+
+    public static final PackTextures NONE = new PackTextures(null, Map.of(), Map.of(), List.of());
+
+    private static final Pattern GAME_LOCATION = Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
 
     private static final Pattern LINE = Pattern.compile("^(texture|customTexture)\\.([\\w.]+)\\s*=\\s*(.*)$");
     private static final Set<String> STAGES = Set.of("gbuffers", "deferred", "composite");
@@ -29,6 +38,7 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
     public static PackTextures parse(String properties, PackFiles files) throws IOException {
         Texture noise = null;
         Map<String, Map<Integer, Texture>> byStage = new HashMap<>();
+        Map<String, CustomTexture> custom = new HashMap<>();
         List<String> warnings = new ArrayList<>();
         String[] lines = properties.replace("\r\n", "\n").split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
@@ -38,13 +48,21 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
             }
             String where = "shaders.properties:" + (i + 1) + ": ";
             String key = m.group(2);
-            if (m.group(1).equals("customTexture")) {
-                warnings.add(where + "customTexture." + key + " is not supported yet");
-                continue;
+            boolean isCustom = m.group(1).equals("customTexture");
+            if (isCustom) {
+                String value = m.group(3).strip();
+                if (value.split("\\s+").length > 1) {
+                    warnings.add(where + "customTexture." + key + ": raw textures and textures with parameters are not supported yet");
+                    continue;
+                }
+                if (GAME_LOCATION.matcher(value).matches()) {
+                    custom.put(key, new CustomTexture(key, null, value));
+                    continue;
+                }
             }
             String stage = null;
             int buffer = -1;
-            if (!key.equals("noise")) {
+            if (!isCustom && !key.equals("noise")) {
                 int dot = key.indexOf('.');
                 stage = dot < 0 ? key : key.substring(0, dot);
                 String name = dot < 0 ? "" : key.substring(dot + 1);
@@ -78,7 +96,9 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
                 continue;
             }
             Texture texture = new Texture(path.get(), bytes.get());
-            if (stage == null) {
+            if (isCustom) {
+                custom.put(key, new CustomTexture(key, texture, null));
+            } else if (stage == null) {
                 noise = texture;
             } else {
                 byStage.computeIfAbsent(stage, k -> new HashMap<>()).put(buffer, texture);
@@ -86,7 +106,7 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
         }
         Map<String, Map<Integer, Texture>> frozen = new HashMap<>();
         byStage.forEach((stage, textures) -> frozen.put(stage, Map.copyOf(textures)));
-        return new PackTextures(noise, Map.copyOf(frozen), List.copyOf(warnings));
+        return new PackTextures(noise, Map.copyOf(frozen), Map.copyOf(custom), List.copyOf(warnings));
     }
 
     /** The textures that replace colour buffers for one stage's programs, by buffer index. */

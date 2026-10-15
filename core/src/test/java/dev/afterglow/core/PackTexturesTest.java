@@ -47,7 +47,7 @@ class PackTexturesTest {
     void whatCannotBeUsedIsReportedWithItsLineAndIgnored(@TempDir Path tmp) throws Exception {
         pack(tmp);
         String properties = "texture.shadow.gaux4=tex/clouds.png\n"
-            + "customTexture.foo=tex/clouds.png\n"
+            + "customTexture.foo=tex/clouds.png TEXTURE_2D RGBA 4 4\n"
             + "texture.deferred.colortex1=tex/missing.png\n"
             + "texture.deferred.colortex2=tex/not.png\n"
             + "texture.deferred.colortex5=../outside.png\n"
@@ -68,6 +68,22 @@ class PackTexturesTest {
             assertTrue(t.warnings().get(5).contains("shadowtex0"));
             assertTrue(t.warnings().get(6).contains("raw"));
             assertTrue(t.warnings().get(7).startsWith("shaders.properties:8:"));
+        }
+    }
+
+    @Test
+    void customTexturesFromThePackAndFromTheGame(@TempDir Path tmp) throws Exception {
+        pack(tmp);
+        try (PackFiles files = PackFiles.open(tmp)) {
+            PackTextures t = PackTextures.parse("customTexture.textureAtlas = minecraft:textures/atlas/blocks.png\n"
+                + "customTexture.cloudWaterTex = tex/clouds.png\n"
+                + "customTexture.raw = tex/raw.bin TEXTURE_2D RGBA8 4 4 RGBA UNSIGNED_BYTE\n", files);
+            assertEquals("minecraft:textures/atlas/blocks.png", t.custom().get("textureAtlas").gameLocation());
+            assertNull(t.custom().get("textureAtlas").png());
+            assertEquals("shaders/tex/clouds.png", t.custom().get("cloudWaterTex").png().path());
+            assertFalse(t.custom().containsKey("raw"));
+            assertEquals(1, t.warnings().size(), t.warnings().toString());
+            assertTrue(t.warnings().get(0).contains("customTexture.raw"), t.warnings().toString());
         }
     }
 

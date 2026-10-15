@@ -238,7 +238,8 @@ public final class PackCompiler {
         Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
         samplers.addAll(fragment.samplers());
         for (String sampler : samplers) {
-            if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+            // A custom texture is bound under its name, whatever else the name would mean.
+            if (sampler.equals("Sampler0") || sampler.equals("Sampler2") || pack.textures().custom().containsKey(sampler)) {
                 continue;
             }
             int slot = SamplerNames.resolve(sampler);
@@ -650,7 +651,7 @@ public final class PackCompiler {
             Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
             samplers.addAll(fragment.samplers());
             for (String sampler : samplers) {
-                if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+                if (sampler.equals("Sampler0") || sampler.equals("Sampler2") || pack.textures().custom().containsKey(sampler)) {
                     continue;
                 }
                 // Anything attached to the open pass cannot be read in it: its targets and its depth.

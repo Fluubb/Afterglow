@@ -80,6 +80,6 @@ public final class GameReadings {
                 default -> 0;
             };
         }
-        return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation);
+        return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation, 0, 0);
     }
 }

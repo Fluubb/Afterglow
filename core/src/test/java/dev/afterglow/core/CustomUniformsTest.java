@@ -61,7 +61,7 @@ class CustomUniformsTest {
             """, Map.of("BIOME_DESERT", "5", "BIOME_BADLANDS", "9", "SHADOW_QUALITY", "2"));
         assertTrue(u.warnings().isEmpty(), u.warnings().toString());
         assertFalse(u.slots().containsKey("high"));
-        GameValues game = new GameValues(0.25f, 0f, 0f, 0, 9, 0f, 2);
+        GameValues game = new GameValues(0.25f, 0f, 0f, 0, 9, 0f, 2, 0, 0);
         FrameState up = frame(6000, 120f, 0.016f, game);
         assertEquals(1f, value(u, "isHigh", up));
         assertEquals(12f, value(u, "twice", up));
@@ -192,7 +192,7 @@ class CustomUniformsTest {
     void thePoolIsWrittenAfterTheStandardMembers() {
         UniformLayout layout = UniformLayout.STANDARD;
         ByteBuffer buffer = ByteBuffer.allocate(layout.size()).order(ByteOrder.nativeOrder());
-        FrameState state = frame(6000, 70f, 0.016f, new GameValues(0.5f, 1f, 0f, 3, 7, 0f, 0));
+        FrameState state = frame(6000, 70f, 0.016f, new GameValues(0.5f, 1f, 0f, 3, 7, 0f, 0, 0, 0));
         layout.write(state, buffer);
         float[] pool = new float[CustomUniforms.SLOTS * 4];
         pool[4 * 2 + 1] = 42f;
