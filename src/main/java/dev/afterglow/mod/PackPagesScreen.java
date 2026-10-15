@@ -79,6 +79,8 @@ final class PackPagesScreen extends Screen {
     /** Also run when a screen opened over this one is left: what was changed there shows here. */
     @Override
     protected void repositionElements() {
+        // The button that opened a screen over this one must not stay lit when it is left.
+        setFocused(null);
         layout.arrangeElements();
         if (grid != null) {
             grid.updateSize(width, layout);
