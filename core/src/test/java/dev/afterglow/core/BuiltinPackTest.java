@@ -1,0 +1,50 @@
+package dev.afterglow.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/** The pack built into Afterglow: it must load and compile as the mod would on Vulkan. */
+class BuiltinPackTest {
+    static final Path PACK = Path.of(System.getProperty("afterglow.builtin"));
+
+    static Map<String, String> macros() {
+        Map<String, String> macros = new LinkedHashMap<>();
+        macros.put("MC_VERSION", "260300");
+        macros.put("MC_GL_VERSION", "450");
+        macros.put("MC_GLSL_VERSION", "450");
+        macros.put("MC_OS_WINDOWS", "");
+        macros.put("MC_GL_VENDOR_NVIDIA", "");
+        macros.putAll(RenderStage.macros());
+        macros.putAll(IrisFeatures.macros(true));
+        return macros;
+    }
+
+    static PackCompiler.CompiledPack compile(Map<String, String> options) throws Exception {
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                new LoadContext("minecraft:overworld", options, macros()));
+            assertEquals(java.util.List.of(), loaded.warnings(), "warnings with " + options);
+            PackCompiler.CompiledPack compiled = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(compiled.gbufferError(), compiled.gbufferError());
+            assertNull(compiled.shadowError(), compiled.shadowError());
+            assertNull(compiled.computeError(), compiled.computeError());
+            return compiled;
+        }
+    }
+
+    @Test
+    void loadsAndCompilesWithDefaults() throws Exception {
+        compile(Map.of());
+    }
+
+    @Test
+    void nameCannotBeAFileName() {
+        assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
+        assertFalse(BuiltinPack.isBuiltin("afterglow-default"));
+        assertFalse(BuiltinPack.isBuiltin(""));
+    }
+}
