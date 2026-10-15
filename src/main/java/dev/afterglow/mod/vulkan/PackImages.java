@@ -162,7 +162,8 @@ public final class PackImages implements AutoCloseable {
                 }
             }
             Optional<String> reason = directives.tooLarge(screenWidth, screenHeight,
-                properties.limits().maxImageDimension2D(), properties.limits().maxImageDimension3D(), largest / 4 * 3);
+                properties.limits().maxImageDimension2D(), properties.limits().maxImageDimension3D(),
+                properties.limits().maxStorageBufferRange() & 0xFFFFFFFFL, largest / 4 * 3);
             if (reason.isPresent()) {
                 throw new PackException(reason.get(), null, 0);
             }

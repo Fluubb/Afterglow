@@ -28,7 +28,7 @@ class ImageDirectivesTest {
         assertNull(puddle.sampler());
         assertEquals(2, puddle.dimensions());
         assertArrayEquals(new int[] {128, 128, 1}, puddle.size(1920, 1080));
-        assertFalse(d.storageBuffers());
+        assertTrue(d.buffers().isEmpty());
     }
 
     @Test
@@ -64,8 +64,23 @@ class ImageDirectivesTest {
     }
 
     @Test
-    void storageBuffersAreNoted() throws Exception {
-        assertTrue(ImageDirectives.parse("bufferObject.0 = 5376\n").storageBuffers());
+    void storageBuffersComeAfterTheImagesInSetOne() throws Exception {
+        ImageDirectives d = ImageDirectives.parse("""
+            image.a = a_sampler red_integer r16ui unsigned_int true false 8 8 8
+            bufferObject.0 = 5376
+            bufferObject.3 = SIZE
+            """, java.util.Map.of("SIZE", "1024"));
+        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 5376), new ImageDirectives.Buffer(3, 1024)), d.buffers());
+        assertEquals(new ImageDirectives.Binding(2, true, "layout(std430, set = 1, binding = 2)"), d.bindings().get("bufferObject.0"));
+        assertEquals(new ImageDirectives.Binding(5, true, "layout(std430, set = 1, binding = 5)"), d.bindings().get("bufferObject.3"));
+    }
+
+    @Test
+    void badBufferLinesFail() {
+        for (String line : java.util.List.of("bufferObject.0 = 0", "bufferObject.0 = lots", "bufferObject.16 = 64",
+                "bufferObject.0 = 64 true 1.0 1.0", "bufferObject.1 = 64\nbufferObject.1 = 32")) {
+            assertThrows(PackException.class, () -> ImageDirectives.parse(line + "\n"), line);
+        }
     }
 
     @Test

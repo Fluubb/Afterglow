@@ -801,7 +801,7 @@ public final class PackManager {
                 new LoadContext(dimension, options, StandardMacros.build(config, customImages)));
             if (customImages) {
                 packUsesImages = !pack.images().images().isEmpty() || !pack.computePrograms().isEmpty();
-                packWantsBuffers = pack.images().storageBuffers();
+                packWantsBuffers = !pack.images().buffers().isEmpty();
             }
             long readMs = (System.nanoTime() - start) / 1_000_000;
             // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.

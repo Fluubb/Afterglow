@@ -14,12 +14,19 @@ import java.util.regex.Pattern;
  * A pack's own images, from `image.NAME = <sampler> <pixelFormat> <internalFormat> <pixelType> <clear> <relative>
  * <sizes>` lines of shaders.properties, in Iris's form. A relative image is two scale factors of the screen; any
  * other is two sizes (2D) or three (3D). The sampler name is `none` for an image read only as an image.
- * storageBuffers is true when the pack also asks for `bufferObject.N`, which Afterglow does not provide.
+ * buffers are the pack's storage buffers, `bufferObject.N = SIZE` in bytes, bound after the images in the same set.
  */
-public record ImageDirectives(List<Image> images, boolean storageBuffers) {
-    public static final ImageDirectives NONE = new ImageDirectives(List.of(), false);
+public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
+    public static final ImageDirectives NONE = new ImageDirectives(List.of(), List.of());
     /** The descriptor set the images are bound in, in every program and in compute programs. */
     public static final int SET = 1;
+    /** What a storage buffer is called among the bindings: the pack's binding number follows it. */
+    public static final String BUFFER_PREFIX = "bufferObject.";
+    /** How many storage buffers a pack may have, as in Iris: bufferObject.0 to bufferObject.15. */
+    public static final int MAX_BUFFERS = 16;
+
+    /** A storage buffer: index is the binding the pack declares it at, size its bytes. */
+    public record Buffer(int index, long size) {}
 
     /** sampler is null when the pack named none. depth is 1 for a 2D image. index is the image's place in the list. */
     public record Image(int index, String name, String sampler, ImageFormat format, boolean clear, boolean relative,
@@ -43,7 +50,7 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
     public record Binding(int binding, boolean storage, String layout) {}
 
     private static final Pattern IMAGE = Pattern.compile("^image\\.([A-Za-z_]\\w*)\\s*=\\s*(.*)$");
-    private static final Pattern BUFFER = Pattern.compile("^bufferObject\\.\\d+\\s*=.*$");
+    private static final Pattern BUFFER = Pattern.compile("^bufferObject\\.(\\d+)\\s*=\\s*(.*)$");
 
     /** properties is the text of shaders.properties after its conditionals have been evaluated. */
     public static ImageDirectives parse(String properties) throws PackException {
@@ -54,12 +61,17 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
     public static ImageDirectives parse(String properties, Map<String, String> macros) throws PackException {
         List<Image> images = new ArrayList<>();
         Set<String> names = new HashSet<>();
-        boolean buffers = false;
+        List<Buffer> buffers = new ArrayList<>();
         String[] lines = properties.replace("\r\n", "\n").split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].strip();
-            if (BUFFER.matcher(line).matches()) {
-                buffers = true;
+            Matcher b = BUFFER.matcher(line);
+            if (b.matches()) {
+                Buffer buffer = parseBuffer(b.group(1), b.group(2).strip().split("\\s+"), macros, i + 1);
+                if (buffers.stream().anyMatch(other -> other.index() == buffer.index())) {
+                    throw fail(i + 1, BUFFER_PREFIX + buffer.index() + " is given twice");
+                }
+                buffers.add(buffer);
                 continue;
             }
             Matcher m = IMAGE.matcher(line);
@@ -79,7 +91,33 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
             }
             images.add(image);
         }
-        return new ImageDirectives(List.copyOf(images), buffers);
+        return new ImageDirectives(List.copyOf(images), List.copyOf(buffers));
+    }
+
+    private static Buffer parseBuffer(String number, String[] t, Map<String, String> macros, int line) throws PackException {
+        String name = BUFFER_PREFIX + number;
+        int index;
+        try {
+            index = Integer.parseInt(number);
+        } catch (NumberFormatException e) {
+            throw fail(line, name + " is not a buffer number");
+        }
+        if (index >= MAX_BUFFERS) {
+            throw fail(line, name + ": a pack has bufferObject.0 to bufferObject." + (MAX_BUFFERS - 1));
+        }
+        if (t.length > 1) {
+            throw fail(line, name + ": screen-relative storage buffers are not supported yet");
+        }
+        String value = macros.getOrDefault(t[0], t[0]).strip();
+        try {
+            long size = Long.parseLong(value);
+            if (size <= 0) {
+                throw fail(line, name + " has a size that is not above zero");
+            }
+            return new Buffer(index, size);
+        } catch (NumberFormatException e) {
+            throw fail(line, name + " has a size that is not a number");
+        }
     }
 
     private static Image parseImage(int index, String name, String[] t, int line) throws PackException {
@@ -132,10 +170,11 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
     }
 
     /**
-     * Why these images cannot be made on a device with these limits, or empty. budget is the memory the images may
+     * Why these images and buffers cannot be made on a device with these limits, or empty. budget is the memory the images may
      * take in all: Afterglow allows three quarters of the device's largest local heap.
      */
-    public Optional<String> tooLarge(int screenWidth, int screenHeight, int max2d, int max3d, long budget) {
+    public Optional<String> tooLarge(int screenWidth, int screenHeight, int max2d, int max3d, long maxBufferRange,
+                                     long budget) {
         long total = 0;
         for (Image image : images) {
             int[] s = image.size(screenWidth, screenHeight);
@@ -146,8 +185,15 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
             }
             total += image.bytes(screenWidth, screenHeight);
         }
+        for (Buffer buffer : buffers) {
+            if (buffer.size() > maxBufferRange) {
+                return Optional.of(BUFFER_PREFIX + buffer.index() + " is " + (buffer.size() >> 20) + " MiB, larger than the "
+                    + (maxBufferRange >> 20) + " MiB a storage buffer may have on this graphics card");
+            }
+            total += buffer.size();
+        }
         if (total > budget) {
-            return Optional.of("the pack's images need " + (total >> 20) + " MiB, more than the " + (budget >> 20)
+            return Optional.of("the pack's images and buffers need " + (total >> 20) + " MiB, more than the " + (budget >> 20)
                 + " MiB Afterglow lets them have on this graphics card");
         }
         return Optional.empty();
@@ -168,6 +214,11 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
                 bindings.put(image.sampler(), new Binding(storage + 1, false,
                     "layout(set = " + SET + ", binding = " + (storage + 1) + ")"));
             }
+        }
+        for (Buffer buffer : buffers) {
+            int binding = 2 * images.size() + buffer.index();
+            bindings.put(BUFFER_PREFIX + buffer.index(), new Binding(binding, true,
+                "layout(std430, set = " + SET + ", binding = " + binding + ")"));
         }
         return bindings;
     }

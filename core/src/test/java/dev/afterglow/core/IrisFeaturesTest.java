@@ -33,7 +33,7 @@ class IrisFeaturesTest {
 
     @Test
     void whereImagesWorkAfterglowPresentsItselfAsIris() {
-        assertEquals(java.util.Map.of("IRIS_FEATURE_CUSTOM_IMAGES", "", "IS_IRIS", "", "IRIS_VERSION", "11107"),
+        assertEquals(java.util.Map.of("IRIS_FEATURE_CUSTOM_IMAGES", "", "IRIS_FEATURE_SSBO", "", "IS_IRIS", "", "IRIS_VERSION", "11107"),
             IrisFeatures.macros(true));
         assertEquals(java.util.Map.of(), IrisFeatures.macros(false));
     }
