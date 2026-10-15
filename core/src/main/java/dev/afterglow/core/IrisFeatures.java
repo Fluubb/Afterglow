@@ -34,6 +34,17 @@ public record IrisFeatures(List<String> required, List<String> optional) {
         return new IrisFeatures(List.copyOf(required), List.copyOf(optional));
     }
 
+    /** The version of Iris Afterglow answers to where it presents itself as Iris: 1.11.7, the one it was tried beside. */
+    public static final String VERSION = "11107";
+
+    /**
+     * The macros for a device that can hold a pack's images. Afterglow then presents itself as Iris (IS_IRIS,
+     * IRIS_VERSION), as packs only use their images on Iris; elsewhere it adds nothing.
+     */
+    public static java.util.Map<String, String> macros(boolean customImages) {
+        return customImages ? java.util.Map.of(CUSTOM_IMAGES, "", "IS_IRIS", "", "IRIS_VERSION", VERSION) : java.util.Map.of();
+    }
+
     /** The required features with no macro among these. */
     public List<String> missing(Set<String> macroNames) {
         return required.stream().filter(f -> !macroNames.contains(PREFIX + f)).toList();

@@ -101,4 +101,12 @@ class ImageDirectivesTest {
         assertEquals(ImageFormat.Kind.FLOAT, ImageFormat.RGBA8_SNORM.kind());
         assertEquals("rgb10_a2ui", ImageFormat.RGB10_A2UI.glsl());
     }
+
+    @Test
+    void sizesMayBeMacros() throws Exception {
+        ImageDirectives.Image wsr = ImageDirectives.parse(
+            "image.wsr_img = wsr_sampler red_integer r16ui unsigned_int true false COLORED_LIGHTING 64 COLORED_LIGHTING\n",
+            java.util.Map.of("COLORED_LIGHTING", "256")).images().get(0);
+        assertArrayEquals(new int[] {256, 64, 256}, wsr.size(1, 1));
+    }
 }

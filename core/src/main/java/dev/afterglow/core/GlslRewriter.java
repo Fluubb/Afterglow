@@ -232,6 +232,29 @@ public final class GlslRewriter {
         return any;
     }
 
+    /**
+     * A storage buffer block (`buffer NAME {` at global scope, a pack's bufferObject.N) has nothing behind it yet:
+     * the game would refuse the pipeline when it is built, so the program is refused here, by the block's name.
+     */
+    private static void refuseStorageBuffers(List<Token> tokens) throws PackException {
+        int depth = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                depth++;
+            } else if (isPunct(t, "}")) {
+                depth--;
+            } else if (depth == 0 && t.kind() == Kind.IDENT && t.text().equals("buffer")) {
+                int name = nextCode(tokens, i);
+                int brace = name < 0 ? -1 : nextCode(tokens, name);
+                if (brace >= 0 && tokens.get(name).kind() == Kind.IDENT && isPunct(tokens.get(brace), "{")) {
+                    throw new PackException("storage buffer " + tokens.get(name).text()
+                        + " (bufferObject in shaders.properties) is not supported yet", null, 0);
+                }
+            }
+        }
+    }
+
     /** The index of the next token that is not white space or a comment, or -1. */
     private static int nextCode(List<Token> tokens, int from) {
         for (int i = from + 1; i < tokens.size(); i++) {
@@ -246,6 +269,7 @@ public final class GlslRewriter {
                                   Varyings upstream, Map<String, Integer> customSlots,
                                   Map<String, ImageDirectives.Binding> images) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+        refuseStorageBuffers(tokens);
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
         Map<String, String> renames = new HashMap<>(COMMON);
@@ -393,7 +417,7 @@ public final class GlslRewriter {
                 }
                 if (end < tokens.size() && isPunct(tokens.get(end), ";")) {
                     rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms, customSlots, customMembers,
-                        codeSource, readsCode, images, packImages);
+                        codeSource, readsCode, images, packImages, stage == Stage.COMPUTE);
                 }
             }
         }
@@ -402,10 +426,6 @@ public final class GlslRewriter {
             version = Math.max(version, 430);
         }
         if (stage == Stage.COMPUTE) {
-            if (!samplers.isEmpty()) {
-                throw new PackException("compute programs can sample only the pack's images yet ("
-                    + String.join(", ", samplers) + ")", null, 0);
-            }
             version = Math.max(version, 430);
         }
         boolean usesBlock = false;
@@ -918,7 +938,8 @@ public final class GlslRewriter {
                                        Set<String> samplers, Set<String> blockMembers, List<String> unknown,
                                        Set<String> comparisonUniforms, Map<String, Integer> customSlots,
                                        Map<String, String> customMembers, String codeSource, boolean[] readsCode,
-                                       Map<String, ImageDirectives.Binding> images, boolean[] packImages)
+                                       Map<String, ImageDirectives.Binding> images, boolean[] packImages,
+                                       boolean compute)
             throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
@@ -1000,6 +1021,21 @@ public final class GlslRewriter {
                         throw new PackException("sampler type sampler2DShadow is not supported yet (" + name
                             + "): only the shadow map can be compared against", null, 0);
                     }
+                }
+                if (compute) {
+                    // A compute program is bound by the mod, not the game: binding 0 is the uniform block, the
+                    // samplers follow in the order they are declared.
+                    StringBuilder sb = new StringBuilder();
+                    for (String name : names) {
+                        if (uses.getOrDefault(name, 0) >= 2 && !samplers.contains(name)) {
+                            samplers.add(name);
+                            sb.append("layout(set = 0, binding = ").append(samplers.size()).append(") uniform sampler2D ")
+                                .append(name).append("; ");
+                        }
+                    }
+                    tokens.subList(start, end + 1).clear();
+                    tokens.add(start, new Token(Kind.SPACE, sb.toString().stripTrailing() + blank(original.toString()).text()));
+                    return;
                 }
                 samplers.addAll(names);
                 return;

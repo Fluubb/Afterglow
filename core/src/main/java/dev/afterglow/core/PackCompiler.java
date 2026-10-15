@@ -40,8 +40,12 @@ public final class PackCompiler {
                                  String quadFetchVertexSource, boolean readsBlockId,
                                  List<GeometryStates.Blend> blends) {}
 
-    /** A compute program, rewritten: its source has the standard macros, and runs with dispatch's group counts. */
-    public record ComputeProgram(String name, String source, ComputeDispatch dispatch, boolean usesUniformBlock) {}
+    /**
+     * A compute program, rewritten: its source has the standard macros, and runs with dispatch's group counts.
+     * samplers are the game's textures it samples, bound at 1, 2 and so on of set 0 (0 is the uniform block).
+     */
+    public record ComputeProgram(String name, String source, ComputeDispatch dispatch, boolean usesUniformBlock,
+                                 List<String> samplers) {}
 
     /** What the rewriter leaves where a program declares blockEntityId on entity-format vertices. */
     private static final String BLOCK_ENTITY_ID_READ = "blockEntityId = afterglow_blockEntityIdOf(";
@@ -303,7 +307,7 @@ public final class PackCompiler {
             String source = withDefines(result.source(), macros);
             check(validator, source, Stage.COMPUTE, program.name(), program.source(), file);
             unknown.addAll(result.unknownUniforms());
-            programs.add(new ComputeProgram(program.name(), source, dispatch, result.usesUniformBlock()));
+            programs.add(new ComputeProgram(program.name(), source, dispatch, result.usesUniformBlock(), result.samplers()));
         }
         return List.copyOf(programs);
     }

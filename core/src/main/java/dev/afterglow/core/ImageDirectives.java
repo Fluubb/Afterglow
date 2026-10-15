@@ -47,6 +47,11 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
 
     /** properties is the text of shaders.properties after its conditionals have been evaluated. */
     public static ImageDirectives parse(String properties) throws PackException {
+        return parse(properties, Map.of());
+    }
+
+    /** As above; a size may be a macro, as Iris expands them in shaders.properties (COLORED_LIGHTING 64 COLORED_LIGHTING). */
+    public static ImageDirectives parse(String properties, Map<String, String> macros) throws PackException {
         List<Image> images = new ArrayList<>();
         Set<String> names = new HashSet<>();
         boolean buffers = false;
@@ -61,7 +66,14 @@ public record ImageDirectives(List<Image> images, boolean storageBuffers) {
             if (!m.matches()) {
                 continue;
             }
-            Image image = parseImage(images.size(), m.group(1), m.group(2).strip().split("\\s+"), i + 1);
+            String[] tokens = m.group(2).strip().split("\\s+");
+            for (int t = 6; t < tokens.length; t++) {
+                String value = macros.get(tokens[t]);
+                if (value != null && !value.isBlank()) {
+                    tokens[t] = value.strip();
+                }
+            }
+            Image image = parseImage(images.size(), m.group(1), tokens, i + 1);
             if (!names.add(image.name()) || (image.sampler() != null && !names.add(image.sampler()))) {
                 throw fail(i + 1, "image." + image.name() + " uses a name another image already has");
             }

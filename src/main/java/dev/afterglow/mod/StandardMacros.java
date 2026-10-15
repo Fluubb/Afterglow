@@ -31,9 +31,7 @@ final class StandardMacros {
         macros.putAll(RenderStage.macros());
         GameReadings.biomeNumbers().forEach((name, number) -> macros.put("BIOME_" + name, String.valueOf(number)));
 
-        if (customImages) {
-            macros.put(dev.afterglow.core.IrisFeatures.CUSTOM_IMAGES, "");
-        }
+        macros.putAll(dev.afterglow.core.IrisFeatures.macros(customImages));
 
         config.undefines.forEach(macros::remove);
         macros.putAll(config.defines);

@@ -4,8 +4,12 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import dev.afterglow.core.ComputeDispatch;
 import dev.afterglow.core.PackCompiler.ComputeProgram;
 import dev.afterglow.core.PackException;
@@ -19,6 +23,7 @@ import org.lwjgl.vulkan.KHRPushDescriptor;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
 import org.lwjgl.vulkan.VkDescriptorBufferInfo;
+import org.lwjgl.vulkan.VkDescriptorImageInfo;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo;
 import org.lwjgl.vulkan.VkDevice;
@@ -29,23 +34,28 @@ import org.lwjgl.vulkan.VkWriteDescriptorSet;
 
 /**
  * A pack's compute programs on the game's Vulkan device: built here, since the game's API has no compute, and
- * recorded into the game's command buffer between its passes. Set 0 is the uniform block (pushed), set 1 the
- * pack's images.
+ * recorded into the game's command buffer between its passes. Set 0 is pushed: the uniform block at binding 0 and
+ * the game's textures the program samples after it. Set 1 is the pack's images.
  */
 public final class ComputePrograms implements AutoCloseable {
-    private record Program(String name, long pipeline, ComputeDispatch dispatch) {}
+    /** The texture and sampler a compute program reads under one of its sampler names. */
+    public record Texture(GpuTextureView view, GpuSampler sampler) {}
+
+    /** Gives the texture behind a sampler name at the moment the programs run. */
+    public interface Textures {
+        Texture texture(String sampler);
+    }
+
+    private record Program(String name, long pipeline, long setLayout, long pipelineLayout, ComputeDispatch dispatch,
+                           List<String> samplers) {}
 
     private final VulkanDevice device;
     private final PackImages images;
-    private final long uniformLayout;
-    private final long pipelineLayout;
     private final List<Program> programs = new ArrayList<>();
 
-    private ComputePrograms(VulkanDevice device, PackImages images, long uniformLayout, long pipelineLayout) {
+    private ComputePrograms(VulkanDevice device, PackImages images) {
         this.device = device;
         this.images = images;
-        this.uniformLayout = uniformLayout;
-        this.pipelineLayout = pipelineLayout;
     }
 
     public static ComputePrograms create(List<ComputeProgram> sources, PackImages images) throws PackException {
@@ -53,29 +63,10 @@ public final class ComputePrograms implements AutoCloseable {
         if (device == null || images == null) {
             throw new PackException("compute programs need the Vulkan renderer and the pack's images", null, 0);
         }
-        long uniformLayout;
-        long pipelineLayout;
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkDescriptorSetLayoutBinding.Buffer binding = VkDescriptorSetLayoutBinding.calloc(1, stack);
-            binding.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-                .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
-            LongBuffer out = stack.mallocLong(1);
-            check(vkCreateDescriptorSetLayout(device.vkDevice(), VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
-                .flags(KHRPushDescriptor.VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(binding), null, out),
-                "the compute uniform layout");
-            uniformLayout = out.get(0);
-            int result = vkCreatePipelineLayout(device.vkDevice(), VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                .pSetLayouts(stack.longs(uniformLayout, images.setLayout())), null, out);
-            if (result != VK_SUCCESS) {
-                vkDestroyDescriptorSetLayout(device.vkDevice(), uniformLayout, null);
-                check(result, "the compute pipeline layout");
-            }
-            pipelineLayout = out.get(0);
-        }
-        ComputePrograms result = new ComputePrograms(device, images, uniformLayout, pipelineLayout);
+        ComputePrograms result = new ComputePrograms(device, images);
         try {
             for (ComputeProgram source : sources) {
-                result.programs.add(new Program(source.name(), result.build(source), source.dispatch()));
+                result.programs.add(result.build(source));
             }
         } catch (PackException | RuntimeException e) {
             result.close();
@@ -84,22 +75,50 @@ public final class ComputePrograms implements AutoCloseable {
         return result;
     }
 
-    private long build(ComputeProgram source) throws PackException {
+    private Program build(ComputeProgram source) throws PackException {
+        long setLayout = 0;
+        long pipelineLayout = 0;
+        long module = 0;
         ByteBuffer spirv = spirv(source);
         try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(1 + source.samplers().size(), stack);
+            bindings.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
+                .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            for (int i = 0; i < source.samplers().size(); i++) {
+                bindings.get(i + 1).binding(i + 1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+                    .stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
+            }
             LongBuffer out = stack.mallocLong(1);
+            check(vkCreateDescriptorSetLayout(device.vkDevice(), VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+                .flags(KHRPushDescriptor.VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR).pBindings(bindings), null, out),
+                source.name() + "'s descriptor set layout");
+            setLayout = out.get(0);
+            check(vkCreatePipelineLayout(device.vkDevice(), VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                .pSetLayouts(stack.longs(setLayout, images.setLayout())), null, out), source.name() + "'s pipeline layout");
+            pipelineLayout = out.get(0);
             check(vkCreateShaderModule(device.vkDevice(), VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv),
                 null, out), source.name() + "'s shader module");
-            long module = out.get(0);
+            module = out.get(0);
             VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
             info.get(0).sType$Default().layout(pipelineLayout).stage(VkPipelineShaderStageCreateInfo.calloc(stack)
                 .sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")));
-            int result = vkCreateComputePipelines(device.vkDevice(), VK_NULL_HANDLE, info, null, out);
-            vkDestroyShaderModule(device.vkDevice(), module, null);
-            check(result, source.name() + "'s pipeline");
-            return out.get(0);
+            check(vkCreateComputePipelines(device.vkDevice(), VK_NULL_HANDLE, info, null, out), source.name() + "'s pipeline");
+            Program program = new Program(source.name(), out.get(0), setLayout, pipelineLayout, source.dispatch(), source.samplers());
+            setLayout = 0;
+            pipelineLayout = 0;
+            return program;
         } finally {
             MemoryUtil.memFree(spirv);
+            if (module != 0) {
+                vkDestroyShaderModule(device.vkDevice(), module, null);
+            }
+            // Only set when building failed part way.
+            if (pipelineLayout != 0) {
+                vkDestroyPipelineLayout(device.vkDevice(), pipelineLayout, null);
+            }
+            if (setLayout != 0) {
+                vkDestroyDescriptorSetLayout(device.vkDevice(), setLayout, null);
+            }
         }
     }
 
@@ -135,39 +154,48 @@ public final class ComputePrograms implements AutoCloseable {
     }
 
     /** Runs every program once, in order, each followed by the game's barrier. Outside any render pass. */
-    public void dispatch(GpuBuffer uniforms, int screenWidth, int screenHeight) {
+    public void dispatch(GpuBuffer uniforms, Textures textures, int screenWidth, int screenHeight) {
         if (programs.isEmpty() || images.set() == 0) {
             return;
         }
         VkCommandBuffer commands = VulkanExtras.commandBuffer();
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-            write.get(0).sType$Default().dstBinding(0).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-                .pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(((VulkanGpuBuffer) uniforms).vkBuffer())
-                    .offset(0).range(VK_WHOLE_SIZE));
-            for (Program program : programs) {
+        long uniformBuffer = ((VulkanGpuBuffer) uniforms).vkBuffer();
+        for (Program program : programs) {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(1 + program.samplers().size(), stack);
+                writes.get(0).sType$Default().dstBinding(0).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+                    .pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(uniformBuffer).offset(0).range(VK_WHOLE_SIZE));
+                for (int i = 0; i < program.samplers().size(); i++) {
+                    Texture texture = textures.texture(program.samplers().get(i));
+                    writes.get(i + 1).sType$Default().dstBinding(i + 1).descriptorCount(1)
+                        .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                        .pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                            .sampler(((VulkanGpuSampler) texture.sampler()).vkSampler())
+                            .imageView(((VulkanGpuTextureView) texture.view()).vkImageView())
+                            .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+                }
                 vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.pipeline());
-                KHRPushDescriptor.vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, write);
-                vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 1,
+                KHRPushDescriptor.vkCmdPushDescriptorSetKHR(commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.pipelineLayout(), 0, writes);
+                vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, program.pipelineLayout(), 1,
                     stack.longs(images.set()), null);
                 int[] groups = program.dispatch().groups(screenWidth, screenHeight);
                 vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
-                VulkanExtras.barrier(commands);
             }
+            VulkanExtras.barrier(commands);
         }
     }
 
     @Override
     public void close() {
         VkDevice vk = device.vkDevice();
-        List<Long> pipelines = programs.stream().map(Program::pipeline).toList();
+        List<Program> old = new ArrayList<>(programs);
         programs.clear();
-        long layout = pipelineLayout;
-        long uniform = uniformLayout;
         VulkanExtras.destroyLater(() -> {
-            pipelines.forEach(p -> vkDestroyPipeline(vk, p, null));
-            vkDestroyPipelineLayout(vk, layout, null);
-            vkDestroyDescriptorSetLayout(vk, uniform, null);
+            for (Program program : old) {
+                vkDestroyPipeline(vk, program.pipeline(), null);
+                vkDestroyPipelineLayout(vk, program.pipelineLayout(), null);
+                vkDestroyDescriptorSetLayout(vk, program.setLayout(), null);
+            }
         });
     }
 

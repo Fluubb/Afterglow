@@ -85,19 +85,43 @@ class ComputeCompileTest {
     }
 
     @Test
-    void aComputeProgramThatSamplesAColourBufferFails(@TempDir Path tmp) throws Exception {
+    void aComputeProgramSamplesTheGamesTexturesInSetZero(@TempDir Path tmp) throws Exception {
         pack(tmp, false);
         ShadowCompileTest.write(tmp, "shaders/shadowcomp.csh", """
             #version 430
             layout(local_size_x = 1) in;
-            uniform sampler2D colortex0;
+            uniform sampler2D noisetex;
+            uniform sampler2D colortex0, shadowtex0;
+            uniform sampler2D unused;
             writeonly uniform uimage3D copy_img;
-            void main() { imageStore(copy_img, ivec3(0), uvec4(texture(colortex0, vec2(0.5)).r)); }
+            void main() {
+                vec4 v = texture(colortex0, vec2(0.5)) + texture2D(noisetex, vec2(0.5)) + texture(shadowtex0, vec2(0.5));
+                imageStore(copy_img, ivec3(0), uvec4(v.r));
+            }
+            """);
+        PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.computeError());
+        PackCompiler.ComputeProgram p = c.computePrograms().get(0);
+        // Binding 0 is the uniform block; the samplers follow in the order the program declares them.
+        assertEquals(java.util.List.of("noisetex", "colortex0", "shadowtex0"), p.samplers());
+        assertTrue(p.source().contains("layout(set = 0, binding = 1) uniform sampler2D noisetex;"), p.source());
+        assertTrue(p.source().contains("layout(set = 0, binding = 2) uniform sampler2D colortex0;"), p.source());
+        assertTrue(p.source().contains("layout(set = 0, binding = 3) uniform sampler2D shadowtex0;"), p.source());
+    }
+
+    @Test
+    void aComputeProgramMayNotSampleA3dTextureOfTheGame(@TempDir Path tmp) throws Exception {
+        pack(tmp, false);
+        ShadowCompileTest.write(tmp, "shaders/shadowcomp.csh", """
+            #version 430
+            layout(local_size_x = 1) in;
+            uniform sampler3D other;
+            writeonly uniform uimage3D copy_img;
+            void main() { imageStore(copy_img, ivec3(0), uvec4(texture(other, vec3(0.5)).r)); }
             """);
         PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
         assertTrue(c.computePrograms().isEmpty());
-        assertNotNull(c.computeError());
-        assertTrue(c.computeError().contains("colortex0"), c.computeError());
+        assertTrue(c.computeError().contains("sampler3D"), c.computeError());
     }
 
     @Test

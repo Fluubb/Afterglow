@@ -63,11 +63,17 @@ public final class ShaderPackLoader {
         boolean customImages = context.macros().containsKey(IrisFeatures.CUSTOM_IMAGES);
         ImageDirectives images = ImageDirectives.NONE;
         if (customImages) {
-            images = ImageDirectives.parse(processedProperties);
+            images = ImageDirectives.parse(processedProperties, allMacros);
         } else {
-            for (ImageDirectives.Image image : ImageDirectives.parse(processedProperties).images()) {
-                warnings.add("image." + image.name() + " is ignored: the pack's own images are off here (they need the Vulkan renderer, "
-                    + "a graphics card that can write them from shaders, and room for them)");
+            String why = " is ignored: the pack's own images are off here (they need the Vulkan renderer, "
+                + "a graphics card that can write them from shaders, and room for them)";
+            try {
+                for (ImageDirectives.Image image : ImageDirectives.parse(processedProperties, allMacros).images()) {
+                    warnings.add("image." + image.name() + why);
+                }
+            } catch (PackException e) {
+                // Only a warning is at stake: a line Afterglow cannot read is not used here anyway.
+                warnings.add(e.getMessage() + "; the pack's images" + why);
             }
         }
 

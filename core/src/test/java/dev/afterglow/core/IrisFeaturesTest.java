@@ -24,4 +24,11 @@ class IrisFeaturesTest {
         assertEquals(List.of("CUSTOM_IMAGES", "SSBO"), f.missing(Set.of()));
         assertEquals(List.of(), IrisFeatures.parse("").missing(Set.of()));
     }
+
+    @Test
+    void whereImagesWorkAfterglowPresentsItselfAsIris() {
+        assertEquals(java.util.Map.of("IRIS_FEATURE_CUSTOM_IMAGES", "", "IS_IRIS", "", "IRIS_VERSION", "11107"),
+            IrisFeatures.macros(true));
+        assertEquals(java.util.Map.of(), IrisFeatures.macros(false));
+    }
 }

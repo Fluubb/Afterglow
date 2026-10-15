@@ -77,6 +77,20 @@ class ImageRewriteTest {
     }
 
     @Test
+    void aStorageBufferIsRefusedByName() {
+        String fragment = """
+            #version 430
+            layout(std430, binding = 0) readonly buffer blockDataBuffer {
+                uint data[];
+            };
+            void main() { gl_FragColor = vec4(float(data[0])); }
+            """;
+        PackException e = assertThrows(PackException.class,
+            () -> GlslRewriter.rewrite(fragment, Stage.FRAGMENT, 1, GlslRewriter.DEFAULT_VARYINGS, Map.of(), images));
+        assertTrue(e.getMessage().contains("storage buffer blockDataBuffer"), e.getMessage());
+    }
+
+    @Test
     void anImageThePackDidNotDeclareIsStillRefused() {
         String fragment = "#version 120\nuniform usampler3D other;\nvoid main() { gl_FragColor = vec4(texelFetch(other, ivec3(0), 0)); }\n";
         PackException e = assertThrows(PackException.class,

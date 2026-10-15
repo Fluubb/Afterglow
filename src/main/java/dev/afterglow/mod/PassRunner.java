@@ -466,7 +466,7 @@ public final class PassRunner implements AutoCloseable {
             }
             shadowPass.render(level, encoder, currentState, cameraX, cameraY, cameraZ);
             if (compute != null) {
-                compute.dispatch(uniforms, width, height);
+                compute.dispatch(uniforms, this::computeTexture, width, height);
             }
         }
     }
@@ -1106,6 +1106,28 @@ public final class PassRunner implements AutoCloseable {
      * Binds what a gbuffer program samples besides the game's own textures. Called inside the game's main pass,
      * each time one of that program's pipelines is chosen. Core has already refused anything the pass writes.
      */
+    /**
+     * What a shadowcomp program reads under a sampler name, right after the shadow pass: the shadow map, the noise
+     * texture, or a colour buffer as the last frame left it. Anything else reads as black.
+     */
+    private dev.afterglow.mod.vulkan.ComputePrograms.Texture computeTexture(String sampler) {
+        GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
+        int buffer = SamplerNames.resolve(sampler);
+        if (buffer >= 0 && frontView[buffer] != null) {
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(frontView[buffer], linear);
+        }
+        if (buffer == SamplerNames.NOISE && noiseView != null) {
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(noiseView, repeat);
+        }
+        if (SamplerNames.isShadow(buffer)) {
+            boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(shadowView(buffer), isDepth ? nearest : linear);
+        }
+        return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(blackView, nearest);
+    }
+
     public void bindGbufferSamplers(RenderPass pass, GbufferProgram program) {
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);

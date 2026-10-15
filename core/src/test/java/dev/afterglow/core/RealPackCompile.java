@@ -31,7 +31,7 @@ class RealPackCompile {
         macros.put("MC_OS_WINDOWS", "");
         macros.put("MC_GL_VENDOR_NVIDIA", "");
         macros.putAll(RenderStage.macros());
-        macros.put(IrisFeatures.CUSTOM_IMAGES, "");
+        macros.putAll(IrisFeatures.macros(!"false".equals(System.getenv("AFTERGLOW_REAL_IMAGES"))));
         Path pack = Path.of(path).isAbsolute() ? Path.of(path) : Path.of("..").resolve(path);
         try (PackFiles files = PackFiles.open(pack); ShadercValidator validator = new ShadercValidator()) {
             ShaderPack loaded = ShaderPackLoader.load("real", files, new LoadContext("minecraft:overworld", options, macros));
