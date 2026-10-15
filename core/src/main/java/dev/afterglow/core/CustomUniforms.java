@@ -25,7 +25,8 @@ public final class CustomUniforms {
         "\\s*((?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?|[A-Za-z_][\\w.]*|&&|\\|\\||[<>=!]=|[-+*/%!<>(),])");
 
     /** What an expression is evaluated against. */
-    private record Frame(FrameState state, double[][] values) {}
+    /** live holds the live options' values, in the order of liveNames. */
+    private record Frame(FrameState state, double[][] values, double[] live) {}
 
     private interface Node {
         double eval(Frame frame);
@@ -44,16 +45,22 @@ public final class CustomUniforms {
     private final Map<String, Integer> slots;
     private final List<String> warnings;
     private final double[][] values;
+    private final List<String> live;
+    /** The live options' values when the pack was loaded: what the one-argument evaluate uses. */
+    private final double[] loadedLive;
 
-    private CustomUniforms(List<Definition> definitions, Map<String, Integer> slots, List<String> warnings) {
+    private CustomUniforms(List<Definition> definitions, Map<String, Integer> slots, List<String> warnings,
+                           List<String> live, double[] loadedLive) {
         this.definitions = definitions;
         this.slots = slots;
         this.warnings = warnings;
+        this.live = live;
+        this.loadedLive = loadedLive;
         this.values = new double[definitions.size()][4];
     }
 
     public static CustomUniforms none() {
-        return new CustomUniforms(List.of(), Map.of(), List.of());
+        return new CustomUniforms(List.of(), Map.of(), List.of(), List.of(), new double[0]);
     }
 
     /**
@@ -61,6 +68,14 @@ public final class CustomUniforms {
      * macros defined for the pack, which an expression may name (BIOME_DESERT, an option's value).
      */
     public static CustomUniforms parse(String properties, Map<String, String> macros) {
+        return parse(properties, macros, List.of());
+    }
+
+    /**
+     * As parse, with live options: an expression that names one of them reads its value when the pool is evaluated,
+     * from the array given to evaluate, rather than the macro value it had at load.
+     */
+    public static CustomUniforms parse(String properties, Map<String, String> macros, List<String> live) {
         List<Definition> definitions = new ArrayList<>();
         Map<String, Integer> slots = new LinkedHashMap<>();
         List<String> warnings = new ArrayList<>();
@@ -88,7 +103,7 @@ public final class CustomUniforms {
                 continue;
             }
             try {
-                Node[] components = new Parser(m.group(4), definitions, macros).parse(type);
+                Node[] components = new Parser(m.group(4), definitions, macros, live).parse(type);
                 boolean whole = type.equals("int") || type.equals("bool");
                 int slot = !uniform ? -1 : slots.containsKey(name) ? slots.get(name) : slots.size();
                 if (uniform) {
@@ -99,7 +114,12 @@ public final class CustomUniforms {
                 warnings.add(where + " " + e.getMessage() + "; it is zero");
             }
         }
-        return new CustomUniforms(List.copyOf(definitions), Map.copyOf(slots), List.copyOf(warnings));
+        double[] loadedLive = new double[live.size()];
+        for (int i = 0; i < loadedLive.length; i++) {
+            loadedLive[i] = LiveOptions.number(macros.getOrDefault(live.get(i), "0"));
+        }
+        return new CustomUniforms(List.copyOf(definitions), Map.copyOf(slots), List.copyOf(warnings), List.copyOf(live),
+            loadedLive);
     }
 
     /** The slot of each custom uniform, by name. */
@@ -112,9 +132,20 @@ public final class CustomUniforms {
     }
 
     /** This frame's values of the pool: four floats for each slot. */
+    /** The options read live, in the order evaluate's live array holds them. */
+    public List<String> liveNames() {
+        return live;
+    }
+
+    /** This frame's values of the pool, with the live options at the values they had when the pack was loaded. */
     public float[] evaluate(FrameState state) {
+        return evaluate(state, loadedLive);
+    }
+
+    /** This frame's values of the pool, with the live options at the given values (in liveNames order). */
+    public float[] evaluate(FrameState state, double[] live) {
         float[] pool = new float[SLOTS * 4];
-        Frame frame = new Frame(state, values);
+        Frame frame = new Frame(state, values, live);
         for (int i = 0; i < definitions.size(); i++) {
             Definition definition = definitions.get(i);
             for (int c = 0; c < definition.components().length; c++) {
@@ -136,12 +167,14 @@ public final class CustomUniforms {
         private final List<String> tokens = new ArrayList<>();
         private final List<Definition> definitions;
         private final Map<String, String> macros;
+        private final List<String> live;
         private int pos;
         private int depth;
 
-        Parser(String text, List<Definition> definitions, Map<String, String> macros) throws Unreadable {
+        Parser(String text, List<Definition> definitions, Map<String, String> macros, List<String> live) throws Unreadable {
             this.definitions = definitions;
             this.macros = macros;
+            this.live = live;
             Matcher m = TOKEN.matcher(text);
             int end = 0;
             while (m.lookingAt()) {
@@ -347,11 +380,15 @@ public final class CustomUniforms {
             if (reader != null) {
                 return f -> reader.applyAsDouble(f.state());
             }
+            int liveIndex = live.indexOf(token);
+            if (liveIndex >= 0) {
+                return f -> f.live()[liveIndex];
+            }
             String macro = macros.get(token);
             if (macro != null && !macro.isBlank() && depth < 8) {
                 depth++;
                 try {
-                    Node[] value = new Parser(macro, definitions, macros).withDepth(depth).parse("float");
+                    Node[] value = new Parser(macro, definitions, macros, live).withDepth(depth).parse("float");
                     return value[0];
                 } finally {
                     depth--;

@@ -52,7 +52,9 @@ public final class ShaderPackLoader {
         warnings.addAll(settings.warnings());
         Map<String, String> allMacros = new LinkedHashMap<>(context.macros());
         allMacros.putAll(options.macroValues(accepted));
-        CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros);
+        OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options());
+        warnings.addAll(kinds.warnings());
+        CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros, kinds.mood());
         warnings.addAll(customUniforms.warnings());
         IrisFeatures features = IrisFeatures.parse(processedProperties);
         List<String> missing = features.missing(context.macros().keySet());
