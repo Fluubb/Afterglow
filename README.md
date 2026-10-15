@@ -264,7 +264,9 @@ On Vulkan, a pack can have images of its own and compute programs, as on Iris:
 - Terrain programs get `at_midBlock` (the offset to the middle of the block, in 64ths of a block; `.w` is 0), and
   every program gets `cameraPositionInt`, `cameraPositionFract` and their `previous` forms.
 - `iris.features.required` and `iris.features.optional` are read: a pack that requires a feature Afterglow does not
-  have here does not load and says which. Where the images work, Afterglow defines `IRIS_FEATURE_CUSTOM_IMAGES`, and
+  have here does not load and says which (`ENTITY_TRANSLUCENT` and `PER_BUFFER_BLENDING` count as present on both
+  renderers). If a pack fails, or loses part of itself, with the images and the Iris macros on, it is loaded again
+  without both, as it ran before this slice, and chat says why. Where the images work, Afterglow defines `IRIS_FEATURE_CUSTOM_IMAGES`, and
   then also presents itself as Iris (`IS_IRIS`, `IRIS_VERSION` 11107), since packs only use their images on Iris; BSL
   and Photon take their Iris paths then as well. On OpenGL nothing of this is defined, a pack's image lines are
   ignored with a warning and its compute programs are not run, so a pack behaves there as before.

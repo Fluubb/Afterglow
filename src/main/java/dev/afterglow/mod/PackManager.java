@@ -709,8 +709,10 @@ public final class PackManager {
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             // LinkageError: the shader validator's native library could not be loaded.
             String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            if (customImages && packUsesImages) {
-                AfterglowMod.LOGGER.warn("Pack {} failed with its own images", packName, e);
+            // With custom images Afterglow also presents itself as Iris: a failure may be in either, and the pack
+            // is tried again as it ran before both existed.
+            if (customImages) {
+                AfterglowMod.LOGGER.warn("Pack {} failed with its own images and as Iris", packName, e);
                 retryWithoutImages(dimension, reason);
             } else {
                 fail(reason, e);
@@ -727,10 +729,12 @@ public final class PackManager {
     /** Set when images failed during a frame: the reload that follows keeps them off. */
     private boolean keepImagesRefused;
     private CompiledPack loadedCompiled;
+    /** True when the pack running now was loaded with custom images and as Iris. */
+    private boolean loadedWithImages;
 
     /** Why the pack just loaded did not get everything it asked for with its images, or null. */
     private String imagesTrouble() {
-        if (!packUsesImages || runner == null || loadedCompiled == null) {
+        if (runner == null || loadedCompiled == null) {
             return null;
         }
         if (loadedCompiled.computeError() != null) {
@@ -761,7 +765,10 @@ public final class PackManager {
     }
 
     private String withoutImagesNote(String reason, boolean buffers) {
-        return "loaded " + packName + " without its own images (colored lighting and the like are off): " + reason
+        String what = packUsesImages
+            ? " without its own images (colored lighting and the like are off; the pack may say so on screen too): "
+            : " without its Iris-only parts: ";
+        return "loaded " + packName + what + reason
             + (buffers ? "; it also asks for storage buffers, which Afterglow does not have yet" : "") + " (see the log)";
     }
 
@@ -770,7 +777,7 @@ public final class PackManager {
      * again without them on the next frame. Otherwise the pack stops.
      */
     private void failOrDropImages(String reason, Throwable cause) {
-        if (runner != null && runner.hasPackImages() && !imagesRefused) {
+        if (runner != null && loadedWithImages && !imagesRefused) {
             AfterglowMod.LOGGER.warn("Pack {} stopped with its own images; loading it without them", packName, cause);
             boolean buffers = packWantsBuffers;
             closeRunner();
@@ -786,6 +793,7 @@ public final class PackManager {
     /** Reads, compiles and starts the pack; customImages decides whether it is told it has its own images. */
     private void loadPack(String dimension, boolean customImages) throws PackException, IOException {
         loadedCompiled = null;
+        loadedWithImages = customImages;
         try (PackFiles files = PackFiles.openNamed(shaderpacks, packName);
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();

@@ -116,8 +116,9 @@ In scope:
    dimension folder (and the base folder), obey `program.X.enabled`, and run in name order right after the
    shadow pass and before the main pass, once per frame, only while the shadow pass runs.
    - `GlslRewriter` has a compute mode: loose uniforms go into Afterglow's uniform block as for other programs
-     (set 0, binding 0), pack images and their samplers go in set 1, any other sampler fails the compute
-     programs ("compute programs can sample only the pack's images yet"; no shipped `shadowcomp` needs one), and `layout(local_size_...) in`,
+     (set 0, binding 0), pack images and their samplers go in set 1, other 2D samplers follow the block in set 0
+     (bindings 1, 2, ...; the noise texture, the shadow map and colour buffers as the last frame left them; amended
+     during execution: Complementary's `shadowcomp` reads `noisetex`), and `layout(local_size_...) in`,
      `shared` and `barrier()` stay as written. `gl_Vertex`-style built-ins are not available in compute.
    - The dispatch size is `const ivec3 workGroups` if the source has it; otherwise `const vec2
      workGroupsRender` times the screen size divided by the local size, rounded up; otherwise

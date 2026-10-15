@@ -45,8 +45,14 @@ public record IrisFeatures(List<String> required, List<String> optional) {
         return customImages ? java.util.Map.of(CUSTOM_IMAGES, "", "IS_IRIS", "", "IRIS_VERSION", VERSION) : java.util.Map.of();
     }
 
-    /** The required features with no macro among these. */
+    /**
+     * Features Afterglow has on every backend, though it defines no macro for them: a pack's translucent entity
+     * program (gbuffers_entities_translucent) and blend settings per colour buffer (blend.PROGRAM.BUFFER).
+     */
+    public static final Set<String> ALWAYS = Set.of("ENTITY_TRANSLUCENT", "PER_BUFFER_BLENDING");
+
+    /** The required features Afterglow does not have here: not always there, and with no macro among these. */
     public List<String> missing(Set<String> macroNames) {
-        return required.stream().filter(f -> !macroNames.contains(PREFIX + f)).toList();
+        return required.stream().filter(f -> !ALWAYS.contains(f) && !macroNames.contains(PREFIX + f)).toList();
     }
 }

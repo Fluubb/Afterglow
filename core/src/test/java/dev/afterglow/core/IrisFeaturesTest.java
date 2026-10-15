@@ -26,6 +26,12 @@ class IrisFeaturesTest {
     }
 
     @Test
+    void featuresAfterglowHasEverywhereAreNeverMissing() {
+        IrisFeatures f = IrisFeatures.parse("iris.features.required = ENTITY_TRANSLUCENT PER_BUFFER_BLENDING SSBO\n");
+        assertEquals(List.of("SSBO"), f.missing(Set.of()));
+    }
+
+    @Test
     void whereImagesWorkAfterglowPresentsItselfAsIris() {
         assertEquals(java.util.Map.of("IRIS_FEATURE_CUSTOM_IMAGES", "", "IS_IRIS", "", "IRIS_VERSION", "11107"),
             IrisFeatures.macros(true));

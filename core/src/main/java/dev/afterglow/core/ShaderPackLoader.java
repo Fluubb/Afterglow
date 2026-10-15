@@ -73,7 +73,7 @@ public final class ShaderPackLoader {
                 }
             } catch (PackException e) {
                 // Only a warning is at stake: a line Afterglow cannot read is not used here anyway.
-                warnings.add(e.getMessage() + "; the pack's images" + why);
+                warnings.add(e.getMessage() + "; the pack's images are ignored here");
             }
         }
 

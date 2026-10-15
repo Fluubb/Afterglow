@@ -32,6 +32,21 @@ class ComputeDispatchTest {
     }
 
     @Test
+    void groupsThatAreNotNumbersFailByName() {
+        PackException e = assertThrows(PackException.class, () -> ComputeDispatch.parse("""
+            layout(local_size_x = 8) in;
+            const ivec3 workGroups = ivec3(VOXEL_SIZE / 8, 4, 4);
+            void main() {}
+            """));
+        assertTrue(e.getMessage().contains("workGroups"), e.getMessage());
+        assertThrows(PackException.class, () -> ComputeDispatch.parse("""
+            layout(local_size_x = 8) in;
+            const vec2 workGroupsRender = vec2(SCALE, 1.0);
+            void main() {}
+            """));
+    }
+
+    @Test
     void noLocalSizeFails() {
         assertThrows(PackException.class, () -> ComputeDispatch.parse("void main() {}\n"));
     }
