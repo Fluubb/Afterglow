@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class GlslRewriter {
-    public enum Stage { VERTEX, FRAGMENT }
+    public enum Stage { VERTEX, FRAGMENT, COMPUTE }
 
     /** Locations of the values passed from the vertex stage to the fragment stage; next is the first free slot. */
     public record Varyings(Map<String, Integer> locations, int next) {
@@ -161,6 +161,12 @@ public final class GlslRewriter {
         return rewrite(source, stage, null, locations, upstream, customSlots, images);
     }
 
+    /** A compute program: its uniforms read from the uniform block (set 0, binding 0), its images from set 1. */
+    public static Result rewriteCompute(String source, Map<String, Integer> customSlots,
+                                        Map<String, ImageDirectives.Binding> images) throws PackException {
+        return rewrite(source, Stage.COMPUTE, null, new int[0], Varyings.NONE, customSlots, images);
+    }
+
     /** Rewrites a gbuffer program stage against vanilla's vertex data for one kind of draw. */
     public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                         Varyings upstream) throws PackException {
@@ -243,7 +249,7 @@ public final class GlslRewriter {
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
         Map<String, String> renames = new HashMap<>(COMMON);
-        renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : FRAGMENT_ONLY);
+        renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : stage == Stage.FRAGMENT ? FRAGMENT_ONLY : Map.of());
         if (layout != null && stage == Stage.FRAGMENT) {
             // Geometry is drawn into the game's depth buffer, whose convention may not be the one packs expect.
             renames.put("gl_FragCoord", "afterglow_FragCoord");
@@ -326,7 +332,8 @@ public final class GlslRewriter {
         if (layout != null && stage == Stage.VERTEX) {
             declareAttributes(tokens, layout, packInputs);
         }
-        Varyings varyings = locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
+        Varyings varyings = stage == Stage.COMPUTE ? Varyings.NONE
+            : locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
         // An entity-format vertex carries a code for entityId and blockEntityId: the vertex stage always hands it
         // on, after the pack's own varyings, and either stage reads the two uniforms from it.
         boolean carriesCode = layout != null && layout.kind().entityFormat() && !layout.ownDepth();
@@ -394,6 +401,13 @@ public final class GlslRewriter {
             // Image types and qualifiers in any order are core from 4.20 on.
             version = Math.max(version, 430);
         }
+        if (stage == Stage.COMPUTE) {
+            if (!samplers.isEmpty()) {
+                throw new PackException("compute programs can sample only the pack's images yet ("
+                    + String.join(", ", samplers) + ")", null, 0);
+            }
+            version = Math.max(version, 430);
+        }
         boolean usesBlock = false;
         for (String member : blockMembers) {
             usesBlock |= uses.getOrDefault(member, 0) >= 2;
@@ -411,14 +425,18 @@ public final class GlslRewriter {
 
         // 4. Header.
         StringBuilder header = new StringBuilder("#version ").append(version).append('\n');
-        header.append(SEPARATE_OBJECTS).append('\n');
+        if (stage != Stage.COMPUTE) {
+            header.append(SEPARATE_OBJECTS).append('\n');
+        }
         for (String extension : extensions) {
             if (!extension.contains("GL_ARB_separate_shader_objects") && !extension.contains("GL_ARB_shader_image_load_store")) {
                 header.append(extension).append('\n');
             }
         }
         if (usesBlock) {
-            header.append(UniformLayout.STANDARD.glslBlock());
+            header.append(stage == Stage.COMPUTE
+                ? UniformLayout.STANDARD.glslBlock().replace("layout(std140)", "layout(std140, set = 0, binding = 0)")
+                : UniformLayout.STANDARD.glslBlock());
             for (String member : blockMembers) {
                 header.append("#define ").append(member).append(' ')
                     .append(UniformLayout.MEMBER_PREFIX).append(member).append('\n');
@@ -447,7 +465,7 @@ public final class GlslRewriter {
                     .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipOffset) / ")
                     .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipScale; }\n");
             }
-        } else {
+        } else if (stage == Stage.FRAGMENT) {
             if (readsCode[0]) {
                 header.append("layout(location = ").append(codeLocation).append(") flat in int ")
                     .append(VertexLayout.CODE_VARYING).append(";\n").append(VertexLayout.ID_DECODE);

@@ -58,7 +58,7 @@ class GbufferCompileTest {
         GbufferProgram terrain = compile("afterglow-gbuffers-test").gbufferPrograms().get(0);
         for (String defines : List.of("", "#define MULTIDRAW_TERRAIN\n", "#define ALPHA_CUTOUT 0.5\n",
                 "#define MULTIDRAW_TERRAIN\n#define ALPHA_CUTOUT 0.1\n")) {
-            for (GlslRewriter.Stage stage : GlslRewriter.Stage.values()) {
+            for (GlslRewriter.Stage stage : List.of(GlslRewriter.Stage.VERTEX, GlslRewriter.Stage.FRAGMENT)) {
                 String source = stage == GlslRewriter.Stage.VERTEX ? terrain.vertexSource() : terrain.fragmentSource();
                 String expanded = IncludeExpander.expand(PackCompiler.withDefines(source, defines), VanillaStandIns.INCLUDES);
                 assertEquals(Optional.empty(), validator.validate(expanded, stage, "terrain"), defines + stage);

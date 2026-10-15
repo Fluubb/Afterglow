@@ -22,7 +22,11 @@ public final class ShadercValidator implements PackCompiler.Validator, AutoClose
 
     @Override
     public Optional<String> validate(String source, Stage stage, String name) {
-        int kind = stage == Stage.VERTEX ? shaderc_glsl_vertex_shader : shaderc_glsl_fragment_shader;
+        int kind = switch (stage) {
+            case VERTEX -> shaderc_glsl_vertex_shader;
+            case FRAGMENT -> shaderc_glsl_fragment_shader;
+            case COMPUTE -> shaderc_glsl_compute_shader;
+        };
         // Off the native stack: a published pack program is far larger than the stack LWJGL gives a thread.
         ByteBuffer text = MemoryUtil.memUTF8(source, false);
         ByteBuffer file = MemoryUtil.memUTF8(name);

@@ -40,6 +40,9 @@ public final class PackCompiler {
                                  String quadFetchVertexSource, boolean readsBlockId,
                                  List<GeometryStates.Blend> blends) {}
 
+    /** A compute program, rewritten: its source has the standard macros, and runs with dispatch's group counts. */
+    public record ComputeProgram(String name, String source, ComputeDispatch dispatch, boolean usesUniformBlock) {}
+
     /** What the rewriter leaves where a program declares blockEntityId on entity-format vertices. */
     private static final String BLOCK_ENTITY_ID_READ = "blockEntityId = afterglow_blockEntityIdOf(";
 
@@ -57,6 +60,8 @@ public final class PackCompiler {
      * skyTargets and handTargets are the attachments of the sky pass and the hand pass, empty when the pack has no
      * program for them.
      * settings, customUniforms and entityIds are passed through from the pack unchanged.
+     * computePrograms run after the shadow pass, in order; computeError is null unless they were left out, and then
+     * says why. images are the pack's images, passed through.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
@@ -64,7 +69,8 @@ public final class PackCompiler {
                                BlockProperties blockProperties, List<String> warnings, PackTextures textures,
                                GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError,
                                int[] translucentTargets, int[] skyTargets, int[] handTargets, PackSettings settings,
-                               CustomUniforms customUniforms, EntityIds entityIds) {
+                               CustomUniforms customUniforms, EntityIds entityIds,
+                               List<ComputeProgram> computePrograms, String computeError, ImageDirectives images) {
         /** The attachments of one stage: colour buffer numbers in rising order, buffer 0 first when there are any. */
         public int[] targets(PassStage stage) {
             return switch (stage) {
@@ -117,6 +123,13 @@ public final class PackCompiler {
             }
         }
         boolean shadowPass = shadowProgram != null;
+        List<ComputeProgram> compute = List.of();
+        String computeError = null;
+        try {
+            compute = compileCompute(pack, validator, macros, unknown);
+        } catch (PackException e) {
+            computeError = e.getMessage();
+        }
 
         List<CompiledProgram> deferred =
             compilePost(pack.deferredPrograms(), validator, macros, formats, unknown, shadowPass, warnings,
@@ -143,7 +156,8 @@ public final class PackCompiler {
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets().get(PassStage.OPAQUE), gbufferError, blockProperties,
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
             gbuffers.targets().get(PassStage.TRANSLUCENT), gbuffers.targets().get(PassStage.SKY),
-            gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms(), pack.entityIds());
+            gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms(), pack.entityIds(),
+            compute, computeError, pack.images());
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
@@ -269,6 +283,29 @@ public final class PackCompiler {
         return new GbufferProgram(DrawKind.TERRAIN, "shadow", vertexSource, fragmentSource, drawBuffers,
             List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
             vertex.source().contains("mc_Entity = "), blends);
+    }
+
+    /** The shadowcomp programs, rewritten and validated in order; the first that fails leaves them all out. */
+    private static List<ComputeProgram> compileCompute(ShaderPack pack, Validator validator, String macros,
+                                                       Set<String> unknown) throws PackException {
+        List<ComputeProgram> programs = new ArrayList<>();
+        for (ShaderPack.ComputeSource program : pack.computePrograms()) {
+            String file = "shaders/" + program.name() + ".csh";
+            GlslRewriter.Result result;
+            ComputeDispatch dispatch;
+            try {
+                result = GlslRewriter.rewriteCompute(program.source().text(), pack.customUniforms().slots(),
+                    pack.images().bindings());
+                dispatch = ComputeDispatch.parse(program.source().text());
+            } catch (PackException e) {
+                throw new PackException(e.getMessage(), file, 0);
+            }
+            String source = withDefines(result.source(), macros);
+            check(validator, source, Stage.COMPUTE, program.name(), program.source(), file);
+            unknown.addAll(result.unknownUniforms());
+            programs.add(new ComputeProgram(program.name(), source, dispatch, result.usesUniformBlock()));
+        }
+        return List.copyOf(programs);
     }
 
     /** One blend setting per draw buffer of a geometry program; a line for a buffer it does not write is reported. */
