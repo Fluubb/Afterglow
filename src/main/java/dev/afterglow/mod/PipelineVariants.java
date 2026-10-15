@@ -130,6 +130,8 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     private final Set<CompiledRenderPipeline> needsUniforms = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Variants whose program samples more than the game's own textures, with that program. */
     private final Map<CompiledRenderPipeline, GbufferProgram> extraSamplerPrograms = new IdentityHashMap<>();
+    /** Every variant that runs one of the pack's programs. */
+    private final Set<CompiledRenderPipeline> packPrograms = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean loggedLate;
     private final Set<CompiledRenderPipeline> needsQuads = Collections.newSetFromMap(new IdentityHashMap<>());
     private Identifier quadFetchId;
@@ -363,6 +365,11 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         return needsUniforms.contains(pipeline);
     }
 
+    @Override
+    public boolean runsPackProgram(CompiledRenderPipeline pipeline) {
+        return packPrograms.contains(pipeline);
+    }
+
     private void build(RenderPipeline original) throws PackException {
         Map<RenderPipeline, Object> cache = cacheFor(original);
         List<ColorTargetState> states = original.getColorTargetStates();
@@ -406,6 +413,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
             if (recording) {
                 return;
             }
+            packPrograms.add(sodium);
             if (program.usesUniformBlock()) {
                 needsUniforms.add(sodium);
             }
@@ -439,6 +447,7 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         if (recording) {
             return;
         }
+        packPrograms.add(compiled);
         if (program.usesUniformBlock()) {
             needsUniforms.add(compiled);
         }
@@ -592,5 +601,6 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
         blockEntityCache.clear();
         needsUniforms.clear();
         needsQuads.clear();
+        packPrograms.clear();
     }
 }

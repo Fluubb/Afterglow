@@ -13,6 +13,9 @@ public interface VariantSource {
 
     boolean needsUniforms(CompiledRenderPipeline pipeline);
 
+    /** True for a pipeline that runs one of the pack's programs (not a plain copy of the game's). */
+    boolean runsPackProgram(CompiledRenderPipeline pipeline);
+
     /** The program whose extra samplers must be bound when this pipeline is chosen, or null. */
     GbufferProgram extraSamplerProgram(CompiledRenderPipeline pipeline);
 }

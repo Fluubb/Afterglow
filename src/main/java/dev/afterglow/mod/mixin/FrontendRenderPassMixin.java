@@ -25,6 +25,9 @@ abstract class FrontendRenderPassMixin {
     /** True while the pass's current pipeline is a terrain variant that reads its quad's corners. */
     @Unique
     private boolean afterglow$needsQuads;
+    /** True while the pass's current pipeline runs one of the pack's programs. */
+    @Unique
+    private boolean afterglow$packProgram;
 
     /** Vanilla binds its own uniforms after choosing a pipeline; it knows nothing of the pack's block. */
     @Inject(method = "setPipeline", at = @At("TAIL"))
@@ -33,6 +36,7 @@ abstract class FrontendRenderPassMixin {
         PassRunner runner = shadow != null ? shadow.runner() : GbufferPass.active;
         VariantSource source = shadow != null ? shadow.variants() : GbufferPass.variants();
         afterglow$needsQuads = source != null && source.needsQuads(pipeline);
+        afterglow$packProgram = source != null && source.runsPackProgram(pipeline);
         if (source != null && source.needsUniforms(pipeline)) {
             try {
                 ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
@@ -56,6 +60,23 @@ abstract class FrontendRenderPassMixin {
     private com.mojang.renderpearl.api.textures.GpuTextureView afterglow$levelColorTexture(
             com.mojang.renderpearl.api.textures.GpuTextureView view) {
         return dev.afterglow.mod.LevelColor.view(view);
+    }
+
+    /**
+     * The block atlas as packs expect it: nearest texels with mipmaps blended, as the game had it before it moved
+     * to linear filtering and picking texels in its own shader. A pack that samples the atlas itself (Complementary's
+     * anisotropic filtering) would otherwise smooth every texture.
+     */
+    @ModifyVariable(method = "setUniform(Ljava/lang/String;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuSampler;)V",
+        at = @At("HEAD"), argsOnly = true)
+    private com.mojang.renderpearl.api.textures.GpuSampler afterglow$nearestAtlas(com.mojang.renderpearl.api.textures.GpuSampler sampler,
+            String name) {
+        if (!afterglow$packProgram || !name.equals("Sampler0") || sampler == null) {
+            return sampler;
+        }
+        return com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().getSampler(sampler.getAddressModeU(),
+            sampler.getAddressModeV(), com.mojang.renderpearl.api.textures.FilterMode.NEAREST,
+            com.mojang.renderpearl.api.textures.FilterMode.NEAREST, true);
     }
 
     /** The terrain vertex buffer is bound a second time, as the texel buffer the quad fetch reads. */

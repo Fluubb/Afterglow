@@ -206,6 +206,11 @@ final class ShadowVariants implements VariantSource, AutoCloseable {
     }
 
     @Override
+    public boolean runsPackProgram(CompiledRenderPipeline pipeline) {
+        return byOriginal.containsValue(pipeline);
+    }
+
+    @Override
     public boolean needsUniforms(CompiledRenderPipeline pipeline) {
         return program.usesUniformBlock() && byOriginal.containsValue(pipeline);
     }
