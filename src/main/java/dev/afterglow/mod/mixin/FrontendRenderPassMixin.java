@@ -28,6 +28,17 @@ abstract class FrontendRenderPassMixin {
     /** True while the pass's current pipeline runs one of the pack's programs. */
     @Unique
     private boolean afterglow$packProgram;
+    /** The block atlas as the game last bound it in this pass, with the game's own sampler; null before. */
+    @Unique
+    private com.mojang.renderpearl.api.textures.GpuTextureView afterglow$atlasView;
+    @Unique
+    private com.mojang.renderpearl.api.textures.GpuSampler afterglow$atlasSampler;
+    /** True while the atlas is bound with the pack's nearest sampler, false while with the game's. */
+    @Unique
+    private boolean afterglow$atlasNearest;
+    /** True while the atlas is bound again from here, so the game's own sampler is not forgotten. */
+    @Unique
+    private boolean afterglow$rebinding;
 
     /** Vanilla binds its own uniforms after choosing a pipeline; it knows nothing of the pack's block. */
     @Inject(method = "setPipeline", at = @At("TAIL"))
@@ -37,6 +48,16 @@ abstract class FrontendRenderPassMixin {
         VariantSource source = shadow != null ? shadow.variants() : GbufferPass.variants();
         afterglow$needsQuads = source != null && source.needsQuads(pipeline);
         afterglow$packProgram = source != null && source.runsPackProgram(pipeline);
+        // The game binds the atlas once and then sets each terrain layer's pipeline, so the sampler is chosen
+        // again here: the pack's for its programs, the game's own for its pipelines.
+        if (afterglow$atlasView != null && afterglow$atlasNearest != afterglow$packProgram) {
+            afterglow$rebinding = true;
+            try {
+                ((RenderPass) (Object) this).setUniform("Sampler0", afterglow$atlasView, afterglow$atlasSampler);
+            } finally {
+                afterglow$rebinding = false;
+            }
+        }
         if (source != null && source.needsUniforms(pipeline)) {
             try {
                 ((RenderPass) (Object) this).setUniform(UniformLayout.BLOCK_NAME, runner.uniformBuffer());
@@ -70,8 +91,16 @@ abstract class FrontendRenderPassMixin {
     @ModifyVariable(method = "setUniform(Ljava/lang/String;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuSampler;)V",
         at = @At("HEAD"), argsOnly = true)
     private com.mojang.renderpearl.api.textures.GpuSampler afterglow$nearestAtlas(com.mojang.renderpearl.api.textures.GpuSampler sampler,
-            String name) {
-        if (!afterglow$packProgram || !name.equals("Sampler0") || sampler == null) {
+            String name, com.mojang.renderpearl.api.textures.GpuTextureView view) {
+        if (!name.equals("Sampler0") || sampler == null) {
+            return sampler;
+        }
+        if (!afterglow$rebinding) {
+            afterglow$atlasView = view;
+            afterglow$atlasSampler = sampler;
+        }
+        afterglow$atlasNearest = afterglow$packProgram;
+        if (!afterglow$packProgram) {
             return sampler;
         }
         return com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().getSampler(sampler.getAddressModeU(),
