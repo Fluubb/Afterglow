@@ -1,7 +1,9 @@
 # Afterglow
 
-Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses only the game's
-backend-neutral graphics API, so it also works when the game runs on OpenGL.
+Runs OptiFine/Iris-format shader packs on Minecraft Java Edition's Vulkan renderer. It uses the game's
+backend-neutral graphics API, so it also works when the game runs on OpenGL. The one exception is a pack's own
+images and compute programs (see "A pack's own images" below): the game's API has neither, so Afterglow makes them
+on the game's Vulkan device itself, and they exist on Vulkan only.
 
 Status: slice 10. Particles, rain and snow, and translucent entities are drawn by the pack's programs
 (`gbuffers_particles`, `gbuffers_weather`, `gbuffers_entities_translucent`, or the programs packs fall back on), in
@@ -34,6 +36,9 @@ options screen is not supported.
 - Minecraft 26.3 with Fabric Loader 0.19.5 or newer
 - Java 25 or newer
 - Vulkan must be chosen in Options > Video Settings > Graphics API; 26.3 still starts on OpenGL by default
+- For a pack's own images and compute programs (Complementary's colored lighting, for one): a Vulkan device with
+  `vertexPipelineStoresAndAtomics`, `fragmentStoresAndAtomics` and `shaderStorageImageExtendedFormats`, which
+  current desktop graphics cards have. The log says at start whether they are there.
 
 ## Use
 
@@ -66,8 +71,8 @@ options screen is not supported.
    author=Matisse
    ```
 
-   **Patches** are a player's own saved sets of a pack's options. "Save Patch..." on the pack's settings screens
-   (or beside "Pack Settings...", for the pack in use) asks for a name, "Patch 0" or the next free number, and
+   **Patches** are a player's own saved sets of a pack's options. "Save Patch..." beside "Pack Settings..." (for
+   the pack in use; it keeps the options the pack runs with, so apply changes first) asks for a name, "Patch 0" or the next free number, and
    keeps every option that is away from the pack's default. A pack with patches has an arrow in the list; its
    patches fold out beneath it (the arrow, or the right and left keys). Applying a patch runs its pack with the
    patch's options and every other option at its default. The patch in use is marked with a dot, which becomes a
@@ -99,8 +104,12 @@ open its further screens (`screen.NAME=`), and its profile button. Names are the
   "Custom", and a click sets what the next profile sets. A profile may name other profiles.
 - "All Options" is every option in one list with a search box, for an option the pack shows on no screen, and it
   is the whole options screen for a pack that lays out none. "Reset All" puts every option back.
-- Done on the main screen (or Escape) applies the changes and reloads the pack. What differs from the defaults
-  is kept under `"options"` in `config/afterglow.json`.
+- Apply (on the main screen and on "All Options") applies the changes and reloads the pack; it is lit while the
+  options on the screens differ from what the pack runs with, and the main screen's title then says
+  "(not applied)". What differs from the defaults is kept under `"options"` in `config/afterglow.json`.
+- Done, Back and Escape leave the screens without applying anything. The changes are kept: "Pack Settings..."
+  opens them again as they were, and shows a dot ("Pack Settings... •") while they wait. They are dropped when
+  another pack or a patch is chosen, and when the game closes.
 - A constant is an option as it is in OptiFine: `const int` or `const float` with a list of values in its comment
   (`const float shadowDistance = 256.0; // [128.0 256.0 512.0]`), or a `const bool` that a screen names. A constant
   with no list, like Complementary's `sunPathRotation`, cannot be changed, and its place on a screen stays empty.
@@ -238,6 +247,40 @@ position and the right half from `gl_FragCoord`; the two halves must join withou
 `testpacks/afterglow-deferred-test` exercises the deferred stage, depth without translucents, pack textures and
 `gl_Fog`.
 Copy it into `run/shaderpacks/` to try it.
+
+## A pack's own images and compute programs
+
+On Vulkan, a pack can have images of its own and compute programs, as on Iris:
+
+- `image.NAME = <sampler> <format> <internalFormat> <pixelType> <clear> <relative> <sizes>` lines of
+  `shaders.properties` give 2D, 3D and screen-relative images, in any format Iris allows images (three-component
+  formats have no image form). Sizes may be macros, as Iris expands them. A program writes an image as an image
+  (`uimage3D voxel_img`, also from the shadow program's vertex stage) and reads it through its sampler
+  (`usampler3D voxel_sampler`). Images marked to be cleared are cleared each frame before the shadow pass.
+- `shadowcomp.csh` and `shadowcomp1.csh` to `shadowcomp99.csh` run, in that order, after the shadow pass and before
+  the level is drawn, with their `workGroups` or `workGroupsRender`. They read the pack's uniforms, its images, its
+  noise texture, the shadow map and colour buffers (as the last frame left them). Other compute programs
+  (`prepare`, `deferred`, `composite` and the rest) are not run yet.
+- Terrain programs get `at_midBlock` (the offset to the middle of the block, in 64ths of a block; `.w` is 0), and
+  every program gets `cameraPositionInt`, `cameraPositionFract` and their `previous` forms.
+- `iris.features.required` and `iris.features.optional` are read: a pack that requires a feature Afterglow does not
+  have here does not load and says which. Where the images work, Afterglow defines `IRIS_FEATURE_CUSTOM_IMAGES`, and
+  then also presents itself as Iris (`IS_IRIS`, `IRIS_VERSION` 11107), since packs only use their images on Iris; BSL
+  and Photon take their Iris paths then as well. On OpenGL nothing of this is defined, a pack's image lines are
+  ignored with a warning and its compute programs are not run, so a pack behaves there as before.
+- Storage buffers (`bufferObject.N`, `buffer` blocks in the sources) and `customTexture.NAME` are not supported yet.
+- When the images cannot be made (larger than the graphics card allows, more than three quarters of its memory, a
+  format it cannot store) or a program using them fails, the pack is loaded again without them, and chat says
+  why. The images are made again when the window changes size, and released when the pack is reloaded or changed.
+
+**Complementary's colored lighting** ("Colored Lighting" on its Performance screen, `COLORED_LIGHTING`) works on
+Vulkan: the light of each block takes its colour and spreads from it, through the pack's voxel image and its
+`shadowcomp` flood fill. It is on in the Very High profile (192) and can be set by hand from 128 to 1024. Its images
+take 18 bytes a voxel: 128 needs 18 MiB, 192 61 MiB, 256 144 MiB, 384 486 MiB, 512 1152 MiB, 768 2592 MiB and 1024
+4608 MiB. The Ultra and Complementary profiles also turn on world-space reflections, which need storage buffers:
+with those the pack runs without its images (no colored lighting) and chat says so. Seen by the user in a scene of
+amethyst, glowstone, sea lantern, soul and lava lights, standing and in motion; BSL, which now takes its Iris paths
+on Vulkan, was tried by the user as well and works.
 
 ## Trying real packs
 
