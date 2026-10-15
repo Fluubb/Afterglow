@@ -120,9 +120,9 @@ public final class PackCompiler {
 
         List<CompiledProgram> deferred =
             compilePost(pack.deferredPrograms(), validator, macros, formats, unknown, shadowPass, warnings,
-                pack.customUniforms().slots());
+                pack.customUniforms().slots(), pack.images().bindings());
         List<CompiledProgram> programs = compilePost(pack.programs(), validator, macros, formats, unknown, shadowPass, warnings,
-            pack.customUniforms().slots());
+            pack.customUniforms().slots(), pack.images().bindings());
         // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
         // nothing else to run, the gbuffer error is the pack's error.
         Gbuffers gbuffers;
@@ -203,14 +203,14 @@ public final class PackCompiler {
         GlslRewriter.Result fragment;
         try {
             vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, VertexLayout.shadow(), new int[0],
-                GlslRewriter.Varyings.NONE, pack.customUniforms().slots());
+                GlslRewriter.Varyings.NONE, pack.customUniforms().slots(), pack.images().bindings());
         } catch (PackException e) {
             throw new PackException(e.getMessage(), vertexFile, 0);
         }
         try {
             // Attachment n of the shadow pass is shadowcolor n.
             fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, VertexLayout.shadow(), drawBuffers,
-                vertex.varyings(), pack.customUniforms().slots());
+                vertex.varyings(), pack.customUniforms().slots(), pack.images().bindings());
         } catch (PackException e) {
             throw new PackException(e.getMessage(), fragmentFile, 0);
         }
@@ -248,7 +248,7 @@ public final class PackCompiler {
         GlslRewriter.Result fetch;
         try {
             fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, VertexLayout.shadowQuadFetch(),
-                new int[0], GlslRewriter.Varyings.NONE, pack.customUniforms().slots());
+                new int[0], GlslRewriter.Varyings.NONE, pack.customUniforms().slots(), pack.images().bindings());
         } catch (PackException e) {
             throw new PackException(e.getMessage(), vertexFile, 0);
         }
@@ -304,13 +304,14 @@ public final class PackCompiler {
     private static List<CompiledProgram> compilePost(List<ShaderPack.ProgramSource> sources, Validator validator,
                                                      String macros, Map<Integer, BufferFormat> formats,
                                                      Set<String> unknown, boolean shadowPass, List<String> warnings,
-                                                     Map<String, Integer> customSlots)
+                                                     Map<String, Integer> customSlots,
+                                                     Map<String, ImageDirectives.Binding> images)
             throws PackException {
         List<PostResult> results = inOrder(validator.concurrent(), sources.size(), i -> {
             PostResult result = new PostResult();
             try {
                 result.program = compilePostProgram(sources.get(i), validator, macros, result.formats, result.unknown,
-                    shadowPass, result.warnings, customSlots);
+                    shadowPass, result.warnings, customSlots, images);
             } catch (PackException e) {
                 result.failure = e;
             }
@@ -341,7 +342,8 @@ public final class PackCompiler {
     private static CompiledProgram compilePostProgram(ShaderPack.ProgramSource program, Validator validator, String macros,
                                                       Map<Integer, BufferFormat> formats, Set<String> unknown,
                                                       boolean shadowPass, List<String> warnings,
-                                                      Map<String, Integer> customSlots) throws PackException {
+                                                      Map<String, Integer> customSlots,
+                                                      Map<String, ImageDirectives.Binding> images) throws PackException {
         String fragmentFile = "shaders/" + program.name() + ".fsh";
         PassDirectives directives;
         try {
@@ -355,9 +357,9 @@ public final class PackCompiler {
         // The vertex stage is rewritten first: it decides the locations the fragment stage must read from.
         String vertexFile = "shaders/" + program.name() + ".vsh";
         GlslRewriter.Result vertex = program.vertex() == null ? null
-            : rewrite(program.vertex(), Stage.VERTEX, 0, vertexFile, GlslRewriter.Varyings.NONE, customSlots);
+            : rewrite(program.vertex(), Stage.VERTEX, 0, vertexFile, GlslRewriter.Varyings.NONE, customSlots, images);
         GlslRewriter.Result fragment = rewrite(program.fragment(), Stage.FRAGMENT, drawBuffers.length, fragmentFile,
-            vertex == null ? GlslRewriter.DEFAULT_VARYINGS : vertex.varyings(), customSlots);
+            vertex == null ? GlslRewriter.DEFAULT_VARYINGS : vertex.varyings(), customSlots, images);
         String fragmentSource = withDefines(fragment.source(), macros);
         check(validator, fragmentSource, Stage.FRAGMENT, program.name(), program.fragment(), fragmentFile);
 
@@ -587,13 +589,13 @@ public final class PackCompiler {
             GlslRewriter.Result fragment;
             try {
                 vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, layout, new int[0],
-                    GlslRewriter.Varyings.NONE, pack.customUniforms().slots());
+                    GlslRewriter.Varyings.NONE, pack.customUniforms().slots(), pack.images().bindings());
             } catch (PackException e) {
                 throw new PackException(e.getMessage(), vertexFile, 0);
             }
             try {
                 fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, layout, slots,
-                    vertex.varyings(), pack.customUniforms().slots());
+                    vertex.varyings(), pack.customUniforms().slots(), pack.images().bindings());
             } catch (PackException e) {
                 throw new PackException(e.getMessage(), fragmentFile, 0);
             }
@@ -673,7 +675,7 @@ public final class PackCompiler {
                 try {
                     fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX,
                         VertexLayout.terrainQuadFetch(kind), new int[0], GlslRewriter.Varyings.NONE,
-                        pack.customUniforms().slots());
+                        pack.customUniforms().slots(), pack.images().bindings());
                 } catch (PackException e) {
                     throw new PackException(e.getMessage(), vertexFile, 0);
                 }
@@ -724,10 +726,11 @@ public final class PackCompiler {
     }
 
     private static GlslRewriter.Result rewrite(ResolvedSource source, Stage stage, int drawBufferCount, String file,
-                                               GlslRewriter.Varyings upstream, Map<String, Integer> customSlots)
+                                               GlslRewriter.Varyings upstream, Map<String, Integer> customSlots,
+                                               Map<String, ImageDirectives.Binding> images)
             throws PackException {
         try {
-            return GlslRewriter.rewrite(source.text(), stage, drawBufferCount, upstream, customSlots);
+            return GlslRewriter.rewrite(source.text(), stage, drawBufferCount, upstream, customSlots, images);
         } catch (PackException e) {
             throw new PackException(e.getMessage(), file, 0);
         }

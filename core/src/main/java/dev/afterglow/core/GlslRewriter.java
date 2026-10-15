@@ -147,23 +147,37 @@ public final class GlslRewriter {
     /** As above for a pack with custom uniforms: customSlots is each one's slot in the block's pool, by name. */
     public static Result rewrite(String source, Stage stage, int drawBufferCount, Varyings upstream,
                                  Map<String, Integer> customSlots) throws PackException {
+        return rewrite(source, stage, drawBufferCount, upstream, customSlots, Map.of());
+    }
+
+    /** As above for a pack with images: their declarations go to set 1 (see ImageDirectives). */
+    public static Result rewrite(String source, Stage stage, int drawBufferCount, Varyings upstream,
+                                 Map<String, Integer> customSlots, Map<String, ImageDirectives.Binding> images)
+            throws PackException {
         int[] locations = new int[drawBufferCount];
         for (int i = 0; i < drawBufferCount; i++) {
             locations[i] = i;
         }
-        return rewrite(source, stage, null, locations, upstream, customSlots);
+        return rewrite(source, stage, null, locations, upstream, customSlots, images);
     }
 
     /** Rewrites a gbuffer program stage against vanilla's vertex data for one kind of draw. */
     public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                         Varyings upstream) throws PackException {
-        return rewrite(source, stage, layout, outputLocations, upstream, Map.of());
+        return rewrite(source, stage, layout, outputLocations, upstream, Map.of(), Map.of());
     }
 
     /** As above for a pack with custom uniforms: customSlots is each one's slot in the block's pool, by name. */
     public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                         Varyings upstream, Map<String, Integer> customSlots) throws PackException {
-        return rewrite(source, stage, layout, outputLocations, upstream, customSlots);
+        return rewrite(source, stage, layout, outputLocations, upstream, customSlots, Map.of());
+    }
+
+    /** As above for a pack with images: their declarations go to set 1 (see ImageDirectives). */
+    public static Result rewriteGbuffer(String source, Stage stage, VertexLayout layout, int[] outputLocations,
+                                        Varyings upstream, Map<String, Integer> customSlots,
+                                        Map<String, ImageDirectives.Binding> images) throws PackException {
+        return rewrite(source, stage, layout, outputLocations, upstream, customSlots, images);
     }
 
     /**
@@ -223,7 +237,8 @@ public final class GlslRewriter {
     }
 
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
-                                  Varyings upstream, Map<String, Integer> customSlots) throws PackException {
+                                  Varyings upstream, Map<String, Integer> customSlots,
+                                  Map<String, ImageDirectives.Binding> images) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
@@ -356,6 +371,7 @@ public final class GlslRewriter {
         // The uniforms the stage reads through a global of its own, with the expression that reads each from the block.
         Map<String, String> customMembers = new LinkedHashMap<>();
         List<String> unknown = new ArrayList<>();
+        boolean[] packImages = {false};
         int depth = 0;
         for (int i = 0; i < tokens.size(); i++) {
             Token t = tokens.get(i);
@@ -370,9 +386,13 @@ public final class GlslRewriter {
                 }
                 if (end < tokens.size() && isPunct(tokens.get(end), ";")) {
                     rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms, customSlots, customMembers,
-                        codeSource, readsCode);
+                        codeSource, readsCode, images, packImages);
                 }
             }
+        }
+        if (packImages[0]) {
+            // Image types and qualifiers in any order are core from 4.20 on.
+            version = Math.max(version, 430);
         }
         boolean usesBlock = false;
         for (String member : blockMembers) {
@@ -393,7 +413,7 @@ public final class GlslRewriter {
         StringBuilder header = new StringBuilder("#version ").append(version).append('\n');
         header.append(SEPARATE_OBJECTS).append('\n');
         for (String extension : extensions) {
-            if (!extension.contains("GL_ARB_separate_shader_objects")) {
+            if (!extension.contains("GL_ARB_separate_shader_objects") && !extension.contains("GL_ARB_shader_image_load_store")) {
                 header.append(extension).append('\n');
             }
         }
@@ -878,7 +898,8 @@ public final class GlslRewriter {
     private static void rewriteUniform(List<Token> tokens, int start, int end, Map<String, Integer> uses,
                                        Set<String> samplers, Set<String> blockMembers, List<String> unknown,
                                        Set<String> comparisonUniforms, Map<String, Integer> customSlots,
-                                       Map<String, String> customMembers, String codeSource, boolean[] readsCode)
+                                       Map<String, String> customMembers, String codeSource, boolean[] readsCode,
+                                       Map<String, ImageDirectives.Binding> images, boolean[] packImages)
             throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
@@ -930,6 +951,23 @@ public final class GlslRewriter {
         }
         String replacement;
         if (OPAQUE_TYPE.matcher(type).matches()) {
+            if (names.stream().anyMatch(images::containsKey)) {
+                // The pack's own images and their samplers: in set 1, which the mod binds itself.
+                StringBuilder sb = new StringBuilder();
+                for (String name : names) {
+                    ImageDirectives.Binding binding = images.get(name);
+                    if (binding == null) {
+                        throw new PackException("sampler type " + type + " is not supported yet (" + name + ")", null, 0);
+                    }
+                    if (uses.getOrDefault(name, 0) >= 2) {
+                        sb.append(binding.layout()).append(" uniform ").append(type).append(' ').append(name).append("; ");
+                        packImages[0] = true;
+                    }
+                }
+                tokens.subList(start, end + 1).clear();
+                tokens.add(start, new Token(Kind.SPACE, sb.toString().stripTrailing() + blank(original.toString()).text()));
+                return;
+            }
             boolean anyUsed = names.stream().anyMatch(name -> uses.getOrDefault(name, 0) >= 2);
             if (anyUsed) {
                 if (!type.equals("sampler2D")) {
