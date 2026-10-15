@@ -115,14 +115,15 @@ In scope:
 7. **Compute programs.** `shadowcomp` and `shadowcomp1` to `shadowcomp99` are loaded from `.csh` files in the
    dimension folder (and the base folder), obey `program.X.enabled`, and run in name order right after the
    shadow pass and before the main pass, once per frame, only while the shadow pass runs.
-   - `GlslRewriter` has a compute mode: loose uniforms go into Afterglow's uniform block as for other programs,
-     2D samplers are bound in set 0, pack images and their samplers in set 1, and `layout(local_size_...) in`,
+   - `GlslRewriter` has a compute mode: loose uniforms go into Afterglow's uniform block as for other programs
+     (set 0, binding 0), pack images and their samplers go in set 1, any other sampler fails the compute
+     programs ("compute programs can sample only the pack's images yet"; no shipped `shadowcomp` needs one), and `layout(local_size_...) in`,
      `shared` and `barrier()` stay as written. `gl_Vertex`-style built-ins are not available in compute.
    - The dispatch size is `const ivec3 workGroups` if the source has it; otherwise `const vec2
      workGroupsRender` times the screen size divided by the local size, rounded up; otherwise
      `workGroupsRender = vec2(1.0, 1.0)`, as in Iris.
    - `ComputePrograms` (mod, Vulkan only) compiles each to SPIR-V with shaderc, builds its compute pipeline with
-     LWJGL (set 0 a push-descriptor set for the uniform block and the 2D samplers, set 1 `PackImages`' layout)
+     LWJGL (set 0 a push-descriptor set for the uniform block, set 1 `PackImages`' layout)
      and records `vkCmdDispatch` into the game's current command buffer through an accessor on
      `VulkanCommandEncoder`, followed by the same global barrier the game uses.
 8. **Shadow program inputs.**
