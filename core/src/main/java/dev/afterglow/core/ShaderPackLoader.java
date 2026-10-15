@@ -66,8 +66,8 @@ public final class ShaderPackLoader {
             images = ImageDirectives.parse(processedProperties);
         } else {
             for (ImageDirectives.Image image : ImageDirectives.parse(processedProperties).images()) {
-                warnings.add("image." + image.name() + " is ignored: the pack's own images need the Vulkan renderer "
-                    + "on a graphics card that can write them from shaders");
+                warnings.add("image." + image.name() + " is ignored: the pack's own images are off here (they need the Vulkan renderer, "
+                    + "a graphics card that can write them from shaders, and room for them)");
             }
         }
 
@@ -139,8 +139,8 @@ public final class ShaderPackLoader {
                 continue;
             }
             if (!customImages) {
-                warnings.add(program + " is not run: compute programs need the Vulkan renderer on a graphics card "
-                    + "that can write images from shaders");
+                warnings.add(program + " is not run: the pack's own images and compute programs are off here (they need "
+                    + "the Vulkan renderer, a graphics card that can write images from shaders, and room for them)");
                 continue;
             }
             usedFolder[0] |= !folder.isEmpty() && path.get().startsWith("shaders/" + folder + "/");

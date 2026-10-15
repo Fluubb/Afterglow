@@ -195,7 +195,7 @@ public final class PackManager {
             try {
                 runner.beginFrame(camera);
             } catch (RuntimeException e) {
-                fail("stopped while rendering", e);
+                failOrDropImages("stopped while rendering: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), e);
             }
         }
         // Entities and block entities are marked for the pack only while it draws geometry.
@@ -254,7 +254,7 @@ public final class PackManager {
         if (frameFailure != null) {
             String reason = frameFailure;
             frameFailure = null;
-            fail(reason, frameFailureCause);
+            failOrDropImages(reason, frameFailureCause);
         }
         if (runner != null && runner.hasGbuffers() && !redirectSeen && !redirectWarned) {
             redirectWarned = true;
@@ -669,17 +669,115 @@ public final class PackManager {
             BlockIds.clear();
             return;
         }
+        boolean supported = dev.afterglow.mod.vulkan.VulkanExtras.supported();
+        if (!vulkanExtrasLogged) {
+            vulkanExtrasLogged = true;
+            AfterglowMod.LOGGER.info("Vulkan storage writes from shaders: {}; a pack's own images and compute programs are {}",
+                supported, supported ? "available" : "not available");
+        }
+        // A pack whose images failed during a frame is loaded again without them; any other reload tries them again.
+        if (!keepImagesRefused) {
+            imagesRefused = false;
+        }
+        keepImagesRefused = false;
+        boolean customImages = supported && !imagesRefused;
+        packUsesImages = false;
+        packWantsBuffers = false;
+        try {
+            loadPack(dimension, customImages);
+            String trouble = customImages ? imagesTrouble() : null;
+            if (trouble != null) {
+                retryWithoutImages(dimension, trouble);
+            }
+        } catch (PackException | IOException | RuntimeException | LinkageError e) {
+            // LinkageError: the shader validator's native library could not be loaded.
+            String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (customImages && packUsesImages) {
+                AfterglowMod.LOGGER.warn("Pack {} failed with its own images", packName, e);
+                retryWithoutImages(dimension, reason);
+            } else {
+                fail(reason, e);
+            }
+        }
+    }
+
+    /** Set by loadPack: whether the pack read declared images or compute programs (so a failure may be theirs). */
+    private boolean packUsesImages;
+    /** Set by loadPack: whether the pack also asks for storage buffers, which Afterglow does not provide. */
+    private boolean packWantsBuffers;
+    /** True while the pack runs without its own images because they failed. */
+    private boolean imagesRefused;
+    /** Set when images failed during a frame: the reload that follows keeps them off. */
+    private boolean keepImagesRefused;
+    private CompiledPack loadedCompiled;
+
+    /** Why the pack just loaded did not get everything it asked for with its images, or null. */
+    private String imagesTrouble() {
+        if (!packUsesImages || runner == null || loadedCompiled == null) {
+            return null;
+        }
+        if (loadedCompiled.computeError() != null) {
+            return loadedCompiled.computeError();
+        }
+        if (loadedCompiled.gbufferError() != null) {
+            return loadedCompiled.gbufferError();
+        }
+        if (loadedCompiled.shadowError() != null) {
+            return loadedCompiled.shadowError();
+        }
+        return runner.shadowFailure();
+    }
+
+    private void retryWithoutImages(String dimension, String reason) {
+        closeRunner();
+        imagesRefused = true;
+        boolean buffers = packWantsBuffers;
+        AfterglowMod.LOGGER.warn("Pack {} runs without its own images: {}", packName, reason);
+        problem = null;
+        try {
+            loadPack(dimension, false);
+            pendingMessage = withoutImagesNote(reason, buffers);
+            problem = problem == null ? "Runs without its own images: " + reason : problem;
+        } catch (PackException | IOException | RuntimeException | LinkageError e) {
+            fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
+        }
+    }
+
+    private String withoutImagesNote(String reason, boolean buffers) {
+        return "loaded " + packName + " without its own images (colored lighting and the like are off): " + reason
+            + (buffers ? "; it also asks for storage buffers, which Afterglow does not have yet" : "") + " (see the log)";
+    }
+
+    /**
+     * A failure during a frame. When the pack runs with its own images, they are the likely cause: the pack is loaded
+     * again without them on the next frame. Otherwise the pack stops.
+     */
+    private void failOrDropImages(String reason, Throwable cause) {
+        if (runner != null && runner.hasPackImages() && !imagesRefused) {
+            AfterglowMod.LOGGER.warn("Pack {} stopped with its own images; loading it without them", packName, cause);
+            boolean buffers = packWantsBuffers;
+            closeRunner();
+            imagesRefused = true;
+            keepImagesRefused = true;
+            reloadRequested = true;
+            pendingMessage = withoutImagesNote(reason, buffers);
+            return;
+        }
+        fail(reason, cause);
+    }
+
+    /** Reads, compiles and starts the pack; customImages decides whether it is told it has its own images. */
+    private void loadPack(String dimension, boolean customImages) throws PackException, IOException {
+        loadedCompiled = null;
         try (PackFiles files = PackFiles.openNamed(shaderpacks, packName);
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
-            boolean customImages = dev.afterglow.mod.vulkan.VulkanExtras.supported();
-            if (!vulkanExtrasLogged) {
-                vulkanExtrasLogged = true;
-                AfterglowMod.LOGGER.info("Vulkan storage writes from shaders: {}; a pack's own images and compute programs are {}",
-                    customImages, customImages ? "available" : "not available");
-            }
             ShaderPack pack = ShaderPackLoader.load(packName, files,
                 new LoadContext(dimension, options, StandardMacros.build(config, customImages)));
+            if (customImages) {
+                packUsesImages = !pack.images().images().isEmpty() || !pack.computePrograms().isEmpty();
+                packWantsBuffers = pack.images().storageBuffers();
+            }
             long readMs = (System.nanoTime() - start) / 1_000_000;
             // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.
             for (String warning : pack.warnings()) {
@@ -703,6 +801,7 @@ public final class PackManager {
                     packName, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs,
                     timed.validated.get(), timed.nanos.get() / 1_000_000, timed.repeats.get());
             }
+            loadedCompiled = compiled;
             runner = PassRunner.create(compiled, ++generation);
             activeTable = compiled.blockProperties();
             activeEntityIds = compiled.entityIds();
@@ -739,9 +838,6 @@ public final class PackManager {
                 problem = problem == null ? "Runs without its shadow pass: " + shadowProblem
                     : problem + "; and without its shadow pass: " + shadowProblem;
             }
-        } catch (PackException | IOException | RuntimeException | LinkageError e) {
-            // LinkageError: the shader validator's native library could not be loaded.
-            fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
     }
 

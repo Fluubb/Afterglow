@@ -436,6 +436,11 @@ public final class PassRunner implements AutoCloseable {
         }
     }
 
+    /** True when the pack runs with its own images on Vulkan. */
+    public boolean hasPackImages() {
+        return images != null;
+    }
+
     public boolean hasShadows() {
         return shadowPass != null;
     }
