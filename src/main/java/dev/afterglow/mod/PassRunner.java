@@ -224,6 +224,9 @@ public final class PassRunner implements AutoCloseable {
         for (CompiledProgram program : runner.allPostPrograms()) {
             for (String sampler : program.samplers()) {
                 int slot = SamplerNames.resolve(sampler);
+                if (runner.pack.textures().custom().containsKey(sampler)) {
+                    continue;
+                }
                 if (slot == SamplerNames.UNSUPPORTED || (slot == SamplerNames.NOISE && runner.noiseView == null)) {
                     AfterglowMod.LOGGER.warn("Program {} samples {}, which Afterglow does not provide{}; it reads as black",
                         program.name(), sampler, slot == SamplerNames.NOISE ? " because the pack has no usable texture.noise" : " yet");
@@ -297,7 +300,7 @@ public final class PassRunner implements AutoCloseable {
         uniforms = device.createBuffer(() -> "afterglow uniforms",
             GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, (long) UniformLayout.STANDARD.size());
 
-        if (!pack.images().images().isEmpty()) {
+        if (!pack.images().images().isEmpty() || !pack.images().buffers().isEmpty()) {
             images = new dev.afterglow.mod.vulkan.PackImages(pack.images());
             images.activate();
             images.allocate(Math.max(1, mainTarget.width), Math.max(1, mainTarget.height));
@@ -418,6 +421,45 @@ public final class PassRunner implements AutoCloseable {
                 }
             }
         }
+        for (PackTextures.CustomTexture custom : textures.custom().values()) {
+            if (custom.png() != null) {
+                GpuTextureView view = upload(custom.png());
+                if (view != null) {
+                    customViews.put(custom.name(), view);
+                }
+            }
+        }
+    }
+
+    /** The pack's custom textures made from its own files, by name; those of the game are looked up when bound. */
+    private final Map<String, GpuTextureView> customViews = new HashMap<>();
+    private final java.util.Set<String> badLocations = new java.util.HashSet<>();
+
+    /**
+     * What a sampler reads when its name is one of the pack's custom textures (customTexture.NAME): the pack's file,
+     * or the game's texture at that location as it is now, such as the block atlas. Null when the name is not one.
+     */
+    private dev.afterglow.mod.vulkan.ComputePrograms.Texture customTexture(String sampler) {
+        PackTextures.CustomTexture custom = pack.textures().custom().get(sampler);
+        if (custom == null) {
+            return null;
+        }
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        if (custom.png() != null) {
+            GpuTextureView view = customViews.get(sampler);
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(view != null ? view : blackView,
+                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+        }
+        Identifier location = Identifier.tryParse(custom.gameLocation());
+        if (location == null) {
+            if (badLocations.add(sampler)) {
+                AfterglowMod.LOGGER.warn("customTexture.{} names {}, which is not a texture location; it reads as black",
+                    sampler, custom.gameLocation());
+            }
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(blackView, nearest);
+        }
+        GpuTextureView view = Minecraft.getInstance().getTextureManager().getTexture(location).getTextureView();
+        return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(view != null ? view : blackView, nearest);
     }
 
     private GpuTextureView upload(PackTextures.Texture source) {
@@ -1070,6 +1112,11 @@ public final class PassRunner implements AutoCloseable {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
         for (String sampler : program.samplers()) {
+            dev.afterglow.mod.vulkan.ComputePrograms.Texture custom = customTexture(sampler);
+            if (custom != null) {
+                pass.setUniform(sampler, custom.view(), custom.sampler());
+                continue;
+            }
             int buffer = SamplerNames.resolve(sampler, program.samplers());
             if (buffer >= 0) {
                 GpuTextureView override = overrides.get(buffer);
@@ -1111,6 +1158,10 @@ public final class PassRunner implements AutoCloseable {
      * texture, or a colour buffer as the last frame left it. Anything else reads as black.
      */
     private dev.afterglow.mod.vulkan.ComputePrograms.Texture computeTexture(String sampler) {
+        dev.afterglow.mod.vulkan.ComputePrograms.Texture custom = customTexture(sampler);
+        if (custom != null) {
+            return custom;
+        }
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
@@ -1135,6 +1186,11 @@ public final class PassRunner implements AutoCloseable {
         Map<Integer, GpuTextureView> overrides = stageTextures.getOrDefault("gbuffers", Map.of());
         for (String sampler : program.samplers()) {
             if (sampler.equals("Sampler0") || sampler.equals("Sampler2")) {
+                continue;
+            }
+            dev.afterglow.mod.vulkan.ComputePrograms.Texture custom = customTexture(sampler);
+            if (custom != null) {
+                pass.setUniform(sampler, custom.view(), custom.sampler());
                 continue;
             }
             int buffer = SamplerNames.resolve(sampler, program.samplers());

@@ -769,7 +769,7 @@ public final class PackManager {
             ? " without its own images (colored lighting and the like are off; the pack may say so on screen too): "
             : " without its Iris-only parts: ";
         return "loaded " + packName + what + reason
-            + (buffers ? "; it also asks for storage buffers, which Afterglow does not have yet" : "") + " (see the log)";
+            + (buffers ? "; its storage buffers are off too" : "") + " (see the log)";
     }
 
     /**

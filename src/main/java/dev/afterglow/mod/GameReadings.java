@@ -80,6 +80,15 @@ public final class GameReadings {
                 default -> 0;
             };
         }
-        return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation, 0, 0);
+        // The block atlas's size, for atlasSize: it changes only when resource packs are reloaded.
+        int atlasWidth = 0;
+        int atlasHeight = 0;
+        var atlas = minecraft.getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTexture();
+        if (atlas != null && !atlas.isClosed()) {
+            atlasWidth = atlas.getWidth(0);
+            atlasHeight = atlas.getHeight(0);
+        }
+        return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation,
+            atlasWidth, atlasHeight);
     }
 }

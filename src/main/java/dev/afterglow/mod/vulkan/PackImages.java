@@ -17,7 +17,9 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.Vma;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
+import org.lwjgl.vulkan.VkBufferCreateInfo;
 import org.lwjgl.vulkan.VkClearColorValue;
+import org.lwjgl.vulkan.VkDescriptorBufferInfo;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDescriptorImageInfo;
 import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo;
@@ -38,8 +40,10 @@ import org.lwjgl.vulkan.VkSamplerCreateInfo;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
 
 /**
- * A pack's own images (image.NAME in shaders.properties) on the game's Vulkan device, and the descriptor set 1
- * that holds them: for image i, a storage image at binding 2i and its sampler at 2i + 1. The layout is made once
+ * A pack's own images (image.NAME in shaders.properties) and storage buffers (bufferObject.N) on the game's Vulkan
+ * device, and the descriptor set 1 that holds them: for image i, a storage image at binding 2i and its sampler at
+ * 2i + 1; for bufferObject.N, a storage buffer at 2 * images + N. Buffers are made once, zeroed, and kept until the
+ * pack is released, whatever the screen size does. The layout is made once
  * per pack load, before any pipeline is built against it; the images and the set are made again when the screen
  * size changes, since relative images follow it. They stay in the general layout for their whole life.
  */
@@ -56,6 +60,8 @@ public final class PackImages implements AutoCloseable {
     private final long linear;
     /** {image, allocation, view} per directive, in the directives' order. */
     private final List<long[]> images = new ArrayList<>();
+    /** {buffer, allocation} per buffer directive, in the directives' order; empty until the first allocate. */
+    private final List<long[]> buffers = new ArrayList<>();
     private long pool;
     private long set;
     private int width;
@@ -72,6 +78,7 @@ public final class PackImages implements AutoCloseable {
             for (ImageDirectives.Image image : directives.images()) {
                 count += image.sampler() == null ? 1 : 2;
             }
+            count += directives.buffers().size();
             VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
             int stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
             for (ImageDirectives.Image image : directives.images()) {
@@ -81,6 +88,10 @@ public final class PackImages implements AutoCloseable {
                     bindings.get().binding(2 * image.index() + 1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                         .descriptorCount(1).stageFlags(stages);
                 }
+            }
+            for (ImageDirectives.Buffer buffer : directives.buffers()) {
+                bindings.get().binding(bufferBinding(buffer)).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                    .descriptorCount(1).stageFlags(stages);
             }
             bindings.flip();
             LongBuffer out = stack.mallocLong(1);
@@ -100,6 +111,10 @@ public final class PackImages implements AutoCloseable {
             .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
             .addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).maxLod(0f), null, out), "a sampler");
         return out.get(0);
+    }
+
+    private int bufferBinding(ImageDirectives.Buffer buffer) {
+        return 2 * directives.images().size() + buffer.index();
     }
 
     /** Makes this pack's images current for the pipeline mixins. */
@@ -141,11 +156,19 @@ public final class PackImages implements AutoCloseable {
                 images.add(makeImage(stack, image, image.size(screenWidth, screenHeight), commands));
                 bytes += image.bytes(screenWidth, screenHeight);
             }
+            if (buffers.isEmpty()) {
+                for (ImageDirectives.Buffer buffer : directives.buffers()) {
+                    buffers.add(makeBuffer(stack, buffer, commands));
+                }
+            }
+            for (ImageDirectives.Buffer buffer : directives.buffers()) {
+                bytes += buffer.size();
+            }
             makeSet(stack);
         }
         VulkanExtras.barrier(commands);
-        AfterglowMod.LOGGER.info("Made the pack's {} images for {}x{} ({} MiB)", images.size(), screenWidth, screenHeight,
-            bytes >> 20);
+        AfterglowMod.LOGGER.info("Made the pack's {} images and {} buffers for {}x{} ({} MiB)", images.size(), buffers.size(),
+            screenWidth, screenHeight, bytes >> 20);
     }
 
     private void checkFits(int screenWidth, int screenHeight) throws PackException {
@@ -219,12 +242,36 @@ public final class PackImages implements AutoCloseable {
         return new long[] {vkImage, vmaAllocation, view.get(0)};
     }
 
+    /** A storage buffer, zeroed: packs count on a buffer starting at zero, as on Iris. */
+    private long[] makeBuffer(MemoryStack stack, ImageDirectives.Buffer buffer, VkCommandBuffer commands) throws PackException {
+        LongBuffer handle = stack.mallocLong(1);
+        PointerBuffer allocation = stack.mallocPointer(1);
+        int result = Vma.vmaCreateBuffer(device.vma(), VkBufferCreateInfo.calloc(stack).sType$Default().size(buffer.size())
+                .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE),
+            VmaAllocationCreateInfo.calloc(stack).usage(Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE), handle, allocation, null);
+        if (result != VK_SUCCESS) {
+            throw new PackException(ImageDirectives.BUFFER_PREFIX + buffer.index() + " (" + (buffer.size() >> 20)
+                + " MiB) could not be made: Vulkan error " + result, null, 0);
+        }
+        vkCmdFillBuffer(commands, handle.get(0), 0, VK_WHOLE_SIZE, 0);
+        return new long[] {handle.get(0), allocation.get(0)};
+    }
+
     private void makeSet(MemoryStack stack) throws PackException {
         int samplers = (int) directives.images().stream().filter(i -> i.sampler() != null).count();
-        VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(samplers > 0 ? 2 : 1, stack);
-        sizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(directives.images().size());
+        List<int[]> kinds = new ArrayList<>();
+        if (!directives.images().isEmpty()) {
+            kinds.add(new int[] {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, directives.images().size()});
+        }
         if (samplers > 0) {
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(samplers);
+            kinds.add(new int[] {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, samplers});
+        }
+        if (!buffers.isEmpty()) {
+            kinds.add(new int[] {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buffers.size()});
+        }
+        VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(kinds.size(), stack);
+        for (int k = 0; k < kinds.size(); k++) {
+            sizes.get(k).type(kinds.get(k)[0]).descriptorCount(kinds.get(k)[1]);
         }
         LongBuffer out = stack.mallocLong(1);
         check(vkCreateDescriptorPool(device.vkDevice(), VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
@@ -233,7 +280,7 @@ public final class PackImages implements AutoCloseable {
         check(vkAllocateDescriptorSets(device.vkDevice(), VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
             .descriptorPool(pool).pSetLayouts(stack.longs(setLayout)), out), "its descriptor set");
         set = out.get(0);
-        VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(directives.images().size() + samplers, stack);
+        VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(directives.images().size() + samplers + buffers.size(), stack);
         for (ImageDirectives.Image image : directives.images()) {
             long view = images.get(image.index())[2];
             writes.get().sType$Default().dstSet(set).dstBinding(2 * image.index()).descriptorCount(1)
@@ -246,6 +293,11 @@ public final class PackImages implements AutoCloseable {
                     .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(sampler).imageView(view)
                         .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
             }
+        }
+        for (int b = 0; b < buffers.size(); b++) {
+            writes.get().sType$Default().dstSet(set).dstBinding(bufferBinding(directives.buffers().get(b))).descriptorCount(1)
+                .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                .pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffers.get(b)[0]).offset(0).range(VK_WHOLE_SIZE));
         }
         vkUpdateDescriptorSets(device.vkDevice(), writes.flip(), null);
     }
@@ -301,7 +353,13 @@ public final class PackImages implements AutoCloseable {
         long layout = setLayout;
         long a = nearest;
         long b = linear;
+        List<long[]> oldBuffers = new ArrayList<>(buffers);
+        buffers.clear();
+        long vma = device.vma();
         VulkanExtras.destroyLater(() -> {
+            for (long[] buffer : oldBuffers) {
+                Vma.vmaDestroyBuffer(vma, buffer[0], buffer[1]);
+            }
             vkDestroyDescriptorSetLayout(vk, layout, null);
             vkDestroySampler(vk, a, null);
             vkDestroySampler(vk, b, null);
