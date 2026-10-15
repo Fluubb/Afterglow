@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The options of the loaded pack while a player is changing them: one set of values shared by every option
- * screen that is open over another, applied once, when the first of them is left.
+ * screen, kept by PackManager when the screens are closed, and applied only by an Apply button.
  */
 final class OptionEdits {
     static final int CHANGED = 0xFFFFFF55;
@@ -101,35 +101,13 @@ final class OptionEdits {
         packs.applyOptions(values);
     }
 
-    private long savedAt = Long.MIN_VALUE;
-
-    /**
-     * Asks for a name and keeps the values on the screen as a patch of the pack. It becomes the patch in use: the
-     * values are applied when the screens are left, as ever.
-     */
-    void savePatch(net.minecraft.client.gui.screens.Screen from) {
-        dev.afterglow.core.PatchStore store = packs.patches();
-        List<String> names = store.list(packName).stream().map(dev.afterglow.core.Patch::name).toList();
-        net.minecraft.client.Minecraft.getInstance().gui.setScreen(new PatchNameScreen(from, "Save Patch", "Save",
-            dev.afterglow.core.Patch.nextName(names), names, null, name -> {
-                try {
-                    store.save(new dev.afterglow.core.Patch(name, packName,
-                        dev.afterglow.core.Patch.settings(values, options)));
-                    packs.setActivePatch(name);
-                    savedAt = net.minecraft.util.Util.getMillis();
-                } catch (java.io.IOException | RuntimeException e) {
-                    AfterglowMod.LOGGER.error("Could not save the patch {} of {}", name, packName, e);
-                    savedAt = Long.MIN_VALUE + 1;
-                }
-            }));
-    }
-
-    /** The Save Patch button's label: says so for a few seconds after a patch is saved. */
-    Component savePatchLabel() {
-        if (savedAt == Long.MIN_VALUE + 1) {
-            return Component.literal("Could not save").withColor(0xFFFF6B6B);
+    /** True when the values differ from what the pack runs with: Apply has something to do. */
+    boolean pending() {
+        for (PackOptions.Option option : options) {
+            if (!value(option).equals(packs.optionValue(option))) {
+                return true;
+            }
         }
-        return net.minecraft.util.Util.getMillis() - savedAt < 2500 ? Component.literal("Saved ✓").withColor(PackList.ACCENT)
-            : Component.literal("Save Patch...");
+        return false;
     }
 }

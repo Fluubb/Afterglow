@@ -33,11 +33,12 @@ final class PackOptionsScreen extends Screen {
     private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
     private final Screen parent;
     private final OptionEdits edits;
-    /** True when leaving this screen applies the changes; false when a screen under it does. */
+    /** True when this is the pack's only options screen (Done); false over the pack's own screens (Back). */
     private final boolean applies;
     private OptionList list;
     private EditBox search;
-    private Button savePatch;
+    private Button apply;
+    private StringWidget heading;
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
 
     PackOptionsScreen(Screen parent, OptionEdits edits, boolean applies) {
@@ -52,7 +53,7 @@ final class PackOptionsScreen extends Screen {
     protected void init() {
         LinearLayout header = layout.addToHeader(LinearLayout.vertical().spacing(4));
         header.defaultCellSetting().alignHorizontallyCenter();
-        header.addChild(new StringWidget(title, font));
+        heading = header.addChild(new StringWidget(title, font));
         search = header.addChild(new EditBox(font, 0, 0, 200, 15, Component.empty()));
         search.setHint(Component.literal("Search..."));
         search.setResponder(text -> {
@@ -68,7 +69,10 @@ final class PackOptionsScreen extends Screen {
             edits.resetAll();
             list.show(search.getValue());
         }, 110));
-        savePatch = buttons.addChild(FlatWidgets.button(edits.savePatchLabel(), button -> edits.savePatch(this), 110));
+        apply = buttons.addChild(FlatWidgets.accentButton(Component.literal("Apply"), button -> {
+            edits.apply();
+            list.show(search.getValue());
+        }, 110));
         buttons.addChild(FlatWidgets.button(applies ? CommonComponents.GUI_DONE : CommonComponents.GUI_BACK, button -> onClose(), 110));
         layout.visitWidgets(this::addRenderableWidget);
         repositionElements();
@@ -99,16 +103,16 @@ final class PackOptionsScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        savePatch.setMessage(edits.savePatchLabel());
+        boolean pending = edits.pending();
+        apply.active = pending;
+        heading.setMessage(pending ? title.copy().append(Component.literal(" (not applied)").withColor(OptionEdits.CHANGED)) : title);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
     }
 
     @Override
     public void onClose() {
-        if (applies) {
-            edits.apply();
-        }
+        // Changes are kept, not applied: only Apply applies them (see PackManager.edits).
         minecraft.gui.setScreen(parent);
     }
 

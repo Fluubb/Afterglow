@@ -40,7 +40,8 @@ final class PackPagesScreen extends Screen {
     private final java.util.Map<AbstractWidget, Component[]> comments = new java.util.IdentityHashMap<>();
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
     private Grid grid;
-    private Button savePatch;
+    private Button apply;
+    private net.minecraft.client.gui.components.StringWidget heading;
 
     PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
         super(Component.literal(pageName.equals(PackScreens.MAIN) ? "Options of " + edits.packName : edits.labels.screen(pageName)));
@@ -53,7 +54,7 @@ final class PackPagesScreen extends Screen {
 
     @Override
     protected void init() {
-        layout.addTitleHeader(title, font);
+        heading = layout.addToHeader(new net.minecraft.client.gui.components.StringWidget(title, font));
         grid = layout.addToContents(new Grid(minecraft));
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
         if (main) {
@@ -63,7 +64,10 @@ final class PackPagesScreen extends Screen {
                 edits.resetAll();
                 refresh();
             }, 90));
-            savePatch = buttons.addChild(FlatWidgets.button(edits.savePatchLabel(), button -> edits.savePatch(this), 90));
+            apply = buttons.addChild(FlatWidgets.accentButton(Component.literal("Apply"), button -> {
+                edits.apply();
+                refresh();
+            }, 90));
             buttons.addChild(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 90));
         } else {
             buttons.addChild(FlatWidgets.button(CommonComponents.GUI_BACK, button -> onClose(), 200));
@@ -94,8 +98,12 @@ final class PackPagesScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        if (savePatch != null) {
-            savePatch.setMessage(edits.savePatchLabel());
+        boolean pending = edits.pending();
+        if (apply != null) {
+            apply.active = pending;
+        }
+        if (heading != null) {
+            heading.setMessage(main && pending ? title.copy().append(Component.literal(" (not applied)").withColor(OptionEdits.CHANGED)) : title);
         }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
@@ -103,9 +111,7 @@ final class PackPagesScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (main) {
-            edits.apply();
-        }
+        // Changes are kept, not applied: only Apply applies them (see PackManager.edits).
         minecraft.gui.setScreen(parent);
     }
 

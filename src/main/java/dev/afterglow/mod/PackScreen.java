@@ -389,6 +389,8 @@ final class PackScreen extends Screen implements PackList.Host {
         toggle.active = !list.isEmpty();
         settings.active = on && selected != null && !list.selectedMissing();
         boolean current = selected != null && selected.equals(packs.currentPack());
+        // Changes made on the options screens and not applied are kept; the dot says so.
+        settings.setMessage(Component.literal(current && packs.hasUnappliedEdits() ? "Pack Settings... •" : "Pack Settings..."));
         if (patch != null) {
             // On a patch, the second button keeps the options in use in it again.
             savePatch.setMessage(Component.literal("Update Patch"));

@@ -474,9 +474,23 @@ public final class PackManager {
         optionsOf = packName;
     }
 
-    /** The loaded pack's options, to be changed on a screen and applied when it is left. */
+    /**
+     * Changes made on the options screens and not applied: kept when the screens are closed, until Apply, another
+     * pack or a patch is chosen, or the game closes.
+     */
+    private OptionEdits keptEdits;
+
+    /** The loaded pack's options as the screens change them: the ones kept from before, if they are this pack's. */
     OptionEdits edits() {
-        return new OptionEdits(this, packName, loadedOptions, loadedValues, loadedLabels, loadedScreens);
+        if (keptEdits == null || !keptEdits.packName.equals(packName)) {
+            keptEdits = new OptionEdits(this, packName, loadedOptions, loadedValues, loadedLabels, loadedScreens);
+        }
+        return keptEdits;
+    }
+
+    /** True when the pack in use has option changes on its screens that are not applied. */
+    boolean hasUnappliedEdits() {
+        return keptEdits != null && keptEdits.packName.equals(packName) && optionsOf.equals(packName) && keptEdits.pending();
     }
 
     /** The pack's own main options screen when it lays one out, else the list of all its options. */
@@ -588,6 +602,8 @@ public final class PackManager {
         }
         applyOptions(patch.values());
         setActivePatch(patch.name());
+        // The patch's options replace whatever was being changed on the screens.
+        keptEdits = null;
         return true;
     }
 
@@ -624,6 +640,7 @@ public final class PackManager {
             // A patch is for one pack: another pack runs its own options.
             config.patch = "";
             config.patchPack = "";
+            keptEdits = null;
         }
         if (IrisCompat.INSTALLED) {
             try {
