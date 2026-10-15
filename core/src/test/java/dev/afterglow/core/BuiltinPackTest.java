@@ -60,6 +60,13 @@ class BuiltinPackTest {
     }
 
     @Test
+    void hasItsOwnWater() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of());
+        assertTrue(compiled.gbufferPrograms().stream().anyMatch(p -> p.programName().equals("gbuffers_water")),
+            "gbuffers_water among " + compiled.gbufferPrograms().size() + " gbuffer programs");
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));
