@@ -15,8 +15,10 @@ import java.util.Map;
 public final class AfterglowConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    /** File or folder name inside shaderpacks/. Empty means no pack. */
-    public String pack = "";
+    /** File or folder name inside shaderpacks/, or afterglow:default for the built-in pack. Empty means no pack. */
+    public String pack = dev.afterglow.core.BuiltinPack.NAME;
+    /** With Iris installed: the built-in pack was chosen here, and Iris's own choice is left for OpenGL. */
+    public boolean builtinOverIris = false;
     public boolean enabled = true;
     /** Key codes as used by InputConstants (SDL scancodes). 66 is F9, 67 is F10. */
     public int reloadKey = 66;

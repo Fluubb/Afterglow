@@ -116,7 +116,7 @@ public final class PackManager {
 
     /** Whether a loaded pack draws: Afterglow's own switch, and Iris's when the choice is Iris's. */
     private boolean on() {
-        return config.enabled && (selection == null || selection.enabled());
+        return config.enabled && (selection == null || config.builtinOverIris || selection.enabled());
     }
 
     /**
@@ -125,15 +125,15 @@ public final class PackManager {
      */
     private void readSelection() {
         selection = IrisCompat.INSTALLED ? IrisSelection.read(irisFile, shaderpacks) : null;
-        if (selection == null) {
-            packName = config.pack;
+        if (selection == null || config.builtinOverIris) {
+            packName = selection == null ? config.pack : dev.afterglow.core.BuiltinPack.NAME;
             options = config.options;
         } else {
             packName = selection.pack();
             options = new java.util.LinkedHashMap<>(selection.options());
             options.putAll(config.options);
         }
-        irisStamp = IrisSelection.stamp(irisFile, shaderpacks, packName);
+        irisStamp = IrisSelection.stamp(irisFile, shaderpacks, selection == null ? "" : selection.pack());
     }
 
     /** Once a second or so: has the player changed the pack, its options or the switch in Iris? */
@@ -142,7 +142,7 @@ public final class PackManager {
             return;
         }
         framesSincePoll = 0;
-        if (IrisSelection.stamp(irisFile, shaderpacks, packName) == irisStamp) {
+        if (IrisSelection.stamp(irisFile, shaderpacks, selection == null ? "" : selection.pack()) == irisStamp) {
             return;
         }
         IrisSelection before = selection;
@@ -430,7 +430,26 @@ public final class PackManager {
 
     /** The packs in the shaderpacks folder. */
     List<String> availablePacks() {
-        return dev.afterglow.core.PackList.find(shaderpacks);
+        List<String> found = dev.afterglow.core.PackList.find(shaderpacks);
+        if (dev.afterglow.mod.vulkan.VulkanExtras.device() == null) {
+            return found;
+        }
+        List<String> all = new java.util.ArrayList<>(found.size() + 1);
+        all.add(dev.afterglow.core.BuiltinPack.NAME);
+        all.addAll(found);
+        return all;
+    }
+
+    /** Opens a pack by the name it is chosen by: the built-in pack from the mod, any other from shaderpacks/. */
+    private PackFiles openPack(String name) throws IOException, PackException {
+        if (dev.afterglow.core.BuiltinPack.isBuiltin(name)) {
+            java.nio.file.Path root = BuiltinPackFiles.root();
+            if (root == null) {
+                throw new PackException("the built-in pack is missing from this copy of Afterglow", null, 0);
+            }
+            return PackFiles.open(root);
+        }
+        return PackFiles.openNamed(shaderpacks, name);
     }
 
     /** The shaderpacks folder in the game directory. */
@@ -458,7 +477,7 @@ public final class PackManager {
         if (packName.isEmpty() || optionsOf.equals(packName)) {
             return;
         }
-        try (PackFiles files = PackFiles.openNamed(shaderpacks, packName)) {
+        try (PackFiles files = openPack(packName)) {
             setOptions(dev.afterglow.core.PackOptions.read(files), files);
         } catch (IOException | PackException | RuntimeException e) {
             AfterglowMod.LOGGER.warn("Could not read the options of {}", packName, e);
@@ -524,7 +543,7 @@ public final class PackManager {
         for (dev.afterglow.core.PackOptions.Option option : loadedOptions) {
             config.options.remove(option.name());
         }
-        if (IrisCompat.INSTALLED && selection != null) {
+        if (IrisCompat.INSTALLED && selection != null && !dev.afterglow.core.BuiltinPack.isBuiltin(packName)) {
             try {
                 IrisSelection.writeOptions(shaderpacks, packName, changed);
             } catch (IOException | RuntimeException e) {
@@ -614,7 +633,7 @@ public final class PackManager {
         if (pack.equals(packName) && optionsOf.equals(packName)) {
             return new OptionCatalog(loadedOptions, loadedLabels);
         }
-        try (PackFiles files = PackFiles.openNamed(shaderpacks, pack)) {
+        try (PackFiles files = openPack(pack)) {
             return new OptionCatalog(dev.afterglow.core.PackOptions.read(files).options(), dev.afterglow.core.PackLabels.read(files));
         } catch (IOException | PackException | RuntimeException e) {
             AfterglowMod.LOGGER.warn("Could not read the options of {}", pack, e);
@@ -642,7 +661,8 @@ public final class PackManager {
             config.patchPack = "";
             keptEdits = null;
         }
-        if (IrisCompat.INSTALLED) {
+        boolean builtin = dev.afterglow.core.BuiltinPack.isBuiltin(pack);
+        if (IrisCompat.INSTALLED && !builtin) {
             try {
                 IrisSelection.write(irisFile, pack, enabled);
             } catch (IOException | RuntimeException e) {
@@ -650,8 +670,10 @@ public final class PackManager {
                 pendingMessage = "the choice could not be saved for Iris: " + e.getMessage() + " (see the log)";
                 return;
             }
+            config.builtinOverIris = false;
         } else {
             config.pack = pack;
+            config.builtinOverIris = IrisCompat.INSTALLED && builtin;
         }
         if (!configUnreadable) {
             config.save(configFile);
@@ -794,7 +816,7 @@ public final class PackManager {
     private void loadPack(String dimension, boolean customImages) throws PackException, IOException {
         loadedCompiled = null;
         loadedWithImages = customImages;
-        try (PackFiles files = PackFiles.openNamed(shaderpacks, packName);
+        try (PackFiles files = openPack(packName);
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
             ShaderPack pack = ShaderPackLoader.load(packName, files,

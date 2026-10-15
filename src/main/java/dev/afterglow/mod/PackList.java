@@ -131,6 +131,8 @@ final class PackList extends AbstractScrollArea {
         }
         // In the order of the names shown, so a pack that gives its own title sits where a player looks for it.
         packs.sort(java.util.Comparator.comparing((Pack pack) -> pack.shownName, String.CASE_INSENSITIVE_ORDER));
+        // The built-in pack first; the sort is stable, so the others keep their order.
+        packs.sort(java.util.Comparator.comparing((Pack pack) -> !dev.afterglow.core.BuiltinPack.isBuiltin(pack.name)));
         if (!applied.isEmpty() && !names.contains(applied)) {
             packs.add(new Pack(applied, true, "", -1, null, 0, 0));
         }
@@ -242,8 +244,12 @@ final class PackList extends AbstractScrollArea {
     }
 
     private Pack read(String name) {
-        Path pack = folder.resolve(name);
-        String kind = java.nio.file.Files.isDirectory(pack) ? "Folder" : "ZIP";
+        boolean builtin = dev.afterglow.core.BuiltinPack.isBuiltin(name);
+        Path pack = builtin ? BuiltinPackFiles.root() : folder.resolve(name);
+        if (pack == null) {
+            return new Pack(name, true, "", -1, null, 0, 0);
+        }
+        String kind = builtin ? "Built-in" : java.nio.file.Files.isDirectory(pack) ? "Folder" : "ZIP";
         long size = PackDetails.size(pack);
         Identifier thumbnail = null;
         int thumbWidth = 0;
