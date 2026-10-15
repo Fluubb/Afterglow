@@ -21,6 +21,29 @@ class UniformLayoutTest {
     }
 
     @Test
+    void theCameraAsAWholeBlockAndAFraction() {
+        Vector3f v = new Vector3f(1, 2, 3);
+        Matrix4f m = new Matrix4f();
+        FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
+            64f, 0.25f, new Vector3f(-54.25f, 65.5f, -88.75f), new Vector3f(-54.5f, 65.5f, -88f), v, v, v, v, v, v, m, m, m, m, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m,
+            new GameValues(0.5f, 0.25f, 0f, 3, 7, 0.7f, 1));
+        UniformLayout l = UniformLayout.STANDARD;
+        ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
+        l.write(s, buf);
+        int i = l.offsetOf("cameraPositionInt");
+        assertArrayEquals(new int[] {-55, 65, -89}, new int[] {buf.getInt(i), buf.getInt(i + 4), buf.getInt(i + 8)});
+        int f = l.offsetOf("cameraPositionFract");
+        assertArrayEquals(new float[] {0.75f, 0.5f, 0.25f}, new float[] {buf.getFloat(f), buf.getFloat(f + 4), buf.getFloat(f + 8)});
+        int pi = l.offsetOf("previousCameraPositionInt");
+        assertArrayEquals(new int[] {-55, 65, -88}, new int[] {buf.getInt(pi), buf.getInt(pi + 4), buf.getInt(pi + 8)});
+        int pf = l.offsetOf("previousCameraPositionFract");
+        assertArrayEquals(new float[] {0.5f, 0.5f, 0f}, new float[] {buf.getFloat(pf), buf.getFloat(pf + 4), buf.getFloat(pf + 8)});
+        assertTrue(l.glslBlock().contains("    ivec3 afterglow_u_cameraPositionInt;\n"));
+        assertTrue(l.offsetOf("cameraPositionInt") > l.offsetOf("biome_precipitation"), "appended: no earlier member moves");
+    }
+
+    @Test
     void offsetsFollowStd140() {
         UniformLayout l = UniformLayout.STANDARD;
         assertEquals(0, l.offsetOf("viewWidth"));
@@ -41,8 +64,9 @@ class UniformLayoutTest {
         assertEquals(928, l.offsetOf("afterglowViewBob"));
         assertEquals(1056, l.offsetOf("blindness"));
         assertEquals(1068, l.offsetOf("moonPhase"));
-        assertEquals(1088, l.offsetOf("afterglowCustom0"), "vec4 aligns to 16");
-        assertEquals(1088 + 64 * 16, l.size());
+        assertEquals(1088, l.offsetOf("cameraPositionInt"), "ivec3 aligns to 16");
+        assertEquals(1152, l.offsetOf("afterglowCustom0"), "vec4 aligns to 16; the pool follows every named member");
+        assertEquals(1152 + 64 * 16, l.size());
     }
 
     @Test

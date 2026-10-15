@@ -18,7 +18,8 @@ public final class UniformLayout {
     public static final String MEMBER_PREFIX = "afterglow_u_";
 
     private enum Type {
-        FLOAT("float", 4, 4), INT("int", 4, 4), IVEC2("ivec2", 8, 8), VEC3("vec3", 12, 16), VEC4("vec4", 16, 16), MAT4("mat4", 64, 16);
+        FLOAT("float", 4, 4), INT("int", 4, 4), IVEC2("ivec2", 8, 8), IVEC3("ivec3", 12, 16), VEC3("vec3", 12, 16),
+        VEC4("vec4", 16, 16), MAT4("mat4", 64, 16);
 
         final String glsl;
         final int size;
@@ -118,10 +119,25 @@ public final class UniformLayout {
         addGlobal("biome", Type.INT, state -> state.game().biome());
         addGlobal("temperature", Type.FLOAT, state -> state.game().temperature());
         addGlobal("biome_precipitation", Type.INT, state -> state.game().precipitation());
+        // Slice 28: the camera as a whole block and the fraction of one, as Iris gives them; packs that keep a volume
+        // of voxels around the camera place it with these.
+        add("cameraPositionInt", Type.IVEC3, state -> wholeBlock(state.cameraPosition()));
+        add("previousCameraPositionInt", Type.IVEC3, state -> wholeBlock(state.previousCameraPosition()));
+        add("cameraPositionFract", Type.VEC3, state -> fraction(state.cameraPosition()));
+        add("previousCameraPositionFract", Type.VEC3, state -> fraction(state.previousCameraPosition()));
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);
         }
+    }
+
+    private static org.joml.Vector3i wholeBlock(Vector3fc position) {
+        return new org.joml.Vector3i((int) Math.floor(position.x()), (int) Math.floor(position.y()), (int) Math.floor(position.z()));
+    }
+
+    private static Vector3fc fraction(Vector3fc position) {
+        return new org.joml.Vector3f(position.x() - (float) Math.floor(position.x()), position.y() - (float) Math.floor(position.y()),
+            position.z() - (float) Math.floor(position.z()));
     }
 
     private void addGlobal(String name, Type type, Function<FrameState, Object> value) {
@@ -213,6 +229,12 @@ public final class UniformLayout {
                     Vector2ic v = (Vector2ic) value;
                     buffer.putInt(f.offset(), v.x());
                     buffer.putInt(f.offset() + 4, v.y());
+                }
+                case IVEC3 -> {
+                    org.joml.Vector3ic v = (org.joml.Vector3ic) value;
+                    buffer.putInt(f.offset(), v.x());
+                    buffer.putInt(f.offset() + 4, v.y());
+                    buffer.putInt(f.offset() + 8, v.z());
                 }
                 case VEC3 -> {
                     Vector3fc v = (Vector3fc) value;
