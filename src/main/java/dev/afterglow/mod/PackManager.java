@@ -443,6 +443,9 @@ public final class PackManager {
     /** Opens a pack by the name it is chosen by: the built-in pack from the mod, any other from shaderpacks/. */
     private PackFiles openPack(String name) throws IOException, PackException {
         if (dev.afterglow.core.BuiltinPack.isBuiltin(name)) {
+            if (breakBuiltin()) {
+                throw new PackException("broken on purpose (-Dafterglow.breakBuiltin)", null, 0);
+            }
             java.nio.file.Path root = BuiltinPackFiles.root();
             if (root == null) {
                 throw new PackException("the built-in pack is missing from this copy of Afterglow", null, 0);
@@ -656,6 +659,7 @@ public final class PackManager {
         boolean wasOn = on();
         config.enabled = enabled;
         if (packChanged) {
+            fallbackFor = null;
             // A patch is for one pack: another pack runs its own options.
             config.patch = "";
             config.patchPack = "";
@@ -701,6 +705,14 @@ public final class PackManager {
         String dimension = currentDimension();
         loadedDimension = dimension;
         closeRunner();
+        String failedReason = fallbackFor;
+        fallbackFor = null;
+        fallback = false;
+        if (failedReason != null && !packName.isEmpty() && !standingBy) {
+            // Keeps the failure as the screen's problem line, with the built-in pack running.
+            runFallback(dimension, failedReason);
+            return;
+        }
         problem = null;
         problemPack = packName;
         if (packName.isEmpty() || standingBy) {
@@ -723,7 +735,7 @@ public final class PackManager {
         packUsesImages = false;
         packWantsBuffers = false;
         try {
-            loadPack(dimension, customImages);
+            loadPack(packName, options, dimension, customImages);
             String trouble = customImages ? imagesTrouble() : null;
             if (trouble != null) {
                 retryWithoutImages(dimension, trouble);
@@ -778,7 +790,7 @@ public final class PackManager {
         AfterglowMod.LOGGER.warn("Pack {} runs without its own images: {}", packName, reason);
         problem = null;
         try {
-            loadPack(dimension, false);
+            loadPack(packName, options, dimension, false);
             pendingMessage = withoutImagesNote(reason, buffers);
             problem = problem == null ? "Runs without its own images: " + reason : problem;
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
@@ -812,15 +824,19 @@ public final class PackManager {
         fail(reason, cause);
     }
 
-    /** Reads, compiles and starts the pack; customImages decides whether it is told it has its own images. */
-    private void loadPack(String dimension, boolean customImages) throws PackException, IOException {
+    /**
+     * Reads, compiles and starts a pack: the one chosen, or the built-in pack in its place. customImages decides
+     * whether it is told it has its own images. Only the chosen pack's options are shown on the screens.
+     */
+    private void loadPack(String name, java.util.Map<String, String> overrides, String dimension, boolean customImages)
+            throws PackException, IOException {
         loadedCompiled = null;
         loadedWithImages = customImages;
-        try (PackFiles files = openPack(packName);
+        try (PackFiles files = openPack(name);
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
-            ShaderPack pack = ShaderPackLoader.load(packName, files,
-                new LoadContext(dimension, options, StandardMacros.build(config, customImages)));
+            ShaderPack pack = ShaderPackLoader.load(name, files,
+                new LoadContext(dimension, overrides, StandardMacros.build(config, customImages)));
             if (customImages) {
                 packUsesImages = !pack.images().images().isEmpty() || !pack.computePrograms().isEmpty();
                 packWantsBuffers = !pack.images().buffers().isEmpty();
@@ -828,12 +844,14 @@ public final class PackManager {
             long readMs = (System.nanoTime() - start) / 1_000_000;
             // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.
             for (String warning : pack.warnings()) {
-                AfterglowMod.LOGGER.warn("Pack {}: {}", packName, warning);
+                AfterglowMod.LOGGER.warn("Pack {}: {}", name, warning);
             }
             // The options are known once the pack is read: report them even if a program then fails to compile,
             // because switching an option off is how a player gets past a feature Afterglow lacks.
-            writeOptionReport(pack);
-            setOptions(pack.options(), files);
+            if (name.equals(packName)) {
+                writeOptionReport(pack);
+                setOptions(pack.options(), files);
+            }
             List<String> rejected = pack.warnings().stream().filter(w -> w.startsWith("option ")).toList();
             if (!rejected.isEmpty()) {
                 pendingWarning = rejected.size() == 1 ? rejected.get(0)
@@ -845,7 +863,7 @@ public final class PackManager {
                 compiled = PackCompiler.compile(pack, timed, VanillaIncludes.load());
             } finally {
                 AfterglowMod.LOGGER.info("Read pack {} for {} (folder '{}') in {} ms ({} ms reading, the rest rewriting and validating; {} sources validated in {} ms of processor time, {} repeats)",
-                    packName, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs,
+                    name, dimension, pack.folder(), (System.nanoTime() - start) / 1_000_000, readMs,
                     timed.validated.get(), timed.nanos.get() / 1_000_000, timed.repeats.get());
             }
             loadedCompiled = compiled;
@@ -861,27 +879,27 @@ public final class PackManager {
                 if (pack.warnings().contains(warning)) {
                     continue;
                 }
-                AfterglowMod.LOGGER.warn("Pack {}: {}", packName, warning);
+                AfterglowMod.LOGGER.warn("Pack {}: {}", name, warning);
             }
             for (String warning : compiled.blockProperties().warnings()) {
-                AfterglowMod.LOGGER.warn("Pack {}: {}", packName, warning);
+                AfterglowMod.LOGGER.warn("Pack {}: {}", name, warning);
             }
             if (!compiled.unknownUniforms().isEmpty()) {
                 AfterglowMod.LOGGER.warn("Pack {} reads uniforms Afterglow does not provide (they are zero): {}",
-                    packName, compiled.unknownUniforms());
+                    name, compiled.unknownUniforms());
             }
-            AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", packName, compiled.programs().size());
-            pendingMessage = "loaded " + packName;
+            AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", name, compiled.programs().size());
+            pendingMessage = "loaded " + name;
             if (compiled.gbufferError() != null) {
-                AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", packName, compiled.gbufferError());
-                pendingMessage = "loaded " + packName + " without its gbuffer programs: " + compiled.gbufferError()
+                AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", name, compiled.gbufferError());
+                pendingMessage = "loaded " + name + " without its gbuffer programs: " + compiled.gbufferError()
                     + " (see the log)";
                 problem = "Runs without its gbuffer programs: " + compiled.gbufferError();
             }
             String shadowProblem = compiled.shadowError() != null ? compiled.shadowError() : runner.shadowFailure();
             if (shadowProblem != null) {
-                AfterglowMod.LOGGER.warn("Pack {} runs without its shadow pass: {}", packName, shadowProblem);
-                pendingMessage = "loaded " + packName + " without its shadow pass: " + shadowProblem + " (see the log)";
+                AfterglowMod.LOGGER.warn("Pack {} runs without its shadow pass: {}", name, shadowProblem);
+                pendingMessage = "loaded " + name + " without its shadow pass: " + shadowProblem + " (see the log)";
                 problem = problem == null ? "Runs without its shadow pass: " + shadowProblem
                     : problem + "; and without its shadow pass: " + shadowProblem;
             }
@@ -896,6 +914,44 @@ public final class PackManager {
         pendingMessage = "pack " + packName + " failed: " + reason + " (see the log)";
         problem = "Failed: " + reason;
         problemPack = packName;
+        // The built-in pack runs in its place from the next reload, which may be this frame's: never mid-frame.
+        if (!dev.afterglow.core.BuiltinPack.isBuiltin(packName) && dev.afterglow.mod.vulkan.VulkanExtras.device() != null) {
+            fallbackFor = reason;
+            reloadRequested = true;
+        }
+    }
+
+    /** Set when a chosen pack failed: the next reload runs the built-in pack in its place, once. */
+    private String fallbackFor;
+    /** True while the built-in pack runs in place of a chosen pack that failed. */
+    private boolean fallback;
+
+    boolean runningFallback() {
+        return fallback;
+    }
+
+    /** -Dafterglow.breakBuiltin=true: the built-in pack fails to load, to check the last resort. */
+    private static boolean breakBuiltin() {
+        return Boolean.getBoolean("afterglow.breakBuiltin");
+    }
+
+    /** Runs the built-in pack in place of the chosen one that failed for reason; if it fails too, no pack runs. */
+    private void runFallback(String dimension, String reason) {
+        try {
+            loadPack(dev.afterglow.core.BuiltinPack.NAME, java.util.Map.of(), dimension, dev.afterglow.mod.vulkan.VulkanExtras.supported());
+            fallback = true;
+            AfterglowMod.LOGGER.warn("Pack {} failed; Afterglow Default runs in its place", packName);
+            pendingMessage = "pack " + packName + " failed: " + reason + "; running Afterglow Default instead (see the log)";
+            problem = "Failed: " + reason + ". Afterglow Default runs in its place.";
+            problemPack = packName;
+        } catch (PackException | IOException | RuntimeException | LinkageError e) {
+            AfterglowMod.LOGGER.error("The built-in pack failed as well", e);
+            closeRunner();
+            activeTable = BlockProperties.EMPTY;
+            BlockIds.clear();
+            problem = "Failed: " + reason;
+            problemPack = packName;
+        }
     }
 
     /** What went wrong when the pack in use was last loaded, or null: shown on the shader pack screen. */
