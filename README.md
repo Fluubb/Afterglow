@@ -270,19 +270,39 @@ On Vulkan, a pack can have images of its own and compute programs, as on Iris:
   then also presents itself as Iris (`IS_IRIS`, `IRIS_VERSION` 11107), since packs only use their images on Iris; BSL
   and Photon take their Iris paths then as well. On OpenGL nothing of this is defined, a pack's image lines are
   ignored with a warning and its compute programs are not run, so a pack behaves there as before.
-- Storage buffers (`bufferObject.N`, `buffer` blocks in the sources) and `customTexture.NAME` are not supported yet.
-- When the images cannot be made (larger than the graphics card allows, more than three quarters of its memory, a
-  format it cannot store) or a program using them fails, the pack is loaded again without them, and chat says
-  why. The images are made again when the window changes size, and released when the pack is reloaded or changed.
+- Storage buffers: `bufferObject.N = SIZE` (N from 0 to 15, SIZE in bytes or a macro) makes a buffer that a
+  `layout(std430, binding = N) buffer` block in any program (shadow, gbuffer, composite, compute) reads and writes.
+  Buffers start at zero and keep what is written into them from frame to frame and across window resizes, as on
+  Iris; `IRIS_FEATURE_SSBO` is defined with `IRIS_FEATURE_CUSTOM_IMAGES`. A buffer block whose binding has no
+  `bufferObject` line stops the program and names the block. Screen-relative buffers (`bufferObject.N = SIZE true
+  X Y`) are not supported yet. On OpenGL buffer lines are ignored with a warning, like image lines.
+- Custom textures, on both renderers: `customTexture.NAME = path` binds a PNG of the pack under the sampler name NAME
+  in every program, and `customTexture.NAME = namespace:path` a texture the game has loaded, such as
+  `minecraft:textures/atlas/blocks.png`, the block atlas as it is when the program runs. A custom texture wins over a
+  built-in sampler of the same name. Raw textures (`customTexture.NAME = path TEXTURE_2D ...`) are not supported yet.
+  `atlasSize` gives the block atlas's size.
+- When the images or buffers cannot be made (larger than the graphics card allows, more than three quarters of its
+  memory, a format it cannot store, a buffer beyond its largest storage buffer) or a program using them fails, the
+  pack is loaded again without them, and chat says why. The images are made again when the window changes size, and
+  everything is released when the pack is reloaded or changed.
 
 **Complementary's colored lighting** ("Colored Lighting" on its Performance screen, `COLORED_LIGHTING`) works on
 Vulkan: the light of each block takes its colour and spreads from it, through the pack's voxel image and its
 `shadowcomp` flood fill. It is on in the Very High profile (192) and can be set by hand from 128 to 1024. Its images
 take 18 bytes a voxel: 128 needs 18 MiB, 192 61 MiB, 256 144 MiB, 384 486 MiB, 512 1152 MiB, 768 2592 MiB and 1024
-4608 MiB. The Ultra and Complementary profiles also turn on world-space reflections, which need storage buffers:
-with those the pack runs without its images (no colored lighting) and chat says so. Seen by the user in a scene of
+4608 MiB. Seen by the user in a scene of
 amethyst, glowstone, sea lantern, soul and lava lights, standing and in motion; BSL, which now takes its Iris paths
 on Vulkan, was tried by the user as well and works.
+
+**Complementary's world-space reflections** (`WORLD_SPACE_REFLECTIONS`, on in the Ultra and Complementary profiles)
+work on Vulkan as well: the shadow program stores every block face it draws in a storage buffer and two more images,
+and water and smooth surfaces reflect the world from them, including what is off screen, with the block atlas read
+through a custom texture. On top of the colored-lighting images they take a buffer of 48.5 MiB at 128, 108.9 MiB at
+192, 193.5 MiB at 256, 435 MiB at 384 and 773 MiB from 512 on, plus their two images; the Ultra profile (256, with
+puddles) took 345 MiB in all, and 512 with reflections 1957 MiB. At 854x480 a frame took about 5.2 ms at Ultra
+against 3.6 ms at High (Ultra also raises other settings). Seen by the lake, by day and night, also with Sodium.
+The player's own reflection (`WORLD_SPACE_PLAYER_REF`, off by default) has not been tried. On OpenGL the pack stops
+at Ultra as at High, on the 12 texture units the game's OpenGL renderer has.
 
 ## Trying real packs
 
