@@ -12,7 +12,7 @@ import net.minecraft.SharedConstants;
 final class StandardMacros {
     private StandardMacros() {}
 
-    static Map<String, String> build(AfterglowConfig config) {
+    static Map<String, String> build(AfterglowConfig config, boolean customImages) {
         Map<String, String> macros = new LinkedHashMap<>();
         macros.put("MC_VERSION", String.valueOf(versionNumber(SharedConstants.getCurrentVersion().name())));
         macros.put("MC_GL_VERSION", "450");
@@ -30,6 +30,10 @@ final class StandardMacros {
 
         macros.putAll(RenderStage.macros());
         GameReadings.biomeNumbers().forEach((name, number) -> macros.put("BIOME_" + name, String.valueOf(number)));
+
+        if (customImages) {
+            macros.put(dev.afterglow.core.IrisFeatures.CUSTOM_IMAGES, "");
+        }
 
         config.undefines.forEach(macros::remove);
         macros.putAll(config.defines);

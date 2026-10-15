@@ -653,6 +653,8 @@ public final class PackManager {
         }
     }
 
+    private boolean vulkanExtrasLogged;
+
     private void reload() {
         framesWithPack = 0;
         reloadRequested = false;
@@ -670,8 +672,14 @@ public final class PackManager {
         try (PackFiles files = PackFiles.openNamed(shaderpacks, packName);
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
+            boolean customImages = dev.afterglow.mod.vulkan.VulkanExtras.supported();
+            if (!vulkanExtrasLogged) {
+                vulkanExtrasLogged = true;
+                AfterglowMod.LOGGER.info("Vulkan storage writes from shaders: {}; a pack's own images and compute programs are {}",
+                    customImages, customImages ? "available" : "not available");
+            }
             ShaderPack pack = ShaderPackLoader.load(packName, files,
-                new LoadContext(dimension, options, StandardMacros.build(config)));
+                new LoadContext(dimension, options, StandardMacros.build(config, customImages)));
             long readMs = (System.nanoTime() - start) / 1_000_000;
             // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.
             for (String warning : pack.warnings()) {
