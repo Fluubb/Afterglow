@@ -48,6 +48,15 @@ class ImageLoadTest {
     }
 
     @Test
+    void withoutTheFeatureBuffersAreIgnoredWithAWarning(@TempDir Path tmp) throws Exception {
+        pack(tmp);
+        write(tmp, "shaders/shaders.properties", "bufferObject.0 = 64\n");
+        ShaderPack p = load(tmp, Map.of());
+        assertTrue(p.images().buffers().isEmpty());
+        assertTrue(p.warnings().stream().anyMatch(w -> w.contains("bufferObject.0") && w.contains("ignored")), p.warnings().toString());
+    }
+
+    @Test
     void aMissingRequiredFeatureFailsTheLoad(@TempDir Path tmp) throws Exception {
         pack(tmp);
         write(tmp, "shaders/shaders.properties", "iris.features.required = SSBO\n");

@@ -8,6 +8,9 @@ varying vec2 texcoord;
 varying vec4 tint;
 #ifdef IRIS_FEATURE_CUSTOM_IMAGES
 writeonly uniform uimage3D voxel_img;
+layout(std430, binding = 0) buffer counter {
+    uint faces;
+} faceCount;
 #endif
 
 void main() {
@@ -22,6 +25,7 @@ void main() {
         ivec3 voxel = ivec3(floor(scene + fract(cameraPosition))) + ivec3(32, 16, 32);
         if (all(greaterThanEqual(voxel, ivec3(0))) && all(lessThan(voxel, ivec3(64, 32, 64)))) {
             imageStore(voxel_img, voxel, uvec4(1u, 0u, 0u, 0u));
+            atomicAdd(faceCount.faces, 1u);
         }
     }
 #endif

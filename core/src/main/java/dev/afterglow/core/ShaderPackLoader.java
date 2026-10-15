@@ -68,8 +68,12 @@ public final class ShaderPackLoader {
             String why = " is ignored: the pack's own images are off here (they need the Vulkan renderer, "
                 + "a graphics card that can write them from shaders, and room for them)";
             try {
-                for (ImageDirectives.Image image : ImageDirectives.parse(processedProperties, allMacros).images()) {
+                ImageDirectives ignored = ImageDirectives.parse(processedProperties, allMacros);
+                for (ImageDirectives.Image image : ignored.images()) {
                     warnings.add("image." + image.name() + why);
+                }
+                for (ImageDirectives.Buffer buffer : ignored.buffers()) {
+                    warnings.add(ImageDirectives.BUFFER_PREFIX + buffer.index() + why.replace("own images", "own images and buffers"));
                 }
             } catch (PackException e) {
                 // Only a warning is at stake: a line Afterglow cannot read is not used here anyway.
