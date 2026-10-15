@@ -161,6 +161,8 @@ public final class PassRunner implements AutoCloseable {
     private ShadowPass shadowPass;
     /** The pack's own images on Vulkan (image.NAME), or null. Made before any pipeline, which may declare them. */
     private dev.afterglow.mod.vulkan.PackImages images;
+    /** The pack's shadowcomp programs on Vulkan, run after the shadow pass, or null. */
+    private dev.afterglow.mod.vulkan.ComputePrograms compute;
     private String shadowFailure;
     private GpuTexture white;
     private GpuTextureView whiteView;
@@ -340,6 +342,9 @@ public final class PassRunner implements AutoCloseable {
                 shadowFailure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
         }
+        if (shadowPass != null && images != null && !pack.computePrograms().isEmpty()) {
+            compute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.computePrograms(), images);
+        }
         variants = new PipelineVariants(pack, generation, formats, dev.afterglow.core.PassStage.OPAQUE);
         stageVariants.put(dev.afterglow.core.PassStage.OPAQUE, variants);
         levelColor = hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat;
@@ -455,6 +460,9 @@ public final class PassRunner implements AutoCloseable {
                 images.clearForFrame();
             }
             shadowPass.render(level, encoder, currentState, cameraX, cameraY, cameraZ);
+            if (compute != null) {
+                compute.dispatch(uniforms, width, height);
+            }
         }
     }
 
@@ -1144,6 +1152,10 @@ public final class PassRunner implements AutoCloseable {
         if (shadowPass != null) {
             shadowPass.close();
             shadowPass = null;
+        }
+        if (compute != null) {
+            compute.close();
+            compute = null;
         }
         if (images != null) {
             images.close();
