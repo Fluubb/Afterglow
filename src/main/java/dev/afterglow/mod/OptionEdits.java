@@ -52,6 +52,14 @@ final class OptionEdits {
 
     void set(PackOptions.Option option, String value) {
         values.put(option.name(), value);
+        if (packs.isMood(option.name())) {
+            packs.previewLive(values);
+        }
+    }
+
+    /** The screens are closed: the world shows the applied values again; the edits are kept. */
+    void endPreview() {
+        packs.endPreview();
     }
 
     /** Moves an option on or back through its values, round and round. */
@@ -64,6 +72,7 @@ final class OptionEdits {
         for (PackOptions.Option option : options) {
             values.put(option.name(), option.defaultValue());
         }
+        packs.previewLive(values);
     }
 
     /** "Label: Value", yellow when the option is not at the pack's default. */
@@ -95,6 +104,7 @@ final class OptionEdits {
                 values.put(option.name(), setting.getValue());
             }
         }
+        packs.previewLive(values);
     }
 
     void apply() {

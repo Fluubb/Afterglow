@@ -493,7 +493,34 @@ public final class PackManager {
         loadedValues = packOptions.check(options).accepted();
         loadedLabels = dev.afterglow.core.PackLabels.read(files);
         loadedScreens = dev.afterglow.core.PackScreens.parse(files.read("shaders/shaders.properties").orElse(null));
+        loadedKinds = dev.afterglow.core.OptionKinds.parse(files.read("shaders/shaders.properties").orElse(null), loadedOptions);
         optionsOf = packName;
+    }
+
+    private dev.afterglow.core.OptionKinds loadedKinds = dev.afterglow.core.OptionKinds.NONE;
+
+    boolean isMood(String option) {
+        return loadedKinds.isMood(option);
+    }
+
+    /** Sends values (the options set away from their defaults) to the running pack's live uniforms. */
+    private void pushLive(java.util.Map<String, String> values) {
+        if (runner == null || fallback || loadedCompiled == null || !optionsOf.equals(packName)) {
+            return;
+        }
+        java.util.Map<String, String> defaults = new java.util.HashMap<>();
+        loadedOptions.forEach(o -> defaults.put(o.name(), o.defaultValue()));
+        runner.setLive(dev.afterglow.core.LiveOptions.values(loadedCompiled.customUniforms().liveNames(), values, defaults));
+    }
+
+    /** The screens show these values: mood options take effect in the world at once, nothing is saved. */
+    void previewLive(java.util.Map<String, String> values) {
+        pushLive(values);
+    }
+
+    /** The screens are closed: the world goes back to the applied values. */
+    void endPreview() {
+        pushLive(loadedValues);
     }
 
     /**
@@ -562,8 +589,22 @@ public final class PackManager {
         }
         readSelection();
         // Known now, not only once a world loads the pack again.
+        java.util.Map<String, String> before = loadedValues;
         loadedValues = loadedPackOptions.check(options).accepted();
-        requestReload();
+        // Mood options reach the shaders as live uniforms: when only they changed, the pack keeps running.
+        boolean onlyMood = true;
+        for (dev.afterglow.core.PackOptions.Option option : loadedOptions) {
+            String was = before.getOrDefault(option.name(), option.defaultValue());
+            String now = loadedValues.getOrDefault(option.name(), option.defaultValue());
+            if (!was.equals(now) && !loadedKinds.isMood(option.name())) {
+                onlyMood = false;
+            }
+        }
+        if (onlyMood && runner != null && !fallback) {
+            pushLive(loadedValues);
+        } else {
+            requestReload();
+        }
     }
 
     // ---- patches ----
@@ -868,6 +909,9 @@ public final class PackManager {
             }
             loadedCompiled = compiled;
             runner = PassRunner.create(compiled, ++generation);
+            if (name.equals(packName)) {
+                pushLive(loadedValues);
+            }
             activeTable = compiled.blockProperties();
             activeEntityIds = compiled.entityIds();
             if (on()) {

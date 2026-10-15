@@ -113,7 +113,11 @@ final class PackPagesScreen extends Screen {
 
     @Override
     public void onClose() {
-        // Changes are kept, not applied: only Apply applies them (see PackManager.edits).
+        // Changes are kept, not applied: only Apply applies them (see PackManager.edits). Leaving the last page
+        // shows the world with the applied values again.
+        if (!(parent instanceof PackPagesScreen)) {
+            edits.endPreview();
+        }
         minecraft.gui.setScreen(parent);
     }
 

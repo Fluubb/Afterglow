@@ -212,6 +212,13 @@ public final class PassRunner implements AutoCloseable {
         this.generation = generation;
     }
 
+    /** The pack's live options, in CustomUniforms.liveNames order; null until set, then the loaded values are used. */
+    private volatile double[] live;
+
+    void setLive(double[] values) {
+        live = values;
+    }
+
     static PassRunner create(CompiledPack pack, int generation) throws PackException {
         PassRunner runner = new PassRunner(pack, generation);
         try {
@@ -640,7 +647,9 @@ public final class PassRunner implements AutoCloseable {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer data = stack.malloc(UniformLayout.STANDARD.size()).order(ByteOrder.nativeOrder());
             UniformLayout.STANDARD.write(state, data);
-            UniformLayout.STANDARD.writeCustom(pack.customUniforms().evaluate(state), data);
+            double[] liveNow = live;
+            float[] custom = liveNow == null ? pack.customUniforms().evaluate(state) : pack.customUniforms().evaluate(state, liveNow);
+            UniformLayout.STANDARD.writeCustom(custom, data);
             device.createCommandEncoder().writeToBuffer(uniforms.slice(), data);
         }
     }
