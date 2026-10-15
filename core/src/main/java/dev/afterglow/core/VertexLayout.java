@@ -222,6 +222,18 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
             vec2 mid = (afterglow_cornerUv(f) + afterglow_cornerUv(f + 1) + afterglow_cornerUv(f + 2) + afterglow_cornerUv(f + 3)) * 0.25;
             return vec4(mid, 0.0, 1.0);
         }
+        vec4 afterglow_quadMidBlock() {
+            int f = afterglow_firstCorner();
+            vec3 p0 = afterglow_cornerPos(f);
+            vec3 p1 = afterglow_cornerPos(f + 1);
+            vec3 p2 = afterglow_cornerPos(f + 2);
+            vec3 p3 = afterglow_cornerPos(f + 3);
+            vec3 n = cross(p2 - p0, p3 - p1);
+            float len = length(n);
+            n = len > 0.0 ? n / len : vec3(0.0, 1.0, 0.0);
+            vec3 block = floor((p0 + p1 + p2 + p3) * 0.25 - n * (1.0 / 64.0)) + 0.5;
+            return vec4((block - afterglow_cornerPos(gl_VertexIndex)) * 64.0, 0.0);
+        }
         """;
 
     /** Declared before the pack's code, defined after it, where the pack's atlas sampler is in scope. */
@@ -355,12 +367,14 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         layout(location = 7) in uvec2 a_AfterglowBlock;
         #define ModelViewMat u_ModelViewMatrix
         #define ProjMat u_ProjectionMatrix
-        vec3 afterglow_sodiumPosition() {
+        vec3 afterglow_sodiumLocal() {
             uvec3 hi = (uvec3(a_Position.x) >> uvec3(0u, 10u, 20u)) & 0x3FFu;
             uvec3 lo = (uvec3(a_Position.y) >> uvec3(0u, 10u, 20u)) & 0x3FFu;
-            vec3 local = vec3((hi << 10u) | lo) * (32.0 / 1048576.0) - 8.0;
+            return vec3((hi << 10u) | lo) * (32.0 / 1048576.0) - 8.0;
+        }
+        vec3 afterglow_sodiumPosition() {
             vec3 section = vec3((uvec3(a_LightAndData.w) >> uvec3(5u, 0u, 2u)) & uvec3(7u, 3u, 7u)) * 16.0;
-            return local + section + u_RegionOffset;
+            return afterglow_sodiumLocal() + section + u_RegionOffset;
         }
         vec2 afterglow_sodiumUv() {
             vec2 bias = mix(vec2(-1.0), vec2(1.0), bvec2(a_TexCoord >> 15u));
@@ -388,6 +402,10 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         }
         vec4 afterglow_quadMidUv() {
             return vec4(a_AfterglowMidTex, 0.0, 1.0);
+        }
+        vec4 afterglow_quadMidBlock() {
+            vec3 block = vec3((uvec3(a_AfterglowBlock.y) >> uvec3(0u, 5u, 10u)) & 31u) - 8.0 + 0.5;
+            return vec4((block - afterglow_sodiumLocal()) * 64.0, 0.0);
         }
         """;
 

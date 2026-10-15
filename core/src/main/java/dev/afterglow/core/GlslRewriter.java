@@ -692,9 +692,10 @@ public final class GlslRewriter {
     private static final Pattern ATTRIBUTE =
         Pattern.compile("(?m)^([ \\t]*)(?:in|attribute)\\s+((?:lowp|mediump|highp)\\s+)?(\\w+)\\s+([^;{}()]+);");
 
-    /** mc_Entity, at_tangent, mc_midTexCoord: supplied by the mod for terrain. Value: the vec4 expression. */
+    /** mc_Entity, at_tangent, mc_midTexCoord, at_midBlock: supplied by the mod for terrain. Value: the vec4 expression. */
     private static final Map<String, String> SUPPLIED = Map.of(
-        "mc_Entity", "afterglow_entity()", "at_tangent", "afterglow_quadTangent()", "mc_midTexCoord", "afterglow_quadMidUv()");
+        "mc_Entity", "afterglow_entity()", "at_tangent", "afterglow_quadTangent()", "mc_midTexCoord", "afterglow_quadMidUv()",
+        "at_midBlock", "afterglow_quadMidBlock()");
 
     /**
      * The pack's own vertex inputs have no vertex data behind them. Each becomes a global of the declared type.

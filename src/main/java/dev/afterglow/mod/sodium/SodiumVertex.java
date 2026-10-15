@@ -3,6 +3,7 @@ package dev.afterglow.mod.sodium;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import dev.afterglow.core.MidBlock;
 import dev.afterglow.mod.AfterglowMod;
 import dev.afterglow.mod.BlockIds;
 import dev.afterglow.mod.IrisCompat;
@@ -15,7 +16,7 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * Sodium's terrain vertex with what a shader pack reads added to the end of it: the quad's normal, its tangent,
- * the middle of its texture, and the pack's ID for its block. Sodium's own part is written by Sodium's encoder
+ * the middle of its texture, and the pack's ID for its block with the cell of the block within its section beside it. Sodium's own part is written by Sodium's encoder
  * and read by Sodium's shader as before; the vertex grows from 20 bytes to 36.
  */
 public final class SodiumVertex implements ChunkVertexType {
@@ -128,12 +129,14 @@ public final class SodiumVertex implements ChunkVertexType {
             int midV = unorm16((a.v + b.v + c.v + d.v) * 0.25f);
             int mid = midU | (midV << 16);
             int block = BLOCK.get()[0] & 0xFFFF;
+            int cell = MidBlock.packCell(MidBlock.cell(new float[] {a.x, b.x, c.x, d.x},
+                new float[] {a.y, b.y, c.y, d.y}, new float[] {a.z, b.z, c.z, d.z}));
             for (int i = 0; i < 4; i++) {
                 long at = ptr + (long) i * stride + size;
                 MemoryUtil.memPutInt(at, normal);
                 MemoryUtil.memPutInt(at + 4, tangent);
                 MemoryUtil.memPutInt(at + 8, mid);
-                MemoryUtil.memPutInt(at + 12, block);
+                MemoryUtil.memPutInt(at + 12, block | (cell << 16));
             }
             return ptr + 4L * stride;
         };
