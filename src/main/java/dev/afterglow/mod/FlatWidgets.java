@@ -38,8 +38,20 @@ final class FlatWidgets {
         return new FlatButton(message, onPress, width, true);
     }
 
+    /** Makes a flat button hop: up a little and back, to draw the eye to it. Nothing for another kind of button. */
+    static void hop(Button button) {
+        if (button instanceof FlatButton flat) {
+            flat.hopStart = net.minecraft.util.Util.getMillis();
+        }
+    }
+
+    /** How long a hop takes, and how high it goes, in GUI pixels. */
+    private static final long HOP_MILLIS = 260;
+    private static final float HOP_HEIGHT = 2.5f;
+
     /** A button drawn as a flat panel that lights up as the pointer comes onto it. */
     static final class FlatButton extends Button {
+        private long hopStart = Long.MIN_VALUE;
         private final boolean accent;
         private final Motion hover = new Motion(0, 16);
         private final Motion usable = new Motion(1, 12);
@@ -55,6 +67,12 @@ final class FlatWidgets {
             float lit = hover.get();
             usable.set(isActive());
             float glow = accent ? usable.get() : 0;
+            long since = net.minecraft.util.Util.getMillis() - hopStart;
+            float rise = hopStart == Long.MIN_VALUE || since >= HOP_MILLIS ? 0
+                : (float) Math.sin(Math.PI * since / HOP_MILLIS) * HOP_HEIGHT;
+            var pose = graphics.pose();
+            pose.pushMatrix();
+            pose.translate(0, -rise);
             panel(graphics, getX(), getY(), getWidth(), getHeight(), lit, !isActive() && glow <= 0);
             if (glow > 0) {
                 // The accent fades in when there is something to do and out when there is not.
@@ -63,6 +81,7 @@ final class FlatWidgets {
                 graphics.outline(getX(), getY(), getWidth(), getHeight(), Motion.fade(Motion.mix(a, 0xFFFFFFFF, lit * 0.5f), glow));
             }
             extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
+            pose.popMatrix();
         }
     }
 
