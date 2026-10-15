@@ -427,13 +427,31 @@ public final class PassRunner implements AutoCloseable {
                 if (view != null) {
                     customViews.put(custom.name(), view);
                 }
+                continue;
+            }
+            Identifier location = Identifier.tryParse(custom.gameLocation());
+            if (location == null) {
+                AfterglowMod.LOGGER.warn("customTexture.{} names {}, which is not a texture location; it reads as black",
+                    custom.name(), custom.gameLocation());
+                continue;
+            }
+            // Loaded here, outside any render pass: a texture the game has not loaded yet is uploaded when first
+            // asked for, which cannot happen once a pass is open. One the game does not have becomes its missing
+            // texture.
+            try {
+                Minecraft.getInstance().getTextureManager().getTexture(location);
+                customLocations.put(custom.name(), location);
+            } catch (RuntimeException e) {
+                AfterglowMod.LOGGER.warn("customTexture.{} names {}, which could not be loaded; it reads as black",
+                    custom.name(), location, e);
             }
         }
     }
 
-    /** The pack's custom textures made from its own files, by name; those of the game are looked up when bound. */
+    /** The pack's custom textures made from its own files, by name. */
     private final Map<String, GpuTextureView> customViews = new HashMap<>();
-    private final java.util.Set<String> badLocations = new java.util.HashSet<>();
+    /** The game's textures the pack's custom textures name, loaded when the pack was; looked up again when bound. */
+    private final Map<String, Identifier> customLocations = new HashMap<>();
 
     /**
      * What a sampler reads when its name is one of the pack's custom textures (customTexture.NAME): the pack's file,
@@ -450,12 +468,8 @@ public final class PassRunner implements AutoCloseable {
             return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(view != null ? view : blackView,
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         }
-        Identifier location = Identifier.tryParse(custom.gameLocation());
+        Identifier location = customLocations.get(sampler);
         if (location == null) {
-            if (badLocations.add(sampler)) {
-                AfterglowMod.LOGGER.warn("customTexture.{} names {}, which is not a texture location; it reads as black",
-                    sampler, custom.gameLocation());
-            }
             return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(blackView, nearest);
         }
         GpuTextureView view = Minecraft.getInstance().getTextureManager().getTexture(location).getTextureView();
