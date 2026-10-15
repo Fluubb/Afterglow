@@ -527,9 +527,21 @@ public final class PassRunner implements AutoCloseable {
             if (images != null) {
                 images.clearForFrame();
             }
+            if (timer != null) {
+                timer.begin("shadow");
+            }
             shadowPass.render(level, encoder, currentState, cameraX, cameraY, cameraZ);
+            if (timer != null) {
+                timer.end("shadow");
+            }
             if (compute != null) {
+                if (timer != null) {
+                    timer.begin("shadowcomp");
+                }
                 compute.dispatch(uniforms, this::computeTexture, width, height);
+                if (timer != null) {
+                    timer.end("shadowcomp");
+                }
             }
         }
     }
@@ -616,7 +628,17 @@ public final class PassRunner implements AutoCloseable {
     }
 
     /** Called before the level is drawn: the buffers must exist before the main pass opens. */
+    /** GPU pass times, with -Dafterglow.frameTimes=true on Vulkan; null otherwise. */
+    private final dev.afterglow.mod.vulkan.GpuTimer timer = dev.afterglow.mod.vulkan.GpuTimer.create();
+    /** Whether this frame's "level" time (from the start of the frame to the first full-screen program) is closed. */
+    private boolean levelTimed;
+
     void beginFrame(CameraRenderState camera) {
+        if (timer != null) {
+            timer.frameStart();
+            timer.begin("level");
+            levelTimed = false;
+        }
         cameraX = camera.pos.x;
         cameraY = camera.pos.y;
         cameraZ = camera.pos.z;
@@ -1087,7 +1109,17 @@ public final class PassRunner implements AutoCloseable {
                     buildMipmaps(encoder, buffer);
                 }
             }
+            if (timer != null) {
+                if (!levelTimed) {
+                    timer.end("level");
+                    levelTimed = true;
+                }
+                timer.begin(program.name());
+            }
             drawProgram(encoder, program, pipelines.get(p), targetScratch, overrides, deferred);
+            if (timer != null) {
+                timer.end(program.name());
+            }
             currentMips = NO_MIPS;
             if (!program.isFinal()) {
                 for (int buffer : program.drawBuffers()) {
@@ -1249,6 +1281,9 @@ public final class PassRunner implements AutoCloseable {
 
     @Override
     public void close() {
+        if (timer != null) {
+            timer.close();
+        }
         if (levelRedirected) {
             endLevelColor();
         }
