@@ -1,0 +1,64 @@
+// The G-buffer of solid geometry, lit later by deferred. The program defines VERTEX or FRAGMENT, and TERRAIN for
+// terrain, before including this.
+#include "/lib/settings.glsl"
+#include "/lib/uniforms.glsl"
+#include "/lib/encode.glsl"
+
+varying vec2 texcoord;
+varying vec2 lmcoord;
+varying vec4 tint;
+varying vec3 normal;
+varying float material;
+
+#ifdef VERTEX
+#ifdef TERRAIN
+attribute vec4 mc_Entity;
+attribute vec2 mc_midTexCoord;
+#endif
+
+void main() {
+    texcoord = gl_MultiTexCoord0.xy;
+    lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
+    tint = gl_Color;
+    normal = normalize(gl_NormalMatrix * gl_Normal);
+    material = 0.0;
+    vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+#ifdef TERRAIN
+    float id = mc_Entity.x - 10000.0;
+    if (id > 0.5) {
+        material = id;
+    }
+#ifdef WAVING_PLANTS
+    bool top = gl_MultiTexCoord0.y < mc_midTexCoord.y;
+    if ((material == float(MAT_PLANT) && top) || material == float(MAT_LEAVES)) {
+        vec4 world = gbufferModelViewInverse * viewPos;
+        vec3 p = world.xyz + cameraPosition;
+        float t = frameTimeCounter * 1.6;
+        float strength = material == float(MAT_LEAVES) ? 0.02 : 0.06;
+        world.x += sin(t + p.x * 0.7 + p.z * 0.3) * strength * (1.0 + rainStrength);
+        world.z += cos(t * 0.8 + p.z * 0.6 + p.x * 0.2) * strength * (1.0 + rainStrength);
+        viewPos = gbufferModelView * world;
+    }
+#endif
+#endif
+    gl_Position = gl_ProjectionMatrix * viewPos;
+}
+#endif
+
+#ifdef FRAGMENT
+uniform sampler2D gtexture;
+
+/* DRAWBUFFERS:012 */
+void main() {
+    vec4 albedo = texture2D(gtexture, texcoord) * tint;
+    if (albedo.a < 0.1) {
+        discard;
+    }
+    vec2 light = lightLevels(lmcoord);
+    float sss = material == float(MAT_PLANT) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
+    float emission = material == float(MAT_LIGHT) ? 1.0 : 0.0;
+    gl_FragData[0] = vec4(albedo.rgb, 1.0);
+    gl_FragData[1] = vec4(encodeNormal(normalize(normal)), light);
+    gl_FragData[2] = vec4(material / 255.0, emission, sss, 1.0);
+}
+#endif

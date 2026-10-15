@@ -42,6 +42,14 @@ class BuiltinPackTest {
     }
 
     @Test
+    void hasTheGbufferPrograms() throws Exception {
+        compile(Map.of());
+        for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {
+            assertTrue(java.nio.file.Files.exists(PACK.resolve("shaders/" + program + ".fsh")), program);
+        }
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));

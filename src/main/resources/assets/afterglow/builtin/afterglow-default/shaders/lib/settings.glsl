@@ -1,0 +1,56 @@
+#ifndef SETTINGS_GLSL
+#define SETTINGS_GLSL
+/*
+const int colortex0Format = RGBA16F;
+const int colortex1Format = RGBA8;
+const int colortex2Format = RGBA8;
+const int colortex3Format = RGBA16F;
+const int colortex5Format = RGBA16F;
+const bool colortex0MipmapEnabled = true;
+*/
+
+// Quality (performance) options: compile-time switches, set by the presets.
+#define SHADOWS
+const int shadowMapResolution = 2048; // [512 1024 2048 4096]
+const float shadowDistance = 128.0; // [64.0 96.0 128.0 160.0 192.0]
+const float sunPathRotation = -25.0;
+#define SHADOW_TAPS 8 // [1 4 8 16]
+#define WATER_REFLECTIONS 2 // [0 1 2]
+//#define WATER_REFRACTION
+#define BLOOM
+#define BLOOM_LEVELS 6 // [4 5 6]
+#define AUTO_EXPOSURE
+#define WAVING_WATER
+#define WAVING_PLANTS
+
+// Look (mood) options: never read here as macros. They reach the shaders as the ag* uniforms of shaders.properties,
+// which follow them live. They are defined only so the pack's option list holds them.
+#define FOG_DENSITY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0 4.0]
+#define FOG_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define FOG_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define FOG_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define SUN_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
+#define SUN_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define SUN_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define SUN_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define MOON_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
+#define SKY_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
+#define SKY_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define SKY_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define SKY_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define BLOCK_LIGHT_WARMTH 0.5 // [0.0 0.25 0.5 0.75 1.0]
+#define EXPOSURE_BIAS 0.0 // [-2.0 -1.5 -1.0 -0.5 0.0 0.5 1.0 1.5 2.0]
+#define SATURATION 1.0 // [0.0 0.25 0.5 0.75 1.0 1.1 1.2 1.3 1.5 2.0]
+#define GRADE_LIFT 0.0 // [-0.1 -0.05 0.0 0.05 0.1]
+#define GRADE_GAMMA 1.0 // [0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4]
+#define GRADE_GAIN 1.0 // [0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4]
+#define VIGNETTE 0.25 // [0.0 0.25 0.5 0.75 1.0]
+#define WATER_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define WATER_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define WATER_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+
+#define MAT_PLANT 1
+#define MAT_WATER 2
+#define MAT_LIGHT 3
+#define MAT_LEAVES 4
+#endif

@@ -36,4 +36,5 @@ test {
     useJUnitPlatform()
     systemProperty 'afterglow.testpacks', rootProject.file('testpacks').absolutePath
     systemProperty 'afterglow.builtin', rootProject.file('src/main/resources/assets/afterglow/builtin/afterglow-default').absolutePath
+    inputs.dir(rootProject.file('src/main/resources/assets/afterglow/builtin/afterglow-default')).withPropertyName('builtinPack')
 }

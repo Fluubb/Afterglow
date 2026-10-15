@@ -1,0 +1,38 @@
+#ifndef UNIFORMS_GLSL
+#define UNIFORMS_GLSL
+uniform mat4 gbufferModelView;
+uniform mat4 gbufferModelViewInverse;
+uniform mat4 gbufferProjection;
+uniform mat4 gbufferProjectionInverse;
+uniform mat4 shadowModelView;
+uniform mat4 shadowProjection;
+uniform vec3 cameraPosition;
+uniform vec3 sunPosition;
+uniform vec3 shadowLightPosition;
+uniform vec3 upPosition;
+uniform float rainStrength;
+uniform float frameTimeCounter;
+uniform float viewWidth;
+uniform float viewHeight;
+uniform float near;
+uniform float far;
+uniform int isEyeInWater;
+uniform float blindness;
+uniform float darknessFactor;
+uniform float nightVision;
+uniform ivec2 eyeBrightnessSmooth;
+// Mood: see the uniform.* lines of shaders.properties.
+uniform float agFogDensity;
+uniform vec3 agFogTint;
+uniform float agSunStrength;
+uniform vec3 agSunTint;
+uniform float agMoonStrength;
+uniform float agSkyStrength;
+uniform vec3 agSkyTint;
+uniform float agBlockWarmth;
+uniform float agExposureBias;
+uniform float agSaturation;
+uniform vec3 agGrade;
+uniform float agVignette;
+uniform vec3 agWaterTint;
+#endif
