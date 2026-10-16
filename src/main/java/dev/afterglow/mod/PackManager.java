@@ -322,6 +322,10 @@ public final class PackManager {
             runner.finishLevelColor();
         }
         depthCaptured = false;
+        if (AutoScreenshot.ENABLED && runner != null && !screenshotOptionsApplied) {
+            screenshotOptionsApplied = true;
+            applyScreenshotOptions();
+        }
         if (AutoScreenshot.ENABLED && autoScreenshot.frame(gameDir)) {
             // For the comparison picture only: off in memory, not written to the config file.
             config.enabled = false;
@@ -963,6 +967,28 @@ public final class PackManager {
             fallbackFor = reason;
             reloadRequested = true;
         }
+    }
+
+    private boolean screenshotOptionsApplied;
+
+    /**
+     * -Dafterglow.screenshotOptions="NAME=value,OTHER=value" applies options as the Apply button does, once the pack
+     * runs: to see in a picture, unattended, that mood options change the running pack without a reload.
+     */
+    private void applyScreenshotOptions() {
+        String spec = System.getProperty("afterglow.screenshotOptions");
+        if (spec == null || spec.isBlank()) {
+            return;
+        }
+        java.util.Map<String, String> values = new java.util.LinkedHashMap<>(loadedValues);
+        for (String pair : spec.split(",")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) {
+                values.put(pair.substring(0, eq).strip(), pair.substring(eq + 1).strip());
+            }
+        }
+        AfterglowMod.LOGGER.info("Applying options for the picture: {}", spec);
+        applyOptions(values);
     }
 
     /** Set when a chosen pack failed: the next reload runs the built-in pack in its place, once. */

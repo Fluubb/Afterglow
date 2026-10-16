@@ -75,6 +75,99 @@ class BuiltinPackTest {
         assertFalse(noBloom.contains("composite1"), noBloom.toString());
     }
 
+    static final java.util.List<String> PRESETS = java.util.List.of("POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA");
+
+    static String properties() throws Exception {
+        return java.nio.file.Files.readString(PACK.resolve("shaders/shaders.properties"));
+    }
+
+    static PackOptions options() throws Exception {
+        try (PackFiles files = PackFiles.open(PACK)) {
+            return PackOptions.read(files);
+        }
+    }
+
+    @Test
+    void hasFivePresetsAndTwoPages() throws Exception {
+        PackScreens screens = PackScreens.parse(properties());
+        assertEquals(PRESETS, screens.profileNames());
+        assertNotNull(screens.page("QUALITY"));
+        assertNotNull(screens.page("LOOK"));
+        assertEquals(java.util.List.of(), screens.unplaced(options().options().stream().map(PackOptions.Option::name).toList()));
+    }
+
+    @Test
+    void everyPresetCompiles() throws Exception {
+        PackScreens screens = PackScreens.parse(properties());
+        for (String preset : PRESETS) {
+            compile(screens.profile(preset));
+        }
+    }
+
+    @Test
+    void everyQualityValueCompilesOnItsOwn() throws Exception {
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        for (PackOptions.Option option : options().options()) {
+            if (kinds.isMood(option.name())) {
+                continue;
+            }
+            for (String value : option.allowed()) {
+                if (!value.equals(option.defaultValue())) {
+                    compile(Map.of(option.name(), value));
+                }
+            }
+        }
+    }
+
+    @Test
+    void lookOptionsAreAllMoodAndQualityOptionsNone() throws Exception {
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        PackScreens screens = PackScreens.parse(properties());
+        for (PackScreens.Item item : screens.page("LOOK").items()) {
+            if (item.kind() == PackScreens.Kind.OPTION) {
+                assertTrue(kinds.isMood(item.name()), item.name());
+            }
+        }
+        for (PackScreens.Item item : screens.page("QUALITY").items()) {
+            if (item.kind() == PackScreens.Kind.OPTION) {
+                assertFalse(kinds.isMood(item.name()), item.name());
+            }
+        }
+        assertEquals(java.util.List.of(), kinds.warnings());
+    }
+
+    @Test
+    void noShaderReadsAMoodMacro() throws Exception {
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        assertFalse(kinds.mood().isEmpty(), "the pack has mood options");
+        try (PackFiles files = PackFiles.open(PACK)) {
+            for (String path : files.listFiles()) {
+                if (!(path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh"))) {
+                    continue;
+                }
+                String[] lines = files.read(path).orElse("").split("\n");
+                for (int i = 0; i < lines.length; i++) {
+                    String line = lines[i].strip();
+                    if (line.startsWith("#define")) {
+                        continue;
+                    }
+                    for (String mood : kinds.mood()) {
+                        assertFalse(java.util.regex.Pattern.compile("\\b" + mood + "\\b").matcher(line).find(),
+                            path + ":" + (i + 1) + " reads the mood option " + mood + " as a macro; use its ag* uniform");
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void highIsTheDefault() throws Exception {
+        PackScreens screens = PackScreens.parse(properties());
+        java.util.Map<String, String> defaults = new java.util.HashMap<>();
+        options().options().forEach(o -> defaults.put(o.name(), o.defaultValue()));
+        assertEquals("HIGH", screens.profileOf(defaults));
+    }
+
     @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
