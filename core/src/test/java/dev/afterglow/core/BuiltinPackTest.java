@@ -24,9 +24,13 @@ class BuiltinPackTest {
     }
 
     static PackCompiler.CompiledPack compile(Map<String, String> options) throws Exception {
+        return compile("minecraft:overworld", options);
+    }
+
+    static PackCompiler.CompiledPack compile(String dimension, Map<String, String> options) throws Exception {
         try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
             ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
-                new LoadContext("minecraft:overworld", options, macros()));
+                new LoadContext(dimension, options, macros()));
             assertEquals(java.util.List.of(), loaded.warnings(), "warnings with " + options);
             PackCompiler.CompiledPack compiled = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
             assertNull(compiled.gbufferError(), compiled.gbufferError());
@@ -39,6 +43,17 @@ class BuiltinPackTest {
     @Test
     void loadsAndCompilesWithDefaults() throws Exception {
         compile(Map.of());
+    }
+
+    @Test
+    void theNetherAndTheEndHaveTheirOwnLookAndNoShadows() throws Exception {
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            PackCompiler.CompiledPack compiled = compile(dimension, Map.of());
+            assertNull(compiled.shadowProgram(), "shadow program in " + dimension);
+            String deferred = compiled.deferredPrograms().stream().filter(p -> p.name().equals("deferred")).findFirst()
+                .orElseThrow().fragmentSource();
+            assertTrue(deferred.contains(dimension.endsWith("nether") ? "#define NETHER" : "#define END"), dimension);
+        }
     }
 
     @Test
@@ -177,8 +192,8 @@ class BuiltinPackTest {
 
     @Test
     void mipmapsOnlyWhereALevelIsRead() throws Exception {
-        assertEquals(java.util.List.of("composite1", "final"), programsWantingMips(Map.of()));
-        assertEquals(java.util.List.of("final"), programsWantingMips(Map.of("BLOOM", "false")));
+        assertEquals(java.util.List.of("composite1", "composite3"), programsWantingMips(Map.of()));
+        assertEquals(java.util.List.of("composite3"), programsWantingMips(Map.of("BLOOM", "false")));
         assertEquals(java.util.List.of(), programsWantingMips(Map.of("BLOOM", "false", "AUTO_EXPOSURE", "false")));
     }
 

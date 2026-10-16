@@ -4,6 +4,7 @@
 const int colortex1Format = RGBA8;
 const int colortex2Format = RGBA8;
 const int colortex3Format = RGBA16F;
+const int colortex4Format = R16F;
 const int colortex5Format = RGBA16F;
 */
 
@@ -22,6 +23,10 @@ const float sunPathRotation = -25.0;
 #define AUTO_EXPOSURE
 #define WAVING_WATER
 #define WAVING_PLANTS
+// The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
+#if defined NETHER || defined END
+#undef SHADOWS
+#endif
 #if defined BLOOM || defined AUTO_EXPOSURE
 /*
 const int colortex0Format = RGBA16F;
@@ -62,4 +67,6 @@ const int colortex0Format = R11F_G11F_B10F;
 #define MAT_WATER 2
 #define MAT_LIGHT 3
 #define MAT_LEAVES 4
+// The upper half of a two-block plant.
+#define MAT_PLANT_UPPER 5
 #endif

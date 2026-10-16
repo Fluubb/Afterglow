@@ -30,11 +30,21 @@ void main() {
     }
 #ifdef WAVING_PLANTS
     bool top = gl_MultiTexCoord0.y < mc_midTexCoord.y;
-    if ((material == float(MAT_PLANT) && top) || material == float(MAT_LEAVES)) {
+    // How far up the plant the vertex is, in plant heights: the sway grows with it. The upper half of a two-block
+    // plant starts where its lower half's top ends, so the two halves move together at the seam.
+    float sway = 0.0;
+    if (material == float(MAT_PLANT)) {
+        sway = top ? 1.0 : 0.0;
+    } else if (material == float(MAT_PLANT_UPPER)) {
+        sway = top ? 2.0 : 1.0;
+    } else if (material == float(MAT_LEAVES)) {
+        sway = 1.0;
+    }
+    if (sway > 0.0) {
         vec4 world = gbufferModelViewInverse * viewPos;
         vec3 p = world.xyz + cameraPosition;
         float t = frameTimeCounter * 1.6;
-        float strength = material == float(MAT_LEAVES) ? 0.02 : 0.06;
+        float strength = (material == float(MAT_LEAVES) ? 0.02 : 0.06) * sway;
         world.x += sin(t + p.x * 0.7 + p.z * 0.3) * strength * (1.0 + rainStrength);
         world.z += cos(t * 0.8 + p.z * 0.6 + p.x * 0.2) * strength * (1.0 + rainStrength);
         viewPos = gbufferModelView * world;
@@ -55,8 +65,10 @@ void main() {
         discard;
     }
     vec2 light = lightLevels(lmcoord);
-    float sss = material == float(MAT_PLANT) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
-    float emission = material == float(MAT_LIGHT) ? 1.0 : 0.0;
+    float sss = material == float(MAT_PLANT) || material == float(MAT_PLANT_UPPER) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
+    // Only the bright texels of a light glow: a torch's flame, not its stick; a lantern's light, not its frame.
+    float brightest = max(albedo.r, max(albedo.g, albedo.b));
+    float emission = material == float(MAT_LIGHT) ? smoothstep(0.5, 0.85, brightest) : 0.0;
     // Textures are sRGB; lighting works in linear light, and final goes back to sRGB.
     gl_FragData[0] = vec4(pow(albedo.rgb, vec3(2.2)), 1.0);
     gl_FragData[1] = vec4(encodeNormal(normalize(normal)), light);
