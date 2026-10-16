@@ -15,6 +15,7 @@ final class AutoScreenshot {
     private static final double AFTER_SECONDS = parse(System.getProperty("afterglow.screenshotAfter"));
     static final boolean ENABLED = AFTER_SECONDS > 0;
     private static final boolean COMPARE = Boolean.getBoolean("afterglow.screenshotCompare");
+    private static final float SPIN = Float.parseFloat(System.getProperty("afterglow.testSpin", "0"));
     private static final double COMPARE_DELAY_SECONDS = 2;
     /** The picture is a quarter of the window in each direction: enough to judge, small enough to read back. */
     private static final int DOWNSCALE = 4;
@@ -36,6 +37,10 @@ final class AutoScreenshot {
      * the caller should switch the pack off for the comparison picture.
      */
     boolean frame(Path gameDir) {
+        // -Dafterglow.testSpin=DEGREES turns the player that far to the right every frame: for checking ghosting.
+        if (SPIN != 0f && Minecraft.getInstance().player != null) {
+            Minecraft.getInstance().player.setYRot(Minecraft.getInstance().player.getYRot() + SPIN);
+        }
         if (taken == 2 || (taken == 1 && !COMPARE)) {
             return false;
         }

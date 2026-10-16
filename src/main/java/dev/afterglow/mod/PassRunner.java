@@ -64,7 +64,7 @@ public final class PassRunner implements AutoCloseable {
     private static final Optional<Vector4fc> CLEAR_ZERO = Optional.of(ZERO);
     private static final Supplier<String> PROGRAM_LABEL = () -> "afterglow program";
 
-    private static final String SCREEN_VERTEX = """
+    static final String SCREEN_VERTEX = """
         #version 330
         #extension GL_ARB_separate_shader_objects : require
         layout(location = 0) out vec2 texCoord;
@@ -74,7 +74,7 @@ public final class PassRunner implements AutoCloseable {
             texCoord = uv;
         }
         """;
-    private static final String BLIT_FRAGMENT = """
+    static final String BLIT_FRAGMENT = """
         #version 330
         #extension GL_ARB_separate_shader_objects : require
         uniform sampler2D InSampler;
@@ -174,6 +174,16 @@ public final class PassRunner implements AutoCloseable {
     /** The pack's shadowcomp programs on Vulkan, run after the shadow pass, or null. */
     private dev.afterglow.mod.vulkan.ComputePrograms compute;
     private String shadowFailure;
+    /** TAAU's pass, when the pack asked for it and it could be made; null otherwise. */
+    private TaauPass taau;
+    private String taauFailure;
+    private boolean taauFailureNew;
+    /** True once TAAU has drawn this frame; final then reads its output. */
+    private boolean taauResolved;
+    /** The frame state before this frame's, for TAAU's reprojection. */
+    private FrameState stateBefore;
+    /** The uniform block for final while TAAU runs: viewWidth and viewHeight are the window's. */
+    private GpuBuffer finalUniforms;
     private GpuTexture white;
     private GpuTextureView whiteView;
     private static final Vector4f ONE = new Vector4f(1f, 1f, 1f, 1f);
@@ -316,6 +326,16 @@ public final class PassRunner implements AutoCloseable {
             GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, 16L);
         uniforms = device.createBuffer(() -> "afterglow uniforms",
             GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, (long) UniformLayout.STANDARD.size());
+        if (pack.nativePasses().taau() && !NO_TAAU) {
+            try {
+                taau = new TaauPass(device, (name, fragment, samplers, blocks, target) ->
+                    buildPipeline(name, SCREEN_VERTEX, fragment, samplers, blocks, target));
+                finalUniforms = device.createBuffer(() -> "afterglow final uniforms",
+                    GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, (long) UniformLayout.STANDARD.size());
+            } catch (PackException | RuntimeException e) {
+                taauOff(e);
+            }
+        }
 
         if (!pack.images().images().isEmpty() || !pack.images().buffers().isEmpty()) {
             images = new dev.afterglow.mod.vulkan.PackImages(pack.images());
@@ -572,7 +592,7 @@ public final class PassRunner implements AutoCloseable {
 
     /** Whether this pack's TAAU runs: it asked, and it was not switched off. */
     boolean taauRunning() {
-        return pack.nativePasses().taau() && !NO_TAAU;
+        return taau != null;
     }
 
     /** Copies a depth texture as it is into a colour texture a later pass can sample while the first is attached. */
@@ -598,6 +618,49 @@ public final class PassRunner implements AutoCloseable {
     }
 
     /** Why the pack's shadow pass could not be set up, or null. */
+    /** TAAU is off until the pack is reloaded; the level goes back to full size (PackManager.renderScale). */
+    private void taauOff(Exception e) {
+        taauFailure = "TAAU is off: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        taauFailureNew = true;
+        AfterglowMod.LOGGER.warn("{}", taauFailure, e);
+        if (taau != null) {
+            taau.close();
+            taau = null;
+        }
+    }
+
+    String taauFailure() {
+        return taauFailure;
+    }
+
+    /** The failure once, the first time it is asked for after it happened; null otherwise. */
+    String takeNewTaauFailure() {
+        if (!taauFailureNew) {
+            return null;
+        }
+        taauFailureNew = false;
+        return taauFailure;
+    }
+
+    /** Runs TAAU once this frame, from the level as the composites left it. */
+    private void resolveTaau(CommandEncoder encoder, boolean mipmapped) {
+        if (taau == null || taauResolved) {
+            return;
+        }
+        try {
+            timeBegin("taau");
+            ClientLevel level = Minecraft.getInstance().level;
+            taau.resolve(encoder, colortex0(), depthCopyView, handDepthValid ? depthWithHandView : depthCopyView,
+                currentState, stateBefore, level == null ? "" : level.dimension().toString(),
+                windowTarget.width, windowTarget.height, (float) pack.nativePasses().sharpness(), mipmapped);
+            timeEnd("taau");
+            taauResolved = true;
+        } catch (RuntimeException e) {
+            timeEnd("taau");
+            taauOff(e);
+        }
+    }
+
     String shadowFailure() {
         return shadowFailure;
     }
@@ -663,6 +726,7 @@ public final class PassRunner implements AutoCloseable {
     }
 
     void beginFrame(CameraRenderState camera) {
+        taauResolved = false;
         if (timer != null) {
             timer.frameStart();
             timer.begin("level");
@@ -697,6 +761,7 @@ public final class PassRunner implements AutoCloseable {
         timeEnd("clears");
         FrameState state = FrameStates.compute(readInputs(camera, device.getDeviceInfo().isZZeroToOne()), previousState,
             TaauJitter.pixels());
+        stateBefore = previousState;
         previousState = state;
         currentState = state;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -706,6 +771,10 @@ public final class PassRunner implements AutoCloseable {
             float[] custom = liveNow == null ? pack.customUniforms().evaluate(state) : pack.customUniforms().evaluate(state, liveNow);
             UniformLayout.STANDARD.writeCustom(custom, data);
             device.createCommandEncoder().writeToBuffer(uniforms.slice(), data);
+            if (taau != null) {
+                UniformLayout.STANDARD.writeViewSize(data, windowTarget.width, windowTarget.height);
+                device.createCommandEncoder().writeToBuffer(finalUniforms.slice(), data);
+            }
         }
     }
 
@@ -1072,6 +1141,16 @@ public final class PassRunner implements AutoCloseable {
         stageWroteMain = false;
         if (!NO_COMPOSITES) {
             runStage(pack.programs(), programPipelines, "composite", false);
+            if (taau != null && !stageWroteMain) {
+                // A pack without final: TAAU's output is what the window shows.
+                CommandEncoder encoder = device.createCommandEncoder();
+                resolveTaau(encoder, false);
+                if (taauResolved) {
+                    blit(encoder, taau.output(), blitToMain, windowTarget.getColorTextureView());
+                    stageWroteMain = true;
+                    wroteWindow = true;
+                }
+            }
         }
         if (redirected && !stageWroteMain) {
             // No final program wrote the game's target: it gets the level as the composites left it.
@@ -1153,6 +1232,7 @@ public final class PassRunner implements AutoCloseable {
                     blit(encoder, levelTarget().getColorTextureView(), blitToBuffer0, frontView[0]);
                     buffer0IsMain = false;
                 }
+                resolveTaau(encoder, contains(programMips.getOrDefault(program, NO_MIPS), 0));
                 targetScratch.add(windowTarget.getColorTextureView());
                 wroteWindow = true;
                 wroteMain = true;
@@ -1164,7 +1244,8 @@ public final class PassRunner implements AutoCloseable {
             }
             currentMips = programMips.getOrDefault(program, NO_MIPS);
             for (int buffer : currentMips) {
-                if (!mipValid[buffer] && mipChain[buffer] != null && !overrides.containsKey(buffer)) {
+                if (!mipValid[buffer] && mipChain[buffer] != null && !overrides.containsKey(buffer)
+                        && !(buffer == 0 && program.isFinal() && taauResolved)) {
                     buildMipmaps(encoder, buffer);
                 }
             }
@@ -1213,7 +1294,7 @@ public final class PassRunner implements AutoCloseable {
         try (RenderPass pass = encoder.createRenderPass(descriptor.build())) {
             pass.setPipeline(pipeline);
             if (program.usesUniformBlock()) {
-                pass.setUniform(UniformLayout.BLOCK_NAME, uniforms);
+                pass.setUniform(UniformLayout.BLOCK_NAME, program.isFinal() && taauResolved ? finalUniforms : uniforms);
             }
             bindSamplers(pass, program, overrides, deferred);
             pass.draw(3, 1, 0, 0);
@@ -1233,6 +1314,11 @@ public final class PassRunner implements AutoCloseable {
             }
             int buffer = SamplerNames.resolve(sampler, program.samplers());
             if (buffer >= 0) {
+                if (buffer == 0 && program.isFinal() && taauResolved) {
+                    pass.setUniform(sampler, taau.output(), taau.outputMipmapped()
+                        ? RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true) : linear);
+                    continue;
+                }
                 GpuTextureView override = overrides.get(buffer);
                 if (override != null) {
                     pass.setUniform(sampler, override, repeat);
@@ -1384,5 +1470,10 @@ public final class PassRunner implements AutoCloseable {
         closeQuietly(black);
         closeQuietly(depthConfig);
         closeQuietly(uniforms);
+        if (taau != null) {
+            taau.close();
+            taau = null;
+        }
+        closeQuietly(finalUniforms);
     }
 }

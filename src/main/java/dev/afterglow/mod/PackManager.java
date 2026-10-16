@@ -313,6 +313,7 @@ public final class PackManager {
                     runner.runDeferred(frameCamera, true);
                 }
                 runner.run();
+                noteTaauFailure();
             } catch (RuntimeException e) {
                 fail("stopped while rendering", e);
             }
@@ -957,6 +958,16 @@ public final class PackManager {
                 problem = problem == null ? "Runs without its shadow pass: " + shadowProblem
                     : problem + "; and without its shadow pass: " + shadowProblem;
             }
+            noteTaauFailure();
+        }
+    }
+
+    /** A TAAU failure reaches the log, the chat line and the pack screen's problem line once. */
+    private void noteTaauFailure() {
+        String taauProblem = runner == null ? null : runner.takeNewTaauFailure();
+        if (taauProblem != null) {
+            pendingMessage = "pack " + packName + ": " + taauProblem + " (see the log)";
+            problem = problem == null ? taauProblem : problem + "; " + taauProblem;
         }
     }
 
@@ -989,6 +1000,9 @@ public final class PackManager {
     /** The scale the level is drawn at this frame: below 1 only while a pack runs on Vulkan and asks for it. */
     public double renderScale() {
         if (runner == null || !on() || loadedCompiled == null || dev.afterglow.mod.vulkan.VulkanExtras.device() == null) {
+            return 1.0;
+        }
+        if (runner.taauFailure() != null) {
             return 1.0;
         }
         return FORCED_SCALE > 0 ? FORCED_SCALE : loadedCompiled.nativePasses().scale();
