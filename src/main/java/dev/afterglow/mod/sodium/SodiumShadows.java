@@ -102,6 +102,7 @@ public final class SodiumShadows implements TerrainShadows {
         frame++;
         int centreX = (int) Math.floor(cameraX) >> 4;
         int centreZ = (int) Math.floor(cameraZ) >> 4;
+        dev.afterglow.core.SurfaceCull cull = dev.afterglow.mod.SurfaceHeights.INSTANCE.cull(centreX, centreZ, reach);
         for (RenderRegion region : sections.regions.getLoadedRegions()) {
             int originX = region.getChunkX();
             int originZ = region.getChunkZ();
@@ -117,7 +118,8 @@ public final class SodiumShadows implements TerrainShadows {
                 }
                 int dx = originX + LocalSectionIndex.unpackX(index) - centreX;
                 int dz = originZ + LocalSectionIndex.unpackZ(index) - centreZ;
-                if (dx >= -reach && dx <= reach && dz >= -reach && dz <= reach) {
+                if (dx >= -reach && dx <= reach && dz >= -reach && dz <= reach
+                        && cull.keep(dx + centreX, region.getChunkY() + LocalSectionIndex.unpackY(index), dz + centreZ)) {
                     list.add(index);
                 }
             }

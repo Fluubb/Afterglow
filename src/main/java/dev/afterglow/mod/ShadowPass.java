@@ -230,13 +230,15 @@ public final class ShadowPass implements AutoCloseable {
         casters.clear();
         SectionPos centre = area.getCameraSectionPos();
         int reach = (int) Math.ceil(settings.renderDistance() / 16f) + 1;
+        dev.afterglow.core.SurfaceCull cull = SurfaceHeights.INSTANCE.cull(centre.x(), centre.z(), reach);
         for (int x = -reach; x <= reach; x++) {
             for (int z = -reach; z <= reach; z++) {
                 for (int y = area.minSectionY(); y <= area.maxSectionY(); y++) {
                     scratch.set((centre.x() + x) << 4, y << 4, (centre.z() + z) << 4);
                     // Null outside the loaded area: a render distance shorter than the shadow distance is normal.
                     RenderSection section = area.getRenderSectionAt(scratch);
-                    if (section != null && section.getSectionMesh().hasRenderableLayers()) {
+                    if (section != null && section.getSectionMesh().hasRenderableLayers()
+                            && cull.keep(centre.x() + x, y, centre.z() + z)) {
                         casters.add(section);
                     }
                 }
