@@ -128,7 +128,17 @@ public final class PassRunner implements AutoCloseable {
     }
 
     private final GpuDevice device = RenderSystem.getDevice();
-    private final RenderTarget mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+    /** The window's own target: the pack's final program writes it. Made inside a scaled level, it asks RenderScale. */
+    private final RenderTarget windowTarget = RenderScale.active() ? RenderScale.window()
+        : Minecraft.getInstance().gameRenderer.mainRenderTarget();
+
+    /** The target the level is drawn into: the scaled one while RenderScale is active, else the window's. */
+    private RenderTarget levelTarget() {
+        return RenderScale.active() ? RenderScale.target() : windowTarget;
+    }
+
+    /** Whether something of the pack wrote the window's target this frame. */
+    private boolean wroteWindow;
     private final CompiledPack pack;
     private final int generation;
     private final Sources sources = new Sources();
@@ -268,7 +278,7 @@ public final class PassRunner implements AutoCloseable {
                     + "(config/afterglow-options.txt lists them)", null, 0);
             }
         }
-        mainFormat = mainTarget.getColorTexture().getFormat();
+        mainFormat = windowTarget.getColorTexture().getFormat();
 
         used[0] = true;
         for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
@@ -310,7 +320,7 @@ public final class PassRunner implements AutoCloseable {
         if (!pack.images().images().isEmpty() || !pack.images().buffers().isEmpty()) {
             images = new dev.afterglow.mod.vulkan.PackImages(pack.images());
             images.activate();
-            images.allocate(Math.max(1, mainTarget.width), Math.max(1, mainTarget.height));
+            images.allocate(Math.max(1, levelTarget().width), Math.max(1, levelTarget().height));
         }
 
         blitToBuffer0 = buildPipeline("internal/blit_buffer", SCREEN_VERTEX, BLIT_FRAGMENT,
@@ -656,13 +666,14 @@ public final class PassRunner implements AutoCloseable {
         cameraZ = camera.pos.z;
         depthPreValid = false;
         handDepthValid = false;
+        wroteWindow = false;
         buffersReady = ensureSize();
         if (!buffersReady) {
             currentState = null;
             return;
         }
         if (levelColor) {
-            LevelColor.begin(mainTarget.getColorTexture(), levelTexture, levelTextureView);
+            LevelColor.begin(levelTarget().getColorTexture(), levelTexture, levelTextureView);
             levelRedirected = true;
         }
         // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage writes must be
@@ -771,8 +782,8 @@ public final class PassRunner implements AutoCloseable {
 
     /** Returns false when there is nothing to draw to (for example a minimised window). */
     private boolean ensureSize() {
-        int w = mainTarget.width;
-        int h = mainTarget.height;
+        int w = levelTarget().width;
+        int h = levelTarget().height;
         if (w <= 0 || h <= 0) {
             return false;
         }
@@ -901,6 +912,22 @@ public final class PassRunner implements AutoCloseable {
         }
     }
 
+    /**
+     * When the level was drawn scaled and nothing of the pack wrote the window's target (no final program, or the
+     * composites did not run), stretches the level onto it with linear filtering.
+     */
+    void stretchToWindow() {
+        if (!RenderScale.active() || wroteWindow) {
+            return;
+        }
+        GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        timeBegin("stretch");
+        drawPass(device.createCommandEncoder(), "afterglow stretch", blitToMain, List.of(windowTarget.getColorTextureView()),
+            pass -> pass.setUniform("InSampler", levelTarget().getColorTextureView(), linear));
+        timeEnd("stretch");
+        wroteWindow = true;
+    }
+
     private void blit(CommandEncoder encoder, GpuTextureView from, CompiledRenderPipeline pipeline, GpuTextureView to) {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         timeBegin("blit");
@@ -926,7 +953,7 @@ public final class PassRunner implements AutoCloseable {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         timeBegin("depthCopy");
         drawPass(encoder, "afterglow depth", depthPipeline, List.of(into), pass -> {
-            pass.setUniform("InSampler", mainTarget.getDepthTextureView(), nearest);
+            pass.setUniform("InSampler", levelTarget().getDepthTextureView(), nearest);
             pass.setUniform("DepthConfig", depthConfig);
         });
         timeEnd("depthCopy");
@@ -1007,7 +1034,7 @@ public final class PassRunner implements AutoCloseable {
 
     /** Where the level is drawn: the level colour texture when the pack's colortex0 format asks for one. */
     private GpuTextureView levelView() {
-        return levelColor ? levelTextureView : mainTarget.getColorTextureView();
+        return levelColor ? levelTextureView : levelTarget().getColorTextureView();
     }
 
     /**
@@ -1040,11 +1067,12 @@ public final class PassRunner implements AutoCloseable {
         }
         if (redirected && !stageWroteMain) {
             // No final program wrote the game's target: it gets the level as the composites left it.
-            blit(device.createCommandEncoder(), levelTextureView, blitToMain, mainTarget.getColorTextureView());
+            blit(device.createCommandEncoder(), levelTextureView, blitToMain, levelTarget().getColorTextureView());
         }
         if (SHOW_SHADOW_MAP != null && shadowPass != null && shadowPass.drawn()) {
             blit(device.createCommandEncoder(), shadowPass.view(SamplerNames.resolve(SHOW_SHADOW_MAP)), blitToMain,
-                mainTarget.getColorTextureView());
+                windowTarget.getColorTextureView());
+            wroteWindow = true;
         }
     }
 
@@ -1093,7 +1121,7 @@ public final class PassRunner implements AutoCloseable {
     /** Puts the level on the game's target when the composites did not run this frame. */
     void finishLevelColor() {
         if (endLevelColor() && levelTextureView != null) {
-            blit(device.createCommandEncoder(), levelTextureView, blitToMain, mainTarget.getColorTextureView());
+            blit(device.createCommandEncoder(), levelTextureView, blitToMain, levelTarget().getColorTextureView());
         }
     }
 
@@ -1114,10 +1142,11 @@ public final class PassRunner implements AutoCloseable {
             if (program.isFinal()) {
                 // final writes the main target; it cannot also sample it. The level colour texture it can.
                 if (buffer0IsMain && reads(program, 0) && !levelColor) {
-                    blit(encoder, mainTarget.getColorTextureView(), blitToBuffer0, frontView[0]);
+                    blit(encoder, levelTarget().getColorTextureView(), blitToBuffer0, frontView[0]);
                     buffer0IsMain = false;
                 }
-                targetScratch.add(mainTarget.getColorTextureView());
+                targetScratch.add(windowTarget.getColorTextureView());
+                wroteWindow = true;
                 wroteMain = true;
                 stageWroteMain = true;
             } else {
@@ -1160,7 +1189,7 @@ public final class PassRunner implements AutoCloseable {
             if (levelColor) {
                 blit(encoder, frontView[0], blitToBuffer0, levelTextureView);
             } else {
-                blit(encoder, frontView[0], blitToMain, mainTarget.getColorTextureView());
+                blit(encoder, frontView[0], blitToMain, levelTarget().getColorTextureView());
             }
         }
     }

@@ -320,6 +320,8 @@ public final class PackManager {
         if (runner != null) {
             // The level may have gone into the pack's colour texture without the composites running after it.
             runner.finishLevelColor();
+            // A scaled level that no final program put on the window is stretched onto it.
+            runner.stretchToWindow();
         }
         depthCaptured = false;
         if (AutoScreenshot.ENABLED && runner != null && !screenshotOptionsApplied) {
@@ -974,6 +976,17 @@ public final class PackManager {
     }
 
     private boolean screenshotOptionsApplied;
+
+    /** -Dafterglow.renderScale=0.5 forces a scale for any pack, to try it out. */
+    private static final double FORCED_SCALE = Double.parseDouble(System.getProperty("afterglow.renderScale", "0"));
+
+    /** The scale the level is drawn at this frame: below 1 only while a pack runs on Vulkan and asks for it. */
+    public double renderScale() {
+        if (runner == null || !on() || loadedCompiled == null || dev.afterglow.mod.vulkan.VulkanExtras.device() == null) {
+            return 1.0;
+        }
+        return FORCED_SCALE > 0 ? FORCED_SCALE : loadedCompiled.nativePasses().scale();
+    }
 
     /**
      * -Dafterglow.screenshotOptions="NAME=value,OTHER=value" applies options as the Apply button does, once the pack

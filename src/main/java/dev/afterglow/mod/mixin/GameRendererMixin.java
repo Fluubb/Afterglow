@@ -70,5 +70,36 @@ abstract class GameRendererMixin {
     @Inject(method = "renderLevel", at = @At("TAIL"))
     private void afterglow$endOfLevel(CallbackInfo ci) {
         AfterglowMod.packs().endOfLevel();
+        dev.afterglow.mod.RenderScale.end();
+    }
+
+    @Inject(method = "render", at = @At("HEAD"))
+    private void afterglow$noScaleOutsideTheLevel(CallbackInfo ci) {
+        // A safety net: if a frame ended without the level's end (an exception, a reload), the GUI must not be drawn
+        // into the scaled target.
+        dev.afterglow.mod.RenderScale.end();
+    }
+
+    /** Draws the level at the pack's render scale: the game's main target is the scaled one until the level ends. */
+    @Inject(method = "renderLevel", at = @At("HEAD"))
+    private void afterglow$scaleLevel(CallbackInfo ci) {
+        PackManager packs = AfterglowMod.packs();
+        double scale = packs == null ? 1.0 : packs.renderScale();
+        dev.afterglow.mod.RenderScale.begin(((GameRenderer) (Object) this).mainRenderTarget(), scale);
+    }
+
+    @Inject(method = "mainRenderTarget", at = @At("HEAD"), cancellable = true)
+    private void afterglow$scaledTarget(CallbackInfoReturnable<com.mojang.blaze3d.pipeline.RenderTarget> cir) {
+        if (dev.afterglow.mod.RenderScale.active()) {
+            cir.setReturnValue(dev.afterglow.mod.RenderScale.target());
+        }
+    }
+
+    /** These read the field, not the getter. require = 0: a game update that changes them draws them full size. */
+    @ModifyExpressionValue(method = {"render3dHud", "renderItemInHand", "integrate3DHudDepth"}, require = 0,
+        at = @At(value = "FIELD", opcode = org.objectweb.asm.Opcodes.GETFIELD,
+            target = "Lnet/minecraft/client/renderer/GameRenderer;mainRenderTarget:Lcom/mojang/blaze3d/pipeline/RenderTarget;"))
+    private com.mojang.blaze3d.pipeline.RenderTarget afterglow$scaledField(com.mojang.blaze3d.pipeline.RenderTarget target) {
+        return dev.afterglow.mod.RenderScale.swap(target);
     }
 }
