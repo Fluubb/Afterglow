@@ -148,10 +148,10 @@ class BuiltinPackTest {
                 String[] lines = files.read(path).orElse("").split("\n");
                 for (int i = 0; i < lines.length; i++) {
                     String line = lines[i].strip();
-                    if (line.startsWith("#define")) {
-                        continue;
-                    }
                     for (String mood : kinds.mood()) {
+                        if (line.startsWith("#define " + mood + " ")) {
+                            continue;
+                        }
                         assertFalse(java.util.regex.Pattern.compile("\\b" + mood + "\\b").matcher(line).find(),
                             path + ":" + (i + 1) + " reads the mood option " + mood + " as a macro; use its ag* uniform");
                     }

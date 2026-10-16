@@ -27,6 +27,8 @@ public final class AfterglowConfig {
     public int menuKey = 65;
     /** Shader pack option overrides, by option name. See config/afterglow-options.txt for the loaded pack's options. */
     public Map<String, String> options = new LinkedHashMap<>();
+    /** The built-in pack's option overrides, kept apart so its presets never reach another pack. */
+    public Map<String, String> builtinOptions = new LinkedHashMap<>();
     /** Extra macros to define for pack sources, and standard macros to leave out. For experiments. */
     public Map<String, String> defines = new LinkedHashMap<>();
     public List<String> undefines = new ArrayList<>();

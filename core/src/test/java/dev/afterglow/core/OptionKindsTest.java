@@ -47,6 +47,21 @@ class OptionKindsTest {
     }
 
     @Test
+    void aMoodOptionReadAsAMacroIsNotLive() {
+        OptionKinds kinds = OptionKinds.parse("""
+            # afterglow.kind.FOG_DENSITY = mood
+            # afterglow.kind.SUN_R = mood
+            """, OPTIONS);
+        OptionKinds checked = kinds.withoutMacroReaders(java.util.Map.of(
+            "shaders/lib/settings.glsl", "#define FOG_DENSITY 1.0 // [0.0 1.0 2.0]\n#define SUN_R 1.0 // [0.5 1.0]\n",
+            "shaders/lib/fog.glsl", "#define FOG_K (FOG_DENSITY * 0.1)\nfloat f = FOG_K;\n"));
+        assertEquals(List.of("SUN_R"), checked.mood());
+        assertEquals(1, checked.warnings().size(), checked.warnings().toString());
+        assertTrue(checked.warnings().get(0).contains("FOG_DENSITY"));
+        assertTrue(checked.warnings().get(0).contains("shaders/lib/fog.glsl:1"));
+    }
+
+    @Test
     void noPropertiesNoKinds() {
         assertEquals(List.of(), OptionKinds.parse(null, OPTIONS).mood());
     }

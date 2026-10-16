@@ -71,6 +71,41 @@ public final class OptionKinds {
         }
     }
 
+    /**
+     * The same kinds, less every mood option that a source reads as a macro (anywhere but on its own #define line):
+     * such a use is fixed when the pack is compiled, so the option must reload the pack to take effect.
+     * sourcesByPath are the pack's shader sources as written.
+     */
+    public OptionKinds withoutMacroReaders(java.util.Map<String, String> sourcesByPath) {
+        if (mood.isEmpty()) {
+            return this;
+        }
+        List<String> kept = new ArrayList<>(mood);
+        List<String> more = new ArrayList<>(warnings);
+        for (String name : mood) {
+            Pattern use = Pattern.compile("\\b" + name + "\\b");
+            Pattern own = Pattern.compile("^\\s*#define\\s+" + name + "\\b.*");
+            String found = null;
+            for (java.util.Map.Entry<String, String> source : new java.util.TreeMap<>(sourcesByPath).entrySet()) {
+                String[] lines = source.getValue().split("\n", -1);
+                for (int i = 0; i < lines.length && found == null; i++) {
+                    if (use.matcher(lines[i]).find() && !own.matcher(lines[i]).matches()) {
+                        found = source.getKey() + ":" + (i + 1);
+                    }
+                }
+                if (found != null) {
+                    break;
+                }
+            }
+            if (found != null) {
+                kept.remove(name);
+                more.add("afterglow.kind." + name + " is mood, but " + found + " reads it as a macro, which cannot "
+                    + "change without a reload; it is performance");
+            }
+        }
+        return new OptionKinds(List.copyOf(kept), List.copyOf(more));
+    }
+
     public List<String> mood() {
         return mood;
     }

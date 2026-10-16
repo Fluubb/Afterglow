@@ -127,7 +127,7 @@ public final class PackManager {
         selection = IrisCompat.INSTALLED ? IrisSelection.read(irisFile, shaderpacks) : null;
         if (selection == null || config.builtinOverIris) {
             packName = selection == null ? config.pack : dev.afterglow.core.BuiltinPack.NAME;
-            options = config.options;
+            options = dev.afterglow.core.BuiltinPack.isBuiltin(packName) ? config.builtinOptions : config.options;
         } else {
             packName = selection.pack();
             options = new java.util.LinkedHashMap<>(selection.options());
@@ -574,8 +574,10 @@ public final class PackManager {
             return;
         }
         // An option set on the screen is no longer set by hand as well, wherever it is kept.
+        java.util.Map<String, String> kept = dev.afterglow.core.BuiltinPack.isBuiltin(packName) ? config.builtinOptions
+            : config.options;
         for (dev.afterglow.core.PackOptions.Option option : loadedOptions) {
-            config.options.remove(option.name());
+            kept.remove(option.name());
         }
         if (IrisCompat.INSTALLED && selection != null && !dev.afterglow.core.BuiltinPack.isBuiltin(packName)) {
             try {
@@ -586,7 +588,7 @@ public final class PackManager {
                 return;
             }
         } else {
-            config.options.putAll(changed);
+            kept.putAll(changed);
         }
         if (!configUnreadable) {
             config.save(configFile);
@@ -760,7 +762,9 @@ public final class PackManager {
         }
         problem = null;
         problemPack = packName;
-        if (packName.isEmpty() || standingBy) {
+        // The built-in pack runs on Vulkan only: chosen on OpenGL (a new install's default), it is no pack.
+        boolean vulkan = dev.afterglow.mod.vulkan.VulkanExtras.device() != null;
+        if (dev.afterglow.core.BuiltinPack.runnable(packName, vulkan).isEmpty() || standingBy) {
             activeTable = BlockProperties.EMPTY;
             BlockIds.clear();
             return;
@@ -963,7 +967,7 @@ public final class PackManager {
         problem = "Failed: " + reason;
         problemPack = packName;
         // The built-in pack runs in its place from the next reload, which may be this frame's: never mid-frame.
-        if (!dev.afterglow.core.BuiltinPack.isBuiltin(packName) && dev.afterglow.mod.vulkan.VulkanExtras.device() != null) {
+        if (dev.afterglow.core.BuiltinPack.fallsBackFrom(packName, fallback, dev.afterglow.mod.vulkan.VulkanExtras.device() != null)) {
             fallbackFor = reason;
             reloadRequested = true;
         }
@@ -1019,7 +1023,8 @@ public final class PackManager {
             closeRunner();
             activeTable = BlockProperties.EMPTY;
             BlockIds.clear();
-            problem = "Failed: " + reason;
+            pendingMessage = "pack " + packName + " failed, and Afterglow Default as well (see the log)";
+            problem = "Failed: " + reason + ". Afterglow Default failed as well.";
             problemPack = packName;
         }
     }

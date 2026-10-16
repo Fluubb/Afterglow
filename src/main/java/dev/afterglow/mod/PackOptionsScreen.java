@@ -112,7 +112,11 @@ final class PackOptionsScreen extends Screen {
 
     @Override
     public void onClose() {
-        // Changes are kept, not applied: only Apply applies them (see PackManager.edits).
+        // Changes are kept, not applied: only Apply applies them (see PackManager.edits). Opened as the pack's only
+        // options screen, leaving it shows the world with the applied values again.
+        if (applies) {
+            edits.endPreview();
+        }
         minecraft.gui.setScreen(parent);
     }
 

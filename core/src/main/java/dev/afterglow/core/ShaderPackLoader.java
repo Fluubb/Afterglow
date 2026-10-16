@@ -52,7 +52,13 @@ public final class ShaderPackLoader {
         warnings.addAll(settings.warnings());
         Map<String, String> allMacros = new LinkedHashMap<>(context.macros());
         allMacros.putAll(options.macroValues(accepted));
-        OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options());
+        Map<String, String> sources = new LinkedHashMap<>();
+        for (String path : files.listFiles()) {
+            if (path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") || path.endsWith(".csh")) {
+                sources.put(path, files.read(path).orElse(""));
+            }
+        }
+        OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options()).withoutMacroReaders(sources);
         warnings.addAll(kinds.warnings());
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros, kinds.mood());
         warnings.addAll(customUniforms.warnings());
