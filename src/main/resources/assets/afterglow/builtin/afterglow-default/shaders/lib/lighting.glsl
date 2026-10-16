@@ -132,7 +132,7 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
 #if defined NETHER
     // No sun and no sky light: a dim haze in the colour of the biome's fog lights everything a little.
     vec3 haze = mix(vec3(0.30, 0.20, 0.16), netherColor() * 6.0, 0.5);
-    vec3 ambient = haze * agSkyStrength * (0.55 + 0.45 * up) * 0.22;
+    vec3 ambient = haze * agSkyStrength * (0.55 + 0.45 * up) * 0.45;
     return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 3.0;
 #elif defined END
     vec3 ambient = vec3(0.16, 0.12, 0.22) * agSkyStrength * (0.55 + 0.45 * up) * 0.5;
