@@ -1,7 +1,7 @@
 # Afterglow S2: native passes (fixed cost, render scale with TAAU, cascaded shadows)
 
 Date: 2026-10-16
-Status: design approved in conversation; this document awaits the user's review
+Status: approved; S2.1-S2.3 built and merged; S2.4 criteria revised 2026-10-16 (GPU time)
 Builds on: `main` at `3791f1e` (S1, the built-in pack "Afterglow Default")
 
 ## Purpose
@@ -75,11 +75,17 @@ code, mixin handlers included, at about 8% of the render thread.
 
 ### S2.4 TAAU
 
+Starting point (built in S2.2): `NativePasses` already parses the three keys below; `afterglow.pass.taau=true` today only
+draws the level at the scale, and the window gets a plain stretch (`final`'s nearest-sampled read, or
+`stretchToWindow`). The built-in pack already sets `afterglow.pass.taau=true` with `scale=RENDER_SCALE`, and every
+preset is at 1.0. One uniform block serves the whole frame, so `viewWidth`/`viewHeight` are the render size in `final`
+too; S2.4 gives `final` window-sized values.
+
 Pack interface (`shaders.properties`):
 
 ```properties
 afterglow.pass.taau=true
-afterglow.pass.taau.scale=TAAU_SCALE        # option macro or number: 0.5 0.67 0.75 1.0
+afterglow.pass.taau.scale=RENDER_SCALE      # option macro or number: 0.5 0.67 0.75 1.0
 afterglow.pass.taau.sharpness=0.25          # 0.0 to 1.0
 ```
 
@@ -157,9 +163,13 @@ afterglow.pass.shadowCascades.farEvery=1    # 1 or 2: the last cascade drawn eve
 ## Done when
 
 1. Potato at scale 1.0 is within 10% of vanilla (S2.1).
-2. Potato at 0.5 with TAAU costs less than vanilla at the same window size.
+2. Potato at 0.5 with TAAU uses less GPU time per frame (the sum of `GPU pass times`) than Potato at 1.0 spends in its
+   `level` mark, which stands for vanilla's own GPU work (Potato's passes add about 40 us), at the same window size.
 3. Medium at 0.75 with TAAU looks at least as sharp as Medium at 1.0 without anti-aliasing (the user judges the
-   pictures) and costs at least 20% less.
+   pictures) and uses at least 20% less GPU time per frame.
+
+Criteria 2 and 3 are judged by GPU time (decided 2026-10-16): this PC is CPU-bound, about 1.1-1.5 ms a frame even in
+vanilla, so a smaller render size shows in GPU time but hardly in frame time. Frame times are reported alongside.
 4. Cascades meet S2.5's criteria.
 5. BSL, Complementary and the other packs: unchanged pictures and frame times; all tests pass.
 
