@@ -154,12 +154,18 @@ the first full-screen program, so it includes `shadow`.
 `-Dafterglow.screenshotOptions="NAME=value,..."` applies options as Apply does once the pack runs, for unattended
 checks with the screenshot options.
 
-A pack can ask Afterglow to draw the world smaller than the window and stretch it: `afterglow.pass.taau=true` with
-`afterglow.pass.taau.scale=` 0.5, 0.67, 0.75 or 1.0 (or an option whose value is one of these) in its
-shaders.properties. The built-in pack's Render Scale option does this. The hotbar, chat and menus stay sharp. For now
-the pack's `final` program samples the smaller picture as it is (blocky with most packs; a pack without `final` gets a
-smooth stretch); temporal upscaling follows. `-Dafterglow.renderScale=0.5` forces a scale for any pack, to try it out.
-Not yet checked with Sodium's terrain.
+A pack can ask Afterglow for temporal anti-aliasing and upscaling (TAAU): `afterglow.pass.taau=true`, with
+`afterglow.pass.taau.scale=` 0.5, 0.67, 0.75 or 1.0 and `afterglow.pass.taau.sharpness=` 0 to 1 (numbers, or options
+whose values are numbers) in its shaders.properties. The world is then drawn at that fraction of the window with a
+sub-pixel jitter that changes every frame, and a pass between the pack's last composite and `final` rebuilds a
+window-sized `colortex0` from this frame and the last ones, following the camera's motion (not each mob's). `final`
+reads it, and sees the window's size in `viewWidth` and `viewHeight`. The pack gets the macro `AFTERGLOW_TAAU` and the
+uniform `afterglowJitter` (this frame's offset in render pixels); `gbufferProjection` includes the offset, as in Iris.
+At 1.0 it only smooths edges. The hand is taken as drawn. The built-in pack's Render Scale and Sharpness options do
+this, and its Potato, Low and Medium presets draw at 0.5, 0.67 and 0.75. The hotbar, chat and menus stay sharp.
+`-Dafterglow.noTaau=true` keeps the scale but turns the pass off (the world is stretched), and
+`-Dafterglow.renderScale=0.5` forces a scale for any pack. Checked with Sodium's terrain and without it. With
+`-Dafterglow.frameTimes=true`, the `frame` mark is all of the level's GPU work and `taau` the pass's own share.
 
 ## With other mods
 

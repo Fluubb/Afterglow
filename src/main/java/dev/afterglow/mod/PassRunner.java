@@ -713,6 +713,13 @@ public final class PassRunner implements AutoCloseable {
     /** Whether this frame's "level" time (from the start of the frame to the first full-screen program) is closed. */
     private boolean levelTimed;
 
+    /** Closes the "frame" mark: all of the level's GPU work, from the frame's start to its last pass. */
+    void endFrameTiming() {
+        if (timer != null) {
+            timer.end("frame");
+        }
+    }
+
     void timeBegin(String label) {
         if (timer != null) {
             timer.begin(label);
@@ -729,6 +736,7 @@ public final class PassRunner implements AutoCloseable {
         taauResolved = false;
         if (timer != null) {
             timer.frameStart();
+            timer.begin("frame");
             timer.begin("level");
             levelTimed = false;
         }

@@ -323,6 +323,7 @@ public final class PackManager {
             runner.finishLevelColor();
             // A scaled level that no final program put on the window is stretched onto it.
             runner.stretchToWindow();
+            runner.endFrameTiming();
         }
         depthCaptured = false;
         if (AutoScreenshot.ENABLED && runner != null && !screenshotOptionsApplied) {
