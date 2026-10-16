@@ -114,7 +114,9 @@ public final class PackCompiler {
             warnings.add(e.getMessage() + "; ignored, because the pack has no shadow pass");
             shadowSettings = ShadowSettings.DEFAULT;
         }
-        String macros = macroDefines(pack.macros()) + pack.entityIds().defines() + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "");
+        String macros = macroDefines(pack.macros()) + pack.entityIds().defines()
+            + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "")
+            + (pack.nativePasses().taau() ? "#define AFTERGLOW_TAAU\n" : "");
 
         // The shadow program first: when it cannot be used, the other programs are warned that there is no
         // shadow pass. The pack still runs; a pack always has something else to draw with.

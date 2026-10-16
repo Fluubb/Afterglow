@@ -225,4 +225,30 @@ class FrameStatesTest {
         assertMatrixEquals(expected.modelViewInverse(), new Matrix4f(s.shadowModelViewInverse()));
         assertMatrixEquals(expected.projectionInverse(), new Matrix4f(s.shadowProjectionInverse()));
     }
+
+    @Test
+    void theJitterMovesTheProjectionAndIsKeptUnjitteredBeside() {
+        FrameState plain = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null);
+        FrameState jittered = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null, new org.joml.Vector2f(0.25f, -0.5f));
+        assertEquals(new org.joml.Vector2f(0.25f, -0.5f), jittered.afterglowJitter());
+        assertMatrixEquals(new Matrix4f(plain.gbufferProjection()), new Matrix4f(jittered.afterglowUnjitteredProjection()));
+        Matrix4f expected = Jitter.apply(new Matrix4f(plain.gbufferProjection()), 0.5f / 1920f, -1f / 1080f);
+        assertMatrixEquals(expected, new Matrix4f(jittered.gbufferProjection()));
+        assertMatrixEquals(expected.invert(new Matrix4f()), new Matrix4f(jittered.gbufferProjectionInverse()));
+        assertEquals(plain.near(), jittered.near(), 1e-6f);
+    }
+
+    @Test
+    void withoutJitterBothProjectionsAreTheSame() {
+        FrameState s = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null);
+        assertEquals(new org.joml.Vector2f(), s.afterglowJitter());
+        assertMatrixEquals(new Matrix4f(s.gbufferProjection()), new Matrix4f(s.afterglowUnjitteredProjection()));
+    }
+
+    @Test
+    void thePreviousProjectionIsLastFramesJitteredOne() {
+        FrameState first = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null, new org.joml.Vector2f(0.25f, 0.25f));
+        FrameState second = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 8), first, new org.joml.Vector2f(-0.25f, 0.1f));
+        assertMatrixEquals(new Matrix4f(first.gbufferProjection()), new Matrix4f(second.gbufferPreviousProjection()));
+    }
 }

@@ -2,6 +2,7 @@ package dev.afterglow.core;
 
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
+import org.joml.Vector2fc;
 import org.joml.Vector2i;
 import org.joml.Vector3f;
 
@@ -9,8 +10,15 @@ public final class FrameStates {
     private FrameStates() {}
 
     public static FrameState compute(FrameInputs in, FrameState previous) {
+        return compute(in, previous, new Vector2f());
+    }
+
+    /** jitterPixels is TAAU's offset this frame in render pixels (zero without TAAU); the projection includes it. */
+    public static FrameState compute(FrameInputs in, FrameState previous, Vector2fc jitterPixels) {
         DepthConvention convention = DepthConvention.detect(in.vanillaProjection(), in.zZeroToOne());
-        Matrix4f projection = convention.toLegacyProjection(in.vanillaProjection(), new Matrix4f());
+        Matrix4f unjittered = convention.toLegacyProjection(in.vanillaProjection(), new Matrix4f());
+        Vector2f ndc = Jitter.toNdc(jitterPixels, Math.max(1, in.width()), Math.max(1, in.height()), new Vector2f());
+        Matrix4f projection = Jitter.apply(new Matrix4f(unjittered), ndc.x, ndc.y);
         // The game draws the level with projection * bob * rotation. Packs expect a plain projection, so the bob is
         // part of the view here, as in OptiFine and Iris: what a pack rebuilds from depth then matches what was drawn.
         Matrix4f viewBob = new Matrix4f(in.viewBob());
@@ -61,7 +69,7 @@ public final class FrameStates {
             shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
             shadowMatrices.projection(), shadowMatrices.projectionInverse(),
             convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset(),
-            viewBob, viewBob.invert(new Matrix4f()), in.game());
+            viewBob, viewBob.invert(new Matrix4f()), new Vector2f(jitterPixels), unjittered, in.game());
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */

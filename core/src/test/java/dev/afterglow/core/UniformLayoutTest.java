@@ -16,7 +16,7 @@ class UniformLayoutTest {
         Matrix4f m = new Matrix4f().translation(7, 8, 9);
         return new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
             64f, 0.25f, new Vector3f(10, 20, 30), v, v, v, v, v, v, v, m, m, m, m, m, m,
-            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
             new GameValues(0.5f, 0.25f, 0f, 3, 7, 0.7f, 1, 1024, 512));
     }
 
@@ -26,7 +26,7 @@ class UniformLayoutTest {
         Matrix4f m = new Matrix4f();
         FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
             64f, 0.25f, new Vector3f(-54.25f, 65.5f, -88.75f), new Vector3f(-54.5f, 65.5f, -88f), v, v, v, v, v, v, m, m, m, m, m, m,
-            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
             new GameValues(0.5f, 0.25f, 0f, 3, 7, 0.7f, 1, 1024, 512));
         UniformLayout l = UniformLayout.STANDARD;
         ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
@@ -68,6 +68,7 @@ class UniformLayoutTest {
         assertEquals(1068, l.offsetOf("moonPhase"));
         assertEquals(1088, l.offsetOf("cameraPositionInt"), "ivec3 aligns to 16");
         assertEquals(1152, l.offsetOf("atlasSize"), "ivec2 aligns to 8");
+        assertEquals(1160, l.offsetOf("afterglowJitter"), "vec2 aligns to 8");
         assertEquals(1168, l.offsetOf("afterglowCustom0"), "vec4 aligns to 16; the pool follows every named member");
         assertEquals(1168 + 64 * 16, l.size());
     }
@@ -154,5 +155,30 @@ class UniformLayoutTest {
         assertEquals(l.offsetOf("shadowModelView") + 128, l.offsetOf("shadowProjection"));
         assertEquals(l.offsetOf("shadowModelView") + 192, l.offsetOf("shadowProjectionInverse"));
         assertTrue(l.glslBlock().contains("mat4 afterglow_u_shadowProjectionInverse;"));
+    }
+
+    @Test
+    void theJitterIsAVec2() {
+        UniformLayout l = UniformLayout.STANDARD;
+        ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
+        l.write(sample(), buf);
+        int at = l.offsetOf("afterglowJitter");
+        assertEquals(0, at % 8, "std140 aligns a vec2 to 8 bytes");
+        assertEquals(0.25f, buf.getFloat(at));
+        assertEquals(-0.5f, buf.getFloat(at + 4));
+        assertTrue(l.glslBlock().contains("vec2 "), l.glslBlock());
+    }
+
+    @Test
+    void writeViewSizeChangesOnlyTheSize() {
+        UniformLayout l = UniformLayout.STANDARD;
+        ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
+        l.write(sample(), buf);
+        float near = buf.getFloat(l.offsetOf("near"));
+        l.writeViewSize(buf, 3840f, 1600f);
+        assertEquals(3840f, buf.getFloat(l.offsetOf("viewWidth")));
+        assertEquals(1600f, buf.getFloat(l.offsetOf("viewHeight")));
+        assertEquals(3840f / 1600f, buf.getFloat(l.offsetOf("aspectRatio")), 1e-6f);
+        assertEquals(near, buf.getFloat(l.offsetOf("near")));
     }
 }

@@ -18,7 +18,7 @@ public final class UniformLayout {
     public static final String MEMBER_PREFIX = "afterglow_u_";
 
     private enum Type {
-        FLOAT("float", 4, 4), INT("int", 4, 4), IVEC2("ivec2", 8, 8), IVEC3("ivec3", 12, 16), VEC3("vec3", 12, 16),
+        FLOAT("float", 4, 4), INT("int", 4, 4), VEC2("vec2", 8, 8), IVEC2("ivec2", 8, 8), IVEC3("ivec3", 12, 16), VEC3("vec3", 12, 16),
         VEC4("vec4", 16, 16), MAT4("mat4", 64, 16);
 
         final String glsl;
@@ -127,6 +127,8 @@ public final class UniformLayout {
         add("previousCameraPositionFract", Type.VEC3, state -> fraction(state.previousCameraPosition()));
         // Slice 29: the block atlas's size, for packs that find a block's texture in it themselves.
         add("atlasSize", Type.IVEC2, state -> new org.joml.Vector2i(state.game().atlasWidth(), state.game().atlasHeight()));
+        // TAAU (S2.4): this frame's offset in render pixels. It fills the gap before the custom pool.
+        add("afterglowJitter", Type.VEC2, FrameState::afterglowJitter);
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);
@@ -217,6 +219,13 @@ public final class UniformLayout {
         return sb.append("};\n").toString();
     }
 
+    /** Overwrites viewWidth, viewHeight and aspectRatio in a block write() filled: for a program drawn at another size. */
+    public void writeViewSize(ByteBuffer buffer, float width, float height) {
+        buffer.putFloat(offsetOf("viewWidth"), width);
+        buffer.putFloat(offsetOf("viewHeight"), height);
+        buffer.putFloat(offsetOf("aspectRatio"), width / height);
+    }
+
     /** Writes with absolute puts starting at offset 0. The buffer's position is not changed. */
     public void write(FrameState state, ByteBuffer buffer) {
         for (Field f : fields) {
@@ -231,6 +240,11 @@ public final class UniformLayout {
                     Vector2ic v = (Vector2ic) value;
                     buffer.putInt(f.offset(), v.x());
                     buffer.putInt(f.offset() + 4, v.y());
+                }
+                case VEC2 -> {
+                    org.joml.Vector2fc v = (org.joml.Vector2fc) value;
+                    buffer.putFloat(f.offset(), v.x());
+                    buffer.putFloat(f.offset() + 4, v.y());
                 }
                 case IVEC3 -> {
                     org.joml.Vector3ic v = (org.joml.Vector3ic) value;
