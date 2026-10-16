@@ -51,7 +51,29 @@ Goal: Potato within 10% of vanilla at scale 1.0.
 - Done when, at 0.5, frame time drops clearly, every listed kind of geometry lines up in pictures (vanilla terrain and
   Sodium), and the GUI is sharp.
 
-### S2.3 TAAU
+### S2.3 Sodium fixes (added 2026-10-16 after measuring with Sodium and Lithium)
+
+Measured at 1920x1080 with Sodium 0.9.2 and Lithium 0.26.2: vanilla 1075-1223 us (1525 without them); the built-in
+pack's shadow pass on Sodium terrain costs 1927 us against 394 us on vanilla terrain, so High is slower with Sodium
+(3378 us) than without (2885 us). Inside the pass, Sodium's opaque terrain takes 1750 us against 276 us, and it draws
+2469 sections where the vanilla path draws 451: Sodium builds every section within render distance, caves included,
+while vanilla only builds sections the camera has seen. A CPU profile (Potato, Sodium, Lithium) puts Afterglow's own
+code, mixin handlers included, at about 8% of the render thread.
+
+1. The hand at a scaled level with Sodium: with Sodium at scale 0.5 the hand is missing from the final picture
+   (present at 1.0 with Sodium, at 0.5 without Sodium, and at 0.5 with Sodium when the composites are skipped). The
+   hand pass opens at the scaled size inside the level colour redirect before the composites, so the composite stage
+   reads an older colortex0. Find the cause and fix it.
+2. Shadow casters below the surface: a section is drawn into the shadow map only when its top is no lower than the
+   lowest terrain surface around it (the minimum of the world-surface heightmap over its chunk column and the eight
+   neighbouring columns, sampled at five points each) less 8 blocks. Sunlight cannot reach geometry entirely below
+   that, and the packs gate sunlight by sky light underground. Applied to Sodium's terrain and to vanilla terrain
+   alike. Pictures of a cliff, an overhang and a cave mouth at a low sun must show no lost shadows.
+3. Done when: with Sodium, High's shadow pass costs at most the vanilla-terrain shadow pass (394 us) plus 25%; the hand
+   is present at every scale with and without Sodium; pictures unchanged except where the culled geometry could not
+   have been seen.
+
+### S2.4 TAAU
 
 Pack interface (`shaders.properties`):
 
@@ -87,7 +109,7 @@ and the history reset rule.
 Built-in pack presets: Potato 0.5, Low 0.67, Medium 0.75, High and Ultra 1.0 (TAA as anti-aliasing). Scale and
 sharpness become Quality options.
 
-### S2.4 Cascaded shadow maps
+### S2.5 Cascaded shadow maps
 
 Pack interface:
 
@@ -138,7 +160,7 @@ afterglow.pass.shadowCascades.farEvery=1    # 1 or 2: the last cascade drawn eve
 2. Potato at 0.5 with TAAU costs less than vanilla at the same window size.
 3. Medium at 0.75 with TAAU looks at least as sharp as Medium at 1.0 without anti-aliasing (the user judges the
    pictures) and costs at least 20% less.
-4. Cascades meet S2.4's criteria.
+4. Cascades meet S2.5's criteria.
 5. BSL, Complementary and the other packs: unchanged pictures and frame times; all tests pass.
 
 ## Out of scope
