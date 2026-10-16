@@ -980,6 +980,12 @@ public final class PackManager {
     /** -Dafterglow.renderScale=0.5 forces a scale for any pack, to try it out. */
     private static final double FORCED_SCALE = Double.parseDouble(System.getProperty("afterglow.renderScale", "0"));
 
+    /** Whether TAAU runs this frame: the level is then drawn with its jitter. */
+    public boolean taauActive() {
+        return runner != null && on() && loadedCompiled != null && dev.afterglow.mod.vulkan.VulkanExtras.device() != null
+            && runner.taauRunning();
+    }
+
     /** The scale the level is drawn at this frame: below 1 only while a pack runs on Vulkan and asks for it. */
     public double renderScale() {
         if (runner == null || !on() || loadedCompiled == null || dev.afterglow.mod.vulkan.VulkanExtras.device() == null) {

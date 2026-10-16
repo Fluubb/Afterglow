@@ -86,6 +86,21 @@ abstract class GameRendererMixin {
         PackManager packs = AfterglowMod.packs();
         double scale = packs == null ? 1.0 : packs.renderScale();
         dev.afterglow.mod.RenderScale.begin(((GameRenderer) (Object) this).mainRenderTarget(), scale);
+        com.mojang.blaze3d.pipeline.RenderTarget drawn = dev.afterglow.mod.RenderScale.active()
+            ? dev.afterglow.mod.RenderScale.target() : ((GameRenderer) (Object) this).mainRenderTarget();
+        dev.afterglow.mod.TaauJitter.begin(packs != null && packs.taauActive(), drawn.width, drawn.height);
+    }
+
+    /**
+     * The level's projection is built as the camera's projection times the bob, then given to the projection buffer.
+     * TAAU's offset goes on right after the multiply, before Sodium's copy of the matrix and the game's own use, so
+     * all terrain and everything else in the level move together. require = 0: a game update that moves it draws
+     * the level unjittered, and TAAU then only smooths (no extra detail).
+     */
+    @ModifyExpressionValue(method = "renderLevel", require = 0, at = @At(value = "INVOKE", ordinal = 0,
+        target = "Lorg/joml/Matrix4f;mul(Lorg/joml/Matrix4fc;)Lorg/joml/Matrix4f;"))
+    private Matrix4f afterglow$jitter(Matrix4f projection) {
+        return dev.afterglow.mod.TaauJitter.apply(projection);
     }
 
     @Inject(method = "mainRenderTarget", at = @At("HEAD"), cancellable = true)

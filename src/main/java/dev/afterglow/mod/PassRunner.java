@@ -567,6 +567,13 @@ public final class PassRunner implements AutoCloseable {
      * the gbuffer, deferred and translucent programs left it. For finding out which stage a wrong picture comes from.
      */
     private static final boolean NO_COMPOSITES = Boolean.getBoolean("afterglow.noComposites");
+    /** -Dafterglow.noTaau=true: a pack's TAAU request only scales the level, as before S2.4. */
+    static final boolean NO_TAAU = Boolean.getBoolean("afterglow.noTaau");
+
+    /** Whether this pack's TAAU runs: it asked, and it was not switched off. */
+    boolean taauRunning() {
+        return pack.nativePasses().taau() && !NO_TAAU;
+    }
 
     /** Copies a depth texture as it is into a colour texture a later pass can sample while the first is attached. */
     void copyShadowDepth(CommandEncoder encoder, GpuTextureView from, GpuTextureView to) {
@@ -688,7 +695,8 @@ public final class PassRunner implements AutoCloseable {
             }
         }
         timeEnd("clears");
-        FrameState state = FrameStates.compute(readInputs(camera, device.getDeviceInfo().isZZeroToOne()), previousState);
+        FrameState state = FrameStates.compute(readInputs(camera, device.getDeviceInfo().isZZeroToOne()), previousState,
+            TaauJitter.pixels());
         previousState = state;
         currentState = state;
         try (MemoryStack stack = MemoryStack.stackPush()) {
