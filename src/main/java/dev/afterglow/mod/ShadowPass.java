@@ -126,6 +126,7 @@ public final class ShadowPass implements AutoCloseable {
      * Draws the map. The game's list of visible sections is lent our own for the length of one preparation call
      * and its projection replaced for the length of the pass; both are put back whatever happens.
      */
+
     void render(LevelRenderer level, CommandEncoder encoder, FrameState state, double cameraX, double cameraY, double cameraZ) {
         TerrainShadows other = SodiumPipelines.shadows();
         if (other != null) {
@@ -158,6 +159,7 @@ public final class ShadowPass implements AutoCloseable {
             // The pack's shadow program un-projects ftransform() with the shadow matrices: it must be given exactly those.
             RenderSystem.setProjectionMatrix(projection.getBuffer(projectionScratch.set(state.shadowProjection())),
                 ProjectionType.ORTHOGRAPHIC);
+            runner.timeBegin("shadowOpaque");
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
                     .withColorAttachment(colorView[0], CLEAR_WHITE).withColorAttachment(colorView[1], CLEAR_WHITE)
                     .withDepthAttachment(depthView, OptionalDouble.of(1.0)).build())) {
@@ -165,13 +167,16 @@ public final class ShadowPass implements AutoCloseable {
                 prepared.renderGroup(ChunkSectionLayerGroup.OPAQUE, pass, sampler, atlas, false);
                 entities.draw(pass);
             }
+            runner.timeEnd("shadowOpaque");
             runner.copyShadowDepth(encoder, depthView, depthOpaqueView);
+            runner.timeBegin("shadowTranslucent");
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
                     .withColorAttachment(colorView[0]).withColorAttachment(colorView[1])
                     .withDepthAttachment(depthView, OptionalDouble.empty()).build())) {
                 RenderSystem.bindDefaultUniforms(pass);
                 prepared.renderGroup(ChunkSectionLayerGroup.TRANSLUCENT, pass, sampler, atlas, false);
             }
+            runner.timeEnd("shadowTranslucent");
             drawn = true;
         } finally {
             active = null;
@@ -195,18 +200,22 @@ public final class ShadowPass implements AutoCloseable {
         try {
             RenderSystem.setProjectionMatrix(projection.getBuffer(projectionScratch.set(state.shadowProjection())),
                 ProjectionType.ORTHOGRAPHIC);
+            runner.timeBegin("shadowOpaque");
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
                     .withColorAttachment(colorView[0], CLEAR_WHITE).withColorAttachment(colorView[1], CLEAR_WHITE)
                     .withDepthAttachment(depthView, OptionalDouble.of(1.0)).build())) {
                 other.draw(pass, false, sampler);
                 entities.draw(pass);
             }
+            runner.timeEnd("shadowOpaque");
             runner.copyShadowDepth(encoder, depthView, depthOpaqueView);
+            runner.timeBegin("shadowTranslucent");
             try (RenderPass pass = encoder.createRenderPass(RenderPassDescriptor.builder(LABEL)
                     .withColorAttachment(colorView[0]).withColorAttachment(colorView[1])
                     .withDepthAttachment(depthView, OptionalDouble.empty()).build())) {
                 other.draw(pass, true, sampler);
             }
+            runner.timeEnd("shadowTranslucent");
             drawn = true;
         } finally {
             active = null;

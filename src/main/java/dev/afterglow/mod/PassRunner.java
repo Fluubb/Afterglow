@@ -643,13 +643,13 @@ public final class PassRunner implements AutoCloseable {
     /** Whether this frame's "level" time (from the start of the frame to the first full-screen program) is closed. */
     private boolean levelTimed;
 
-    private void timeBegin(String label) {
+    void timeBegin(String label) {
         if (timer != null) {
             timer.begin(label);
         }
     }
 
-    private void timeEnd(String label) {
+    void timeEnd(String label) {
         if (timer != null) {
             timer.end(label);
         }
