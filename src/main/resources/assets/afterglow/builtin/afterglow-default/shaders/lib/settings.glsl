@@ -22,6 +22,7 @@ const float sunPathRotation = -25.0;
 #define BLOOM_LEVELS 6 // [4 5 6]
 #define AUTO_EXPOSURE
 #define CLOUDS 2 // [0 1 2]
+#define AO_SAMPLES 8 // [0 4 8 12]
 #define WAVING_WATER
 #define WAVING_PLANTS
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).

@@ -57,6 +57,10 @@ vec3 directLight() {
 #endif
 }
 
+// How much of the sky, bounce and block light reaches the surface being shaded: deferred sets it from its ambient
+// occlusion before it calls shade; everything else leaves it at 1.
+float ambientOcclusion = 1.0;
+
 vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float emission) {
     // A light the player holds lights what is around them, losing a level a block as placed light does.
     float held = float(max(heldBlockLightValue, heldBlockLightValue2));
@@ -69,10 +73,10 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     // No sun and no sky light: a dim haze in the colour of the biome's fog lights everything a little.
     vec3 haze = mix(vec3(0.30, 0.20, 0.16), netherColor() * 6.0, 0.5);
     vec3 ambient = haze * agSkyStrength * (0.55 + 0.45 * up) * 0.22;
-    return albedo * (ambient + block + floorLight) + albedo * emission * 3.0;
+    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 3.0;
 #elif defined END
     vec3 ambient = vec3(0.16, 0.12, 0.22) * agSkyStrength * (0.55 + 0.45 * up) * 0.5;
-    return albedo * (ambient + block + floorLight) + albedo * emission * 3.0;
+    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 3.0;
 #else
     vec3 direct = directLight();
     vec3 l = normalize(shadowLightPosition);
@@ -91,7 +95,7 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open * 1.5;
     // Sunlight bounced off the ground lights faces that look down, warm by day.
     vec3 bounce = direct * vec3(1.0, 0.85, 0.7) * (1.0 - up) * open * 0.1;
-    return albedo * (lit + ambient + bounce + block + floorLight) + albedo * emission * 3.0;
+    return albedo * (lit + (ambient + bounce + block + floorLight) * ambientOcclusion) + albedo * emission * 3.0;
 #endif
 }
 #endif

@@ -21,6 +21,38 @@ vec3 viewPosition(vec2 uv, float depth) {
     return p.xyz / p.w;
 }
 
+#if AO_SAMPLES > 0
+// Screen-space ambient occlusion: points in the hemisphere over the surface, tested against the depth buffer. Each
+// pixel and frame turns the pattern differently, and the temporal upscaler averages the noise away.
+float ambientOcclusionAt(vec3 viewPos, vec3 normal) {
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(frameCounter % 64) * 5.588,
+        vec2(0.06711056, 0.00583715))));
+    vec3 t = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 b = cross(normal, t);
+    const float RADIUS = 0.8;
+    float occlusion = 0.0;
+    for (int i = 0; i < AO_SAMPLES; i++) {
+        float f = (float(i) + noise) / float(AO_SAMPLES);
+        float angle = (float(i) * 2.39996 + noise * 6.2831853);
+        float z = 0.15 + 0.85 * fract(f * 7.31 + noise * 1.7);
+        float r = sqrt(1.0 - z * z);
+        vec3 s = viewPos + (t * cos(angle) * r + b * sin(angle) * r + normal * z) * RADIUS * mix(0.15, 1.0, f * f);
+        vec4 clip = gbufferProjection * vec4(s, 1.0);
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            continue;
+        }
+        vec3 scene = viewPosition(uv, texture2D(depthtex0, uv).r);
+        // Something nearer the camera than the sample point hides it, if it is near enough to the surface to matter
+        // and rises above the surface's own plane (the other face at a block's outer edge does not).
+        float near = smoothstep(0.0, 1.0, RADIUS / max(abs(viewPos.z - scene.z), 0.001));
+        float above = step(0.05, dot(scene - viewPos, normal));
+        occlusion += step(s.z + 0.02, scene.z) * near * above;
+    }
+    return 1.0 - occlusion / float(AO_SAMPLES) * 0.7;
+}
+#endif
+
 #ifdef WATER_REFRACTION
 /* DRAWBUFFERS:05 */
 #else
@@ -43,6 +75,9 @@ void main() {
             puddle = puddleAmount(worldPos, mat3(gbufferModelViewInverse) * normal, data.a);
             color *= mix(1.0, 0.6, wet) * mix(1.0, 0.8, puddle);
         }
+#if AO_SAMPLES > 0
+        ambientOcclusion = ambientOcclusionAt(viewPos, normal);
+#endif
         color = shade(color, viewPos, normal, data.ba, material.b, material.g);
         if (wet > 0.0) {
             // Wet ground shines with the sky; a puddle is a mirror, flat whatever the block under it.
