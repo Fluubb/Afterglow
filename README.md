@@ -128,10 +128,31 @@ A pack's options are listed in `config/afterglow-options.txt` after it loads. To
 `"options"` in `config/afterglow.json`, for example `"options": {"SHADOW_QUALITY": "-1"}`, and press F9.
 An option name or value the pack does not have is reported in chat and ignored.
 
-If a pack fails, a chat message says why and the game renders normally. Details are in the log.
+If a pack fails, a chat message says why and, on Vulkan, Afterglow Default runs in its place (on OpenGL, or if
+Afterglow Default fails too, the game renders normally). Details are in the log.
 If only a pack's gbuffer programs fail, the pack still runs its `composite` and `final` programs, and chat says
 the gbuffer programs were skipped.
 If only its shadow program fails, the pack runs without shadows and chat says so.
+
+### Afterglow Default
+
+Afterglow comes with its own pack, "Afterglow Default", listed first on the shader pack screen when the game runs
+on Vulkan (it is not offered on OpenGL). It is chosen on a new install, and runs in place of a chosen pack that fails
+to load. Its options are on two pages: Quality (what costs frame time; the five presets Potato to Ultra set these) and
+Look (colours, fog and light). Look options apply at once, without reloading the pack: while a slider moves the world
+shows it, Apply keeps it, and leaving without Apply puts the world back. With Iris installed, choosing Afterglow
+Default is kept in `config/afterglow.json` and Iris keeps its own choice for OpenGL.
+
+Any pack can make an option apply at once the same way: a line `# afterglow.kind.NAME = mood` in its
+`shaders.properties` (a comment, so other loaders ignore it), a custom uniform that reads the option
+(`uniform.float.myFog = NAME`), and no shader reading `NAME` as a macro. Only options whose values are numbers (or
+toggles) can be mood options.
+
+With `-Dafterglow.frameTimes=true` on Vulkan, the log also has the GPU time of each of a pack's passes
+(`GPU pass times (avg us): shadow=... level=... deferred=... final=...`); `level` runs from the start of the frame to
+the first full-screen program, so it includes `shadow`.
+`-Dafterglow.screenshotOptions="NAME=value,..."` applies options as Apply does once the pack runs, for unattended
+checks with the screenshot options.
 
 ## With other mods
 
