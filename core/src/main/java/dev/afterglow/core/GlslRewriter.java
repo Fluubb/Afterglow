@@ -56,7 +56,18 @@ public final class GlslRewriter {
         Map.entry("gl_ModelViewProjectionMatrix", "afterglow_MVP"), Map.entry("gl_ProjectionMatrix", "afterglow_Projection"),
         Map.entry("gl_ModelViewMatrix", "afterglow_ModelView"), Map.entry("gl_NormalMatrix", "afterglow_NormalMatrix"),
         Map.entry("gl_Normal", "afterglow_Normal"), Map.entry("gl_MultiTexCoord1", "afterglow_MultiTexCoord1"),
+        Map.entry("gl_MultiTexCoord2", "afterglow_MultiTexCoord2"),
         Map.entry("gl_TextureMatrix", "afterglow_TextureMatrix"));
+
+    /**
+     * gl_MultiTexCoord2 is the overlay coordinate of entity vertices (u: how white the entity flashes, 0 to 15; v: 3
+     * while it is hurt, 10 otherwise), as the game's entity shaders read it from UV1. Anything else has no overlay.
+     */
+    private static final String NO_OVERLAY = """
+        #ifndef afterglow_MultiTexCoord2
+        #define afterglow_MultiTexCoord2 vec4(0.0, 10.0, 0.0, 1.0)
+        #endif
+        """;
 
     /** gl_Fog as packs use it, rebuilt from the uniform block wherever it is named. */
     private static final String FOG_PRELUDE =
@@ -534,6 +545,7 @@ public final class GlslRewriter {
         }
         if (stage == Stage.VERTEX) {
             header.append(layout == null ? VERTEX_PRELUDE : layout.vertexPrelude());
+            header.append(NO_OVERLAY);
             if (fetch) {
                 header.append(layout.quadFetchPrelude());
             }

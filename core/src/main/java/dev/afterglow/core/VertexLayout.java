@@ -99,6 +99,7 @@ public record VertexLayout(DrawKind kind, String vertexPrelude, String quadFetch
         #define afterglow_Vertex vec4(Position, 1.0)
         #define afterglow_Normal Normal
         #define afterglow_MultiTexCoord1 vec4(vec2(UV2 & 255), 0.0, 1.0)
+        #define afterglow_MultiTexCoord2 vec4(vec2(UV1), 0.0, 1.0)
         int afterglow_code() {
             return ((UV2.x >> 8) & 255) | (((UV2.y >> 8) & 255) << 8);
         }

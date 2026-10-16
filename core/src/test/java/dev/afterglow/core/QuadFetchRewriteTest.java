@@ -122,6 +122,17 @@ class QuadFetchRewriteTest {
     }
 
     @Test
+    void entitiesReadTheirOverlayAsTheThirdTextureCoordinate() throws Exception {
+        String main = "void main() { gl_Position = ftransform() + gl_MultiTexCoord2 * 0.0; }\n";
+        String entity = vert(VertexLayout.of(DrawKind.ENTITY), main).source();
+        assertTrue(entity.contains("#define afterglow_MultiTexCoord2 vec4(vec2(UV1), 0.0, 1.0)"), entity);
+        assertTrue(entity.contains("afterglow_ftransform() + afterglow_MultiTexCoord2 * 0.0"), entity);
+        // Terrain has no overlay: it reads as an entity that is neither hurt nor flashing.
+        String terrain = vert(FALLBACK, main).source();
+        assertTrue(terrain.contains("#define afterglow_MultiTexCoord2 vec4(0.0, 10.0, 0.0, 1.0)"), terrain);
+    }
+
+    @Test
     void entityProgramsGetNoQuadValues() throws Exception {
         Result r = vert(VertexLayout.of(DrawKind.ENTITY), "attribute vec4 at_tangent;\nvoid main() { gl_Position = ftransform() + at_tangent; }\n");
         assertTrue(body(r).contains("vec4 at_tangent = vec4(0);"));

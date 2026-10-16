@@ -9,6 +9,10 @@ varying vec2 lmcoord;
 varying vec4 tint;
 varying vec3 normal;
 varying float material;
+#ifndef TERRAIN
+// The hurt and creeper flashes, as the game's overlay texture gives them: a colour and how much of it to mix in.
+varying vec4 overlay;
+#endif
 
 #ifdef VERTEX
 #ifdef TERRAIN
@@ -23,6 +27,10 @@ void main() {
     normal = normalize(gl_NormalMatrix * gl_Normal);
     material = 0.0;
     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+#ifndef TERRAIN
+    vec2 o = gl_MultiTexCoord2.xy;
+    overlay = o.y < 8.0 ? vec4(1.0, 0.0, 0.0, 0.3) : vec4(1.0, 1.0, 1.0, o.x / 15.0 * 0.75);
+#endif
 #ifdef TERRAIN
     float id = mc_Entity.x - 10000.0;
     if (id > 0.5) {
@@ -64,6 +72,9 @@ void main() {
     if (albedo.a < 0.1) {
         discard;
     }
+#ifndef TERRAIN
+    albedo.rgb = mix(albedo.rgb, overlay.rgb, overlay.a);
+#endif
     vec2 light = lightLevels(lmcoord);
     float sss = material == float(MAT_PLANT) || material == float(MAT_PLANT_UPPER) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
     // Only the bright texels of a light glow: a torch's flame, not its stick; a lantern's light, not its frame.
