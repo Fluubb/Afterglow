@@ -168,6 +168,20 @@ class BuiltinPackTest {
         assertEquals("HIGH", screens.profileOf(defaults));
     }
 
+    static java.util.List<String> programsWantingMips(Map<String, String> options) throws Exception {
+        PackCompiler.CompiledPack compiled = compile(options);
+        return java.util.stream.Stream.concat(compiled.deferredPrograms().stream(), compiled.programs().stream())
+            .filter(p -> PassDirectives.mipmapped(p.fragmentSource()).length > 0)
+            .map(PackCompiler.CompiledProgram::name).sorted().toList();
+    }
+
+    @Test
+    void mipmapsOnlyWhereALevelIsRead() throws Exception {
+        assertEquals(java.util.List.of("composite1", "final"), programsWantingMips(Map.of()));
+        assertEquals(java.util.List.of("final"), programsWantingMips(Map.of("BLOOM", "false")));
+        assertEquals(java.util.List.of(), programsWantingMips(Map.of("BLOOM", "false", "AUTO_EXPOSURE", "false")));
+    }
+
     @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));

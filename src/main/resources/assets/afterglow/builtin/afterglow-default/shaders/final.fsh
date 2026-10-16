@@ -2,6 +2,9 @@
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 uniform sampler2D colortex0;
+#ifdef AUTO_EXPOSURE
+const bool colortex0MipmapEnabled = true;
+#endif
 #ifdef BLOOM
 uniform sampler2D colortex3;
 #endif

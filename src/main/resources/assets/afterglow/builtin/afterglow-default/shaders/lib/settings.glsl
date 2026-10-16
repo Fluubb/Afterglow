@@ -6,7 +6,6 @@ const int colortex1Format = RGBA8;
 const int colortex2Format = RGBA8;
 const int colortex3Format = RGBA16F;
 const int colortex5Format = RGBA16F;
-const bool colortex0MipmapEnabled = true;
 */
 
 // Quality (performance) options: compile-time switches, set by the presets.

@@ -1,6 +1,7 @@
 #version 120
 #include "/lib/settings.glsl"
 uniform sampler2D colortex0;
+const bool colortex0MipmapEnabled = true;
 varying vec2 texcoord;
 
 /* DRAWBUFFERS:3 */
