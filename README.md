@@ -143,6 +143,17 @@ Look (colours, fog and light). Look options apply at once, without reloading the
 shows it, Apply keeps it, and leaving without Apply puts the world back. With Iris installed, choosing Afterglow
 Default is kept in `config/afterglow.json` and Iris keeps its own choice for OpenGL.
 
+What it draws: sun and moon light with soft shadows (sharp where an object meets the ground, softer further from it,
+from the High preset up), sky light that falls off under cover, sunlight bounced off the ground, light through leaves,
+light from a block the player holds, a round sun with a glow, a sunset that reddens the low sky, its own drifting
+clouds, light shafts, ambient occlusion, water that deepens with depth and glints in the sun with foam at its edges and
+screen-space reflections, shining metal, glass and ice, wet ground and puddles in the rain, a hurt flash on mobs, and
+the Nether and the End in their own fog and light (`world-1` and `world1` hold small wrappers that define `NETHER` or
+`END` around the programs in `program/`). Hot, dry biomes have a warmer haze and cold ones clearer air. Auto exposure
+eases toward its target from a log average. Quality has Clouds (none, the game's, Afterglow's), Ambient Occlusion
+and Light Shafts besides shadows, reflections and bloom; Look adds Bloom Strength and Tone Curve (Filmic, or Neutral
+AgX).
+
 Any pack can make an option apply at once the same way: a line `# afterglow.kind.NAME = mood` in its
 `shaders.properties` (a comment, so other loaders ignore it), a custom uniform that reads the option
 (`uniform.float.myFog = NAME`), and no shader reading `NAME` as a macro. Only options whose values are numbers (or
@@ -525,7 +536,7 @@ limit), `at_tangent` and `mc_midTexCoord`.
   watched in motion.
 - A chest, a white bed and a cow placed beside the player are lit by the pack by day, and by a torch at midnight.
 - 12 uniforms it reads are zero: `cameraPositionFract`, `relativeEyePosition`, `bedrockLevel`,
-  `darknessLightFactor`, `endFlashIntensity`, `endFlashPosition`, the held-item values, `entityColor` and
+  `darknessLightFactor`, `endFlashIntensity`, `endFlashPosition`, the held-item IDs, `entityColor` and
   `isRightHanded`. `entityId` and `blockEntityId` are provided since slice 12; a chest, an ender chest, a sign, an
   item frame and a cow in one picture are lit as before, and nothing BSL keys on an ID (lightning, the end
   crystal, item frames skipping parallax) has been looked at.
@@ -565,8 +576,16 @@ How mipmaps, custom uniforms and the render stage work, for any pack:
   read the standard float, int and vector uniforms (`cameraPosition.y`), earlier definitions, numeric macros,
   `biome`, `biome_precipitation`, `temperature`, `blindness`, `nightVision`, `darknessFactor` and `moonPhase`,
   and use `if`, `in`, `between`, `equals`, `smooth`, `min`, `max`, `clamp`, `frac`, `fmod` and the usual maths.
-  `smooth` eases with its fade times as time constants. `rainfall`, `biome_category`, the held items and anything
-  else not listed are not provided: a definition that reads one is left out with a warning, and is zero.
+  `smooth` eases with its fade times as time constants; with three values Afterglow takes the first as an id, so
+  `smooth(id, value, up, down)` is the clear way to give both times. `heldBlockLightValue` and
+  `heldBlockLightValue2` (the light of the block in each hand, a lava bucket counting as lava) can be read too.
+  `rainfall`, `biome_category`, the held item IDs and anything else not listed are not provided: a definition that
+  reads one is left out with a warning, and is zero.
+- `wetness` follows `rainStrength` with the half-lives Iris and OptiFine give it: 30 seconds to soak, 10 to dry.
+- In geometry programs, `gl_MultiTexCoord2` is the game's overlay coordinate for entities, as its own shaders read it
+  from `UV1`: `x` is how white the entity flashes (0 to 15, a creeper about to explode) and `y` is 3 while it is hurt,
+  10 otherwise. Everything else reads `(0, 10)`. Afterglow does not provide `entityColor`; a pack can work the flash
+  out from this.
 - A pack may have 64 custom uniforms. Arrays and matrices cannot be custom uniforms.
 - `biome` is the number of the biome at the camera in the order the game declares its own biomes; a biome another
   mod adds is -1.
