@@ -11,6 +11,9 @@ uniform sampler2D shadowtex0;
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 #include "/lib/rain.glsl"
+#if CLOUDS == 2
+#include "/lib/clouds.glsl"
+#endif
 varying vec2 texcoord;
 
 vec3 viewPosition(vec2 uv, float depth) {
@@ -51,6 +54,12 @@ void main() {
         }
         color = applyFog(color, viewPos);
     }
+#if CLOUDS == 2
+    else if (depth >= 1.0) {
+        vec4 clouds = cloudsTo(normalize(viewPosition(texcoord, 1.0)));
+        color = color * (1.0 - clouds.a) + clouds.rgb;
+    }
+#endif
     gl_FragData[0] = vec4(color, 1.0);
 #ifdef WATER_REFRACTION
     gl_FragData[1] = vec4(color, 1.0);

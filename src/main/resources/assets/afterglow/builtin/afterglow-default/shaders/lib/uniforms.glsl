@@ -17,6 +17,7 @@ uniform float viewWidth;
 uniform float viewHeight;
 uniform float near;
 uniform float far;
+uniform float cloudHeight;
 uniform int isEyeInWater;
 uniform float blindness;
 uniform float darknessFactor;

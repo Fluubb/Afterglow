@@ -57,6 +57,13 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theCloudsOptionChoosesWhoseCloudsAreDrawn() throws Exception {
+        assertTrue(compile(Map.of()).settings().cloudsOff(), "Afterglow's clouds replace the game's");
+        assertFalse(compile(Map.of("CLOUDS", "1")).settings().cloudsOff(), "the game's own clouds");
+        assertTrue(compile(Map.of("CLOUDS", "0")).settings().cloudsOff(), "no clouds");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {
