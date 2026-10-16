@@ -37,5 +37,7 @@ uniform float agExposureBias;
 uniform float agSaturation;
 uniform vec3 agGrade;
 uniform float agVignette;
+uniform float agBloomStrength;
+uniform float agTonemap;
 uniform vec3 agWaterTint;
 #endif

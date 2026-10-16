@@ -75,14 +75,20 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     vec3 l = normalize(shadowLightPosition);
     float nl = dot(normal, l);
     float diffuse = mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
+    // Leaves and grass let light through: seen against the sun they glow.
+    float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8;
     float skyAccess = smoothstep(0.05, 0.35, light.y);
-    vec3 lit = direct * diffuse * shadowAt(viewPos, normal, light.y) * skyAccess;
+    vec3 lit = direct * (diffuse + through) * shadowAt(viewPos, normal, light.y) * skyAccess;
 
     vec3 skyLight = skyColor(normalize(upPosition));
     // Half the sky's colour: shade is bluish, not blue.
     skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.5);
-    vec3 ambient = skyLight * agSkyStrength * (0.35 + 0.65 * up) * light.y * light.y * 1.4;
-    return albedo * (lit + ambient + block + floorLight) + albedo * emission * 3.0;
+    // Sky light falls off faster under cover than the light level does, so overhangs and tree shade read as shade.
+    float open = light.y * light.y * light.y;
+    vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open * 1.5;
+    // Sunlight bounced off the ground lights faces that look down, warm by day.
+    vec3 bounce = direct * vec3(1.0, 0.85, 0.7) * (1.0 - up) * open * 0.1;
+    return albedo * (lit + ambient + bounce + block + floorLight) + albedo * emission * 3.0;
 #endif
 }
 #endif

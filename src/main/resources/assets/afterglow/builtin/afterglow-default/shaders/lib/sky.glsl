@@ -30,6 +30,18 @@ vec3 netherColor() {
 const vec3 END_COLOR = vec3(0.016, 0.010, 0.026);
 #endif
 
+// The sun's own colour, seen through the air: whiter overhead, reddened near the horizon, gone below it or in rain.
+vec3 sunDiscColor() {
+#if defined NETHER || defined END
+    return vec3(0.0);
+#else
+    float h = dot(normalize(sunPosition), normalize(upPosition));
+    vec3 color = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 60.0;
+    color *= exp(-vec3(0.0, 1.1, 3.0) * duskAmount() * 0.9);
+    return color * smoothstep(-0.06, 0.02, h) * (1.0 - rainStrength);
+#endif
+}
+
 vec3 skyColor(vec3 viewDir) {
 #if defined NETHER
     return netherColor() * agSkyTint;
@@ -51,6 +63,8 @@ vec3 skyColor(vec3 viewDir) {
     float path = dusk * low * low * (0.6 + 0.9 * towardSun * towardSun);
     sky *= exp(-vec3(0.0, 1.1, 3.0) * path);
     sky += vec3(1.0, 0.42, 0.10) * dusk * pow(towardSun, 6.0) * low * low * low * 0.9;
+    // The glow around the sun: a tight bright ring and a wide faint one, reddened like the sun itself.
+    sky += sunDiscColor() * (pow(towardSun, 400.0) * 0.012 + pow(towardSun, 16.0) * 0.0015);
     float grey = dot(sky, vec3(0.299, 0.587, 0.114));
     return mix(sky, vec3(grey * 0.8), rainStrength * 0.7);
 #endif
