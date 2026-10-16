@@ -27,7 +27,11 @@ vec3 toScreen(vec3 viewPos) {
 vec4 screenReflection(vec3 viewPos, vec3 dir) {
     const int STEPS = WATER_REFLECTIONS == 1 ? 12 : 32;
     float stepLength = max(length(viewPos), 4.0) / float(STEPS) * 1.5;
-    vec3 p = viewPos;
+    // A different start along the first step on each pixel and frame: the banding of the steps becomes noise, which
+    // the temporal upscaler averages away.
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(frameCounter % 64) * 5.588,
+        vec2(0.06711056, 0.00583715))));
+    vec3 p = viewPos + dir * stepLength * noise;
     for (int i = 0; i < STEPS; i++) {
         p += dir * stepLength;
         vec3 s = toScreen(p);
@@ -36,6 +40,16 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
         }
         float sceneDepth = texture2D(depthtex1, s.xy).r;
         if (s.z > sceneDepth && sceneDepth < 1.0) {
+            // Halve the last step a few times to find where the ray crossed the surface.
+            vec3 back = -dir * stepLength;
+            for (int j = 0; j < 4; j++) {
+                back *= 0.5;
+                vec3 q = toScreen(p + back);
+                if (q.z > texture2D(depthtex1, q.xy).r) {
+                    p += back;
+                }
+            }
+            s = toScreen(p);
             float edge = min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y));
             return vec4(texture2D(colortex0, s.xy).rgb, smoothstep(0.0, 0.08, edge));
         }
@@ -56,9 +70,10 @@ void main() {
         vec4 data = texture2D(colortex1, texcoord);
         vec3 n = decodeNormal(data.rg);
 #ifdef WATER_REFRACTION
+        // Shift what shows through the water by the waves: add the difference between the ground seen bent and
+        // seen straight, so the water's own colour and depth stay as gbuffers_water drew them.
         vec2 bent = clamp(texcoord + n.xy * 0.02, 0.0, 1.0);
-        vec3 below = texture2D(colortex5, bent).rgb * vec3(0.55, 0.8, 0.85) * agWaterTint;
-        color = mix(below, color, 0.45);
+        color += (texture2D(colortex5, bent).rgb - texture2D(colortex5, texcoord).rgb) * 0.6;
 #endif
 #if WATER_REFLECTIONS > 0
         vec3 v = normalize(viewPos);

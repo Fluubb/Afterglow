@@ -23,6 +23,7 @@ uniform float nightVision;
 uniform ivec2 eyeBrightnessSmooth;
 uniform vec3 fogColor;
 uniform float frameTime;
+uniform int frameCounter;
 // Mood: see the uniform.* lines of shaders.properties.
 uniform float agFogDensity;
 uniform vec3 agFogTint;

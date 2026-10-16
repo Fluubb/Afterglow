@@ -45,6 +45,18 @@ float shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
 #endif
 }
 
+// The colour of the sun (by day) or the moon (by night) as it reaches the ground. Black where there is neither.
+vec3 directLight() {
+#if defined NETHER || defined END
+    return vec3(0.0);
+#else
+    vec3 sun = vec3(1.0, 0.92, 0.82) * agSunTint * agSunStrength * 3.0;
+    sun = mix(sun, vec3(1.0, 0.55, 0.3) * agSunTint * agSunStrength * 2.0, duskAmount());
+    vec3 moon = vec3(0.12, 0.15, 0.24) * agMoonStrength;
+    return mix(moon, sun, dayAmount()) * (1.0 - rainStrength * 0.85);
+#endif
+}
+
 vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float emission) {
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
@@ -59,12 +71,7 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     vec3 ambient = vec3(0.16, 0.12, 0.22) * agSkyStrength * (0.55 + 0.45 * up) * 0.5;
     return albedo * (ambient + block + floorLight) + albedo * emission * 3.0;
 #else
-    float day = dayAmount();
-    vec3 sun = vec3(1.0, 0.92, 0.82) * agSunTint * agSunStrength * 3.0;
-    sun = mix(sun, vec3(1.0, 0.55, 0.3) * agSunTint * agSunStrength * 2.0, duskAmount());
-    vec3 moon = vec3(0.12, 0.15, 0.24) * agMoonStrength;
-    vec3 direct = mix(moon, sun, day) * (1.0 - rainStrength * 0.85);
-
+    vec3 direct = directLight();
     vec3 l = normalize(shadowLightPosition);
     float nl = dot(normal, l);
     float diffuse = mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
