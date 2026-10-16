@@ -58,6 +58,9 @@ vec3 directLight() {
 }
 
 vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float emission) {
+    // A light the player holds lights what is around them, losing a level a block as placed light does.
+    float held = float(max(heldBlockLightValue, heldBlockLightValue2));
+    light.x = max(light.x, clamp((held - length(viewPos)) / 15.0, 0.0, 1.0));
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
     vec3 block = warm * pow(light.x, 2.6) * 1.6;

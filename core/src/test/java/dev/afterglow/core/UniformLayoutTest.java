@@ -69,8 +69,10 @@ class UniformLayoutTest {
         assertEquals(1088, l.offsetOf("cameraPositionInt"), "ivec3 aligns to 16");
         assertEquals(1152, l.offsetOf("atlasSize"), "ivec2 aligns to 8");
         assertEquals(1160, l.offsetOf("afterglowJitter"), "vec2 aligns to 8");
-        assertEquals(1168, l.offsetOf("afterglowCustom0"), "vec4 aligns to 16; the pool follows every named member");
-        assertEquals(1168 + 64 * 16, l.size());
+        assertEquals(1168, l.offsetOf("heldBlockLightValue"));
+        assertEquals(1172, l.offsetOf("heldBlockLightValue2"));
+        assertEquals(1184, l.offsetOf("afterglowCustom0"), "vec4 aligns to 16; the pool follows every named member");
+        assertEquals(1184 + 64 * 16, l.size());
     }
 
     @Test
@@ -78,6 +80,21 @@ class UniformLayoutTest {
         assertTrue(UniformLayout.STANDARD.has("frameTimeCounter"));
         assertTrue(UniformLayout.STANDARD.has("moonPhase"));
         assertFalse(UniformLayout.STANDARD.has("heldItemId"));
+        assertTrue(UniformLayout.STANDARD.readAsGlobal("heldBlockLightValue"));
+    }
+
+    @Test
+    void writesTheLightOfWhatIsHeld() {
+        Vector3f v = new Vector3f(1, 2, 3);
+        Matrix4f m = new Matrix4f();
+        FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
+            64f, 0.25f, v, v, v, v, v, v, v, v, m, m, m, m, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
+            new GameValues(0f, 0f, 0f, 0, 0, 0f, 0, 0, 0, 14, 15));
+        ByteBuffer buf = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
+        UniformLayout.STANDARD.write(s, buf);
+        assertEquals(14, buf.getInt(UniformLayout.STANDARD.offsetOf("heldBlockLightValue")));
+        assertEquals(15, buf.getInt(UniformLayout.STANDARD.offsetOf("heldBlockLightValue2")));
     }
 
     @Test

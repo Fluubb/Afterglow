@@ -24,6 +24,8 @@ uniform ivec2 eyeBrightnessSmooth;
 uniform vec3 fogColor;
 uniform float frameTime;
 uniform int frameCounter;
+uniform int heldBlockLightValue;
+uniform int heldBlockLightValue2;
 // Mood: see the uniform.* lines of shaders.properties.
 uniform float agFogDensity;
 uniform vec3 agFogTint;

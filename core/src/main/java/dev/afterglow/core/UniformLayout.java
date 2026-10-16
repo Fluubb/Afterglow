@@ -129,6 +129,9 @@ public final class UniformLayout {
         add("atlasSize", Type.IVEC2, state -> new org.joml.Vector2i(state.game().atlasWidth(), state.game().atlasHeight()));
         // TAAU (S2.4): this frame's offset in render pixels. It fills the gap before the custom pool.
         add("afterglowJitter", Type.VEC2, FrameState::afterglowJitter);
+        // The light of what the player holds in each hand, as Iris gives it.
+        addGlobal("heldBlockLightValue", Type.INT, state -> state.game().heldLight());
+        addGlobal("heldBlockLightValue2", Type.INT, state -> state.game().heldLight2());
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);

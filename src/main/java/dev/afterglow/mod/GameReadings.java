@@ -47,6 +47,20 @@ public final class GameReadings {
         return NUMBERS;
     }
 
+    /** The light a held block gives when placed: a torch 14, glowstone 15, a lava bucket 15 as lava does. */
+    private static int heldLight(net.minecraft.world.item.ItemStack stack) {
+        if (stack.isEmpty()) {
+            return 0;
+        }
+        if (stack.is(net.minecraft.world.item.Items.LAVA_BUCKET)) {
+            return 15;
+        }
+        if (stack.getItem() instanceof net.minecraft.world.item.BlockItem item) {
+            return item.getBlock().defaultBlockState().getLightEmission();
+        }
+        return 0;
+    }
+
     /** A biome another mod added has no number: packs see -1, which matches none of the macros. */
     static GameValues read(CameraRenderState camera) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -88,7 +102,13 @@ public final class GameReadings {
             atlasWidth = atlas.getWidth(0);
             atlasHeight = atlas.getHeight(0);
         }
+        int held = 0;
+        int held2 = 0;
+        if (player != null) {
+            held = heldLight(player.getMainHandItem());
+            held2 = heldLight(player.getOffhandItem());
+        }
         return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation,
-            atlasWidth, atlasHeight);
+            atlasWidth, atlasHeight, held, held2);
     }
 }
