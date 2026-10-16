@@ -45,3 +45,5 @@ option.GRADE_GAIN=Highlights
 option.WATER_R=Water Red
 option.WATER_G=Water Green
 option.WATER_B=Water Blue
+option.RENDER_SCALE=Render Scale
+option.RENDER_SCALE.comment=Draws the world at this fraction of the window and stretches it. Lower is faster and softer.

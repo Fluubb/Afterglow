@@ -190,6 +190,12 @@ class BuiltinPackTest {
     }
 
     @Test
+    void asksForTheRenderScaleItsOptionSays() throws Exception {
+        assertEquals(1.0, compile(Map.of()).nativePasses().scale());
+        assertEquals(0.5, compile(Map.of("RENDER_SCALE", "0.5")).nativePasses().scale());
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));

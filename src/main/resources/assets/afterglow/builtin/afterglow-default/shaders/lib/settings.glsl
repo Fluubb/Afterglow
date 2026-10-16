@@ -13,6 +13,7 @@ const int shadowMapResolution = 2048; // [512 1024 2048 4096]
 const float shadowDistance = 128.0; // [64.0 96.0 128.0 160.0 192.0]
 const float sunPathRotation = -25.0;
 #define SHADOW_TAPS 8 // [1 4 8 16]
+#define RENDER_SCALE 1.0 // [0.5 0.67 0.75 1.0]
 #define WATER_REFLECTIONS 2 // [0 1 2]
 //#define WATER_REFRACTION
 #define BLOOM
