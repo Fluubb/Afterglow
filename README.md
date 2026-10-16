@@ -137,7 +137,7 @@ If only its shadow program fails, the pack runs without shadows and chat says so
 ### Afterglow Default
 
 Afterglow comes with its own pack, "Afterglow Default", listed first on the shader pack screen when the game runs
-on Vulkan (it is not offered on OpenGL). It is chosen on a new install, and runs in place of a chosen pack that fails
+on Vulkan (it is not offered on OpenGL, where choosing it runs no pack). It is chosen on a new install, and runs in place of a chosen pack that fails
 to load. Its options are on two pages: Quality (what costs frame time; the five presets Potato to Ultra set these) and
 Look (colours, fog and light). Look options apply at once, without reloading the pack: while a slider moves the world
 shows it, Apply keeps it, and leaving without Apply puts the world back. With Iris installed, choosing Afterglow
