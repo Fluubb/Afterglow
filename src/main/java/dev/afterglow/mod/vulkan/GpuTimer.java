@@ -96,6 +96,8 @@ public final class GpuTimer implements AutoCloseable {
             long[] ticks = new long[marks.size()];
             if (vkGetQueryPoolResults(device, pool, slot * MARKS, marks.size(), ticks, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
                 Map<String, Long> open = new LinkedHashMap<>();
+                // A label marked several times in a frame (mipmaps, copies) adds up; frames are counted once.
+                java.util.Set<String> seen = new java.util.HashSet<>();
                 for (int i = 0; i < marks.size(); i++) {
                     String mark = marks.get(i);
                     String label = mark.substring(0, mark.length() - 1);
@@ -104,7 +106,9 @@ public final class GpuTimer implements AutoCloseable {
                     } else if (open.containsKey(label)) {
                         double[] total = totals.computeIfAbsent(label, k -> new double[2]);
                         total[0] += (ticks[i] - open.remove(label)) * nanosPerTick;
-                        total[1]++;
+                        if (seen.add(label)) {
+                            total[1]++;
+                        }
                     }
                 }
             }

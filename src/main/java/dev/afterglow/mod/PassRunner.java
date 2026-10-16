@@ -633,6 +633,18 @@ public final class PassRunner implements AutoCloseable {
     /** Whether this frame's "level" time (from the start of the frame to the first full-screen program) is closed. */
     private boolean levelTimed;
 
+    private void timeBegin(String label) {
+        if (timer != null) {
+            timer.begin(label);
+        }
+    }
+
+    private void timeEnd(String label) {
+        if (timer != null) {
+            timer.end(label);
+        }
+    }
+
     void beginFrame(CameraRenderState camera) {
         if (timer != null) {
             timer.frameStart();
@@ -656,6 +668,7 @@ public final class PassRunner implements AutoCloseable {
         // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage writes must be
         // clear before that, and one only a later stage attaches is never cleared there (clearing it at the split
         // would wipe what a deferred program wrote): both are cleared here.
+        timeBegin("clears");
         for (int buffer = 1; buffer < SamplerNames.COLOR_BUFFERS; buffer++) {
             boolean later = contains(pack.translucentTargets(), buffer) || contains(pack.handTargets(), buffer);
             if (front[buffer] != null
@@ -663,6 +676,7 @@ public final class PassRunner implements AutoCloseable {
                 device.createCommandEncoder().clearColorTexture(front[buffer], ZERO);
             }
         }
+        timeEnd("clears");
         FrameState state = FrameStates.compute(readInputs(camera, device.getDeviceInfo().isZZeroToOne()), previousState);
         previousState = state;
         currentState = state;
@@ -742,6 +756,7 @@ public final class PassRunner implements AutoCloseable {
 
     /** Fills a buffer's mip chain from what the buffer holds now: a copy, then each level from the one above it. */
     private void buildMipmaps(CommandEncoder encoder, int buffer) {
+        timeBegin("mipmap");
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         GpuTextureView[] levels = mipLevelViews[buffer];
         GpuTextureView from = buffer == 0 ? colortex0() : frontView[buffer];
@@ -751,6 +766,7 @@ public final class PassRunner implements AutoCloseable {
             from = level;
         }
         mipValid[buffer] = true;
+        timeEnd("mipmap");
     }
 
     /** Returns false when there is nothing to draw to (for example a minimised window). */
@@ -887,7 +903,9 @@ public final class PassRunner implements AutoCloseable {
 
     private void blit(CommandEncoder encoder, GpuTextureView from, CompiledRenderPipeline pipeline, GpuTextureView to) {
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        timeBegin("blit");
         drawPass(encoder, "afterglow blit", pipeline, List.of(to), pass -> pass.setUniform("InSampler", from, nearest));
+        timeEnd("blit");
     }
 
     void captureDepth(CameraRenderState camera) {
@@ -906,10 +924,12 @@ public final class PassRunner implements AutoCloseable {
             encoder.writeToBuffer(depthConfig.slice(), data);
         }
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        timeBegin("depthCopy");
         drawPass(encoder, "afterglow depth", depthPipeline, List.of(into), pass -> {
             pass.setUniform("InSampler", mainTarget.getDepthTextureView(), nearest);
             pass.setUniform("DepthConfig", depthConfig);
         });
+        timeEnd("depthCopy");
     }
 
     /**
@@ -928,8 +948,10 @@ public final class PassRunner implements AutoCloseable {
             encoder.writeToBuffer(depthConfig.slice(), data);
         }
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        timeBegin("handMerge");
         mergeInto(encoder, depthCopyView, handDepth, depthWithHandView, nearest);
         mergeInto(encoder, depthPreValid ? depthPreView : depthCopyView, handDepth, depthPreWithHandView, nearest);
+        timeEnd("handMerge");
         handDepthValid = true;
     }
 
