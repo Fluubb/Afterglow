@@ -7,19 +7,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
- * Each chunk column's lowest lit surface: the world-surface heightmap at five points, stepped down through water and
- * other fluids to the first block that is not one (a lake bed is lit through its water). Kept per column and sampled
- * again at least every REFRESH_FRAMES frames, so digging or building is followed within a moment.
+ * Each chunk column's lowest lit surface: the lowest point of its world-surface heightmap over all 256 columns, stepped
+ * down through water and other fluids to the first block that is not one (a lake bed is lit through its water). Kept
+ * per chunk and sampled again every REFRESH_FRAMES frames, so digging or building is followed within a moment; chunks
+ * sampled together fall due on different frames, so the work is spread out.
  */
 public final class SurfaceHeights {
     public static final SurfaceHeights INSTANCE = new SurfaceHeights();
     public static final boolean OFF = Boolean.getBoolean("afterglow.noSurfaceCull");
     private static final int REFRESH_FRAMES = 40;
     private static final int MAX_FLUID_DEPTH = 64;
-    private static final int[][] SAMPLES = {{2, 2}, {13, 2}, {2, 13}, {13, 13}, {8, 8}};
 
     private final Long2IntOpenHashMap heights = new Long2IntOpenHashMap();
     private final Long2LongOpenHashMap sampledAt = new Long2LongOpenHashMap();
@@ -53,7 +54,7 @@ public final class SurfaceHeights {
         }
         int h = sample(chunkX, chunkZ);
         heights.put(key, h);
-        sampledAt.put(key, frame);
+        sampledAt.put(key, last == Long.MIN_VALUE ? SurfaceCull.firstStamp(key, frame, REFRESH_FRAMES) : frame);
         return h;
     }
 
@@ -61,22 +62,33 @@ public final class SurfaceHeights {
         if (!level.hasChunk(chunkX, chunkZ)) {
             return SurfaceCull.UNKNOWN;
         }
-        int lowest = Integer.MAX_VALUE;
-        for (int[] s : SAMPLES) {
-            int x = (chunkX << 4) + s[0];
-            int z = (chunkZ << 4) + s[1];
-            int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-            if (y <= level.getMinY()) {
-                return SurfaceCull.UNKNOWN;
-            }
-            // Down through fluid: the first block under the surface that is not a fluid is where light lands.
-            int floor = Math.max(level.getMinY(), y - MAX_FLUID_DEPTH);
-            int top = y - 1;
-            while (top > floor && !level.getFluidState(pos.set(x, top, z)).isEmpty()) {
-                top--;
-            }
-            lowest = Math.min(lowest, top + 1);
-        }
+        chunk = level.getChunk(chunkX, chunkZ);
+        int minY = level.getMinY();
+        int lowest = SurfaceCull.chunkSurface(minY, (x, z) -> surface(minY, x, z));
+        chunk = null;
         return lowest;
+    }
+
+    private LevelChunk chunk;
+
+    /**
+     * One column's lit surface: the top of the world-surface heightmap, and on every fourth column each way, down
+     * through fluid to the first block that is not one (where light lands on a lake bed). Fluid is walked only there to
+     * keep the cost down over the sea: a bed is broad, and an unwalked column only counts its water's top, which is
+     * never lower than the truth.
+     */
+    private int surface(int minY, int x, int z) {
+        int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) + 1;
+        if ((x & 3) != 2 || (z & 3) != 2 || y <= minY) {
+            return y;
+        }
+        int worldX = chunk.getPos().getMinBlockX() + x;
+        int worldZ = chunk.getPos().getMinBlockZ() + z;
+        int floor = Math.max(minY, y - MAX_FLUID_DEPTH);
+        int top = y - 1;
+        while (top > floor && !chunk.getFluidState(pos.set(worldX, top, worldZ)).isEmpty()) {
+            top--;
+        }
+        return top + 1;
     }
 }

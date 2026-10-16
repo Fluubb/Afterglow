@@ -47,6 +47,36 @@ public final class SurfaceCull {
         }
     }
 
+    /**
+     * A chunk's lowest lit surface over all 256 of its columns (surfaceAt takes local x and z), so a shaft or ravine
+     * anywhere in it counts; UNKNOWN when a column is at or below minY (nothing there).
+     */
+    public static int chunkSurface(int minY, IntBinaryOperator surfaceAt) {
+        int lowest = Integer.MAX_VALUE;
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                int h = surfaceAt.applyAsInt(x, z);
+                if (h <= minY) {
+                    return UNKNOWN;
+                }
+                lowest = Math.min(lowest, h);
+            }
+        }
+        return lowest;
+    }
+
+    /**
+     * The frame to record as a column's first sample, so that columns sampled together fall due over the next period
+     * frames rather than all on one: frame less a share of the period taken from the column's key.
+     */
+    public static long firstStamp(long key, long frame, int period) {
+        long h = key * 0x9E3779B97F4A7C15L;
+        h ^= h >>> 32;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 29;
+        return frame - Math.floorMod(h, (long) period);
+    }
+
     public boolean keep(int sectionX, int sectionY, int sectionZ) {
         int i = sectionX - originX;
         int j = sectionZ - originZ;

@@ -48,6 +48,32 @@ class SurfaceCullTest {
     }
 
     @Test
+    void aChunksSurfaceIsItsLowestColumnEvenOneFarFromAnyFixedPoint() {
+        // A 1x1 shaft at local (5, 6) down to 20 in a plateau at 100.
+        assertEquals(20, SurfaceCull.chunkSurface(-64, (x, z) -> x == 5 && z == 6 ? 20 : 100));
+    }
+
+    @Test
+    void aChunkWithAnEmptyColumnIsUnknown() {
+        assertEquals(SurfaceCull.UNKNOWN, SurfaceCull.chunkSurface(-64, (x, z) -> x == 15 && z == 0 ? -64 : 100));
+    }
+
+    @Test
+    void columnsSampledOnTheSameFrameFallDueOnDifferentFrames() {
+        int period = 40;
+        int columns = 441;
+        int[] dueOn = new int[period];
+        for (long key = 0; key < columns; key++) {
+            long stamp = SurfaceCull.firstStamp(key * 0x1_0000_0001L, 1000, period);
+            assertTrue(stamp <= 1000 && stamp > 1000 - period);
+            dueOn[(int) ((stamp + period) - 1001)]++;
+        }
+        for (int n : dueOn) {
+            assertTrue(n <= 3 * columns / period, "at most three times the even share fall due on one frame: " + n);
+        }
+    }
+
+    @Test
     void outsideTheGridEverythingIsKept() {
         assertTrue(flat(200).keep(9, 0, 9));
     }
