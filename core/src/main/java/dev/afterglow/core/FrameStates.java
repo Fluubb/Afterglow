@@ -51,7 +51,9 @@ public final class FrameStates {
             projection.m32() / (projection.m22() - 1f), in.far(),
             in.frameCounter(), in.frameTime(), in.frameTimeCounter(),
             (int) Math.floorMod(in.dayTime(), 24000L), (int) Math.floorDiv(in.dayTime(), 24000L),
-            in.rain(), in.rain(), in.eyeInWater(), camera.y, sunAngle,
+            // wetness follows the rain with the half-lives Iris and OptiFine give it: 30 s to soak, 10 s to dry.
+            in.rain(), previous == null ? in.rain() : ease(previous.wetness(), in.rain(), in.frameTime(), WET_TIME, DRY_TIME),
+            in.eyeInWater(), camera.y, sunAngle,
             camera, previous == null ? camera : previous.cameraPosition(),
             sun, moon, sunAngle < 0.5f ? sun : moon, up,
             fogColor, new Vector3f(0.47f, 0.65f, 1.0f).mul(daylight),
@@ -73,6 +75,9 @@ public final class FrameStates {
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */
+    static final float WET_TIME = 30f / (float) Math.log(2);
+    static final float DRY_TIME = 10f / (float) Math.log(2);
+
     static float ease(float previous, float target, float dt, float up, float down) {
         float tau = target > previous ? up : down;
         return previous + (target - previous) * (1f - (float) Math.exp(-Math.max(dt, 0f) / tau));

@@ -189,6 +189,27 @@ class FrameStatesTest {
     }
 
     @Test
+    void wetnessSoaksWithAThirtySecondHalfLifeAndDriesFaster() {
+        Vector3f camera = new Vector3f(1, 64, 3);
+        FrameState first = FrameStates.compute(inputs(camera, 0), null);
+        assertEquals(0.5f, first.wetness(), 1e-6f, "the first frame starts at the rain");
+        Matrix4f vanilla = new Matrix4f().setPerspective(FOV, ASPECT, 256f, 0.05f, true);
+        FrameState soaked = first;
+        for (int i = 1; i <= 30; i++) {
+            soaked = FrameStates.compute(new FrameInputs(1920, 1080, vanilla, true, new Matrix4f().rotateY(1f), camera, 256f,
+                30000L, 1f, 0, i, 1f, 2f, 8f, 136f, null, 32, 240, 0.75f, 192f, null), soaked);
+        }
+        assertEquals(1f, soaked.rainStrength(), 1e-6f, "rainStrength itself does not wait");
+        assertEquals(0.75f, soaked.wetness(), 1e-3f, "thirty seconds of rain close half the gap");
+        FrameState drying = soaked;
+        for (int i = 31; i <= 40; i++) {
+            drying = FrameStates.compute(new FrameInputs(1920, 1080, vanilla, true, new Matrix4f().rotateY(1f), camera, 256f,
+                30000L, 0f, 0, i, 1f, 2f, 8f, 136f, null, 32, 240, 0.75f, 192f, null), drying);
+        }
+        assertEquals(0.375f, drying.wetness(), 1e-3f, "ten dry seconds halve it");
+    }
+
+    @Test
     void theEyeIsInACaveOnlyWhenLowDarkAndOutOfWater() {
         FrameState dark = FrameStates.compute(inputs(new Vector3f(1, 2, 3), 0, 0.016f, 0, null), null);
         assertEquals(1f, dark.isEyeInCave(), 1e-6f);

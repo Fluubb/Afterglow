@@ -11,6 +11,7 @@ uniform vec3 sunPosition;
 uniform vec3 shadowLightPosition;
 uniform vec3 upPosition;
 uniform float rainStrength;
+uniform float wetness;
 uniform float frameTimeCounter;
 uniform float viewWidth;
 uniform float viewHeight;

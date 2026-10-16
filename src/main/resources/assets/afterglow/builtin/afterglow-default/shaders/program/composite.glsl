@@ -2,6 +2,7 @@
 #include "/lib/uniforms.glsl"
 #include "/lib/encode.glsl"
 #include "/lib/sky.glsl"
+#include "/lib/rain.glsl"
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;
@@ -65,6 +66,22 @@ void main() {
     float depth1 = texture2D(depthtex1, texcoord).r;
     float material = floor(texture2D(colortex2, texcoord).r * 255.0 + 0.5);
     bool water = material == float(MAT_WATER) && depth0 < depth1 + 0.00001;
+#if WATER_REFLECTIONS > 0
+    // Puddles reflect the scene too: deferred found the same puddles from the same values.
+    if (!water && wetness > 0.0 && depth0 == depth1 && depth0 < 1.0) {
+        vec4 data = texture2D(colortex1, texcoord);
+        vec3 viewPos = viewPosition(texcoord, depth0);
+        vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
+        float puddle = puddleAmount(worldPos, mat3(gbufferModelViewInverse) * decodeNormal(data.rg), data.a);
+        if (puddle > 0.0) {
+            vec3 n = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
+            vec3 v = normalize(viewPos);
+            vec4 hit = screenReflection(viewPos, reflect(v, n));
+            float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+            color = mix(color, hit.rgb, hit.a * fresnel * puddle);
+        }
+    }
+#endif
     if (water) {
         vec3 viewPos = viewPosition(texcoord, depth0);
         vec4 data = texture2D(colortex1, texcoord);
@@ -83,11 +100,19 @@ void main() {
 #endif
     }
     if (isEyeInWater == 1) {
+        // Water takes red out of the light first, then green: far things turn blue-green before they fade.
         float d = length(viewPosition(texcoord, depth0));
+        color *= exp(-d * vec3(0.12, 0.035, 0.025));
         color = mix(color, vec3(0.004, 0.03, 0.05) * agWaterTint * (0.3 + 0.7 * float(eyeBrightnessSmooth.y) / 240.0),
-            1.0 - exp(-d * 0.1));
+            1.0 - exp(-d * 0.06));
     } else if (isEyeInWater == 2) {
-        color = mix(color, vec3(1.0, 0.3, 0.05), 0.85);
+        // In lava: a glowing orange that closes in within a block or two.
+        float d = length(viewPosition(texcoord, depth0));
+        color = mix(color, vec3(1.6, 0.42, 0.06), clamp(0.55 + 0.45 * (1.0 - exp(-d * 0.9)), 0.0, 1.0));
+    } else if (isEyeInWater == 3) {
+        // In powder snow: white, with a little left close by.
+        float d = length(viewPosition(texcoord, depth0));
+        color = mix(color, vec3(0.7, 0.75, 0.8), clamp(0.5 + 0.5 * (1.0 - exp(-d * 1.5)), 0.0, 1.0));
     }
     float dim = max(blindness, darknessFactor);
     if (dim > 0.0) {
