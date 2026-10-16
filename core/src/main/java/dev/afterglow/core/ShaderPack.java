@@ -22,7 +22,7 @@ public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List
                          String folder, PackTextures textures, ProgramSource shadowProgram,
                          GeometryStates geometryStates, PackSettings settings, CustomUniforms customUniforms,
                          EntityIds entityIds, List<ComputeSource> computePrograms,
-                         ImageDirectives images) {
+                         ImageDirectives images, NativePasses nativePasses) {
     /** vertex is null when a composite or final program has no .vsh. Gbuffer programs always have both. */
     public record ProgramSource(String name, ResolvedSource vertex, ResolvedSource fragment) {}
 

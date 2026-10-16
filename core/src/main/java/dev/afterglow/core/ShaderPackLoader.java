@@ -61,6 +61,8 @@ public final class ShaderPackLoader {
         OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options()).withoutMacroReaders(sources);
         warnings.addAll(kinds.warnings());
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros, kinds.mood());
+        NativePasses nativePasses = NativePasses.parse(processedProperties, allMacros);
+        warnings.addAll(nativePasses.warnings());
         warnings.addAll(customUniforms.warnings());
         IrisFeatures features = IrisFeatures.parse(processedProperties);
         List<String> missing = features.missing(context.macros().keySet());
@@ -198,7 +200,7 @@ public final class ShaderPackLoader {
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
             usedFolder[0] ? folder : "", textures, shadow, geometryStates, settings, customUniforms, entityIds,
-            List.copyOf(compute), images);
+            List.copyOf(compute), images, nativePasses);
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */

@@ -74,7 +74,8 @@ public final class PackCompiler {
                                GbufferProgram shadowProgram, ShadowSettings shadow, String shadowError,
                                int[] translucentTargets, int[] skyTargets, int[] handTargets, PackSettings settings,
                                CustomUniforms customUniforms, EntityIds entityIds,
-                               List<ComputeProgram> computePrograms, String computeError, ImageDirectives images) {
+                               List<ComputeProgram> computePrograms, String computeError, ImageDirectives images,
+                               NativePasses nativePasses) {
         /** The attachments of one stage: colour buffer numbers in rising order, buffer 0 first when there are any. */
         public int[] targets(PassStage stage) {
             return switch (stage) {
@@ -161,7 +162,7 @@ public final class PackCompiler {
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
             gbuffers.targets().get(PassStage.TRANSLUCENT), gbuffers.targets().get(PassStage.SKY),
             gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms(), pack.entityIds(),
-            compute, computeError, pack.images());
+            compute, computeError, pack.images(), pack.nativePasses());
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
