@@ -24,9 +24,6 @@ void main() {
 
 #ifdef FRAGMENT
 uniform sampler2D gtexture;
-#ifdef SHADOWS
-uniform sampler2D shadowtex0;
-#endif
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 

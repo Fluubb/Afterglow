@@ -5,9 +5,6 @@ uniform sampler2D colortex0;
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;
 uniform sampler2D depthtex0;
-#ifdef SHADOWS
-uniform sampler2D shadowtex0;
-#endif
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 #include "/lib/rain.glsl"

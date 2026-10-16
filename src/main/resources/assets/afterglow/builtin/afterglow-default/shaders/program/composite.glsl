@@ -12,7 +12,6 @@ uniform sampler2D depthtex1;
 uniform sampler2D colortex5;
 #endif
 #if defined SHADOWS && VOLUMETRIC_LIGHT > 0
-uniform sampler2D shadowtex0;
 #include "/lib/lighting.glsl"
 #endif
 varying vec2 texcoord;

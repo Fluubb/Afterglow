@@ -2,9 +2,12 @@
 #define LIGHTING_GLSL
 #include "/lib/distort.glsl"
 #include "/lib/sky.glsl"
-// A program that includes this declares uniform sampler2D shadowtex0 first when SHADOWS is defined.
-
 #ifdef SHADOWS
+// Everything that casts (shadowtex0), opaque blocks only (shadowtex1), and the colour of the nearest caster.
+uniform sampler2D shadowtex0;
+uniform sampler2D shadowtex1;
+uniform sampler2D shadowcolor0;
+
 // Whether the sun reaches a point in the air (view space): one tap, no bias. 1 outside the shadow map.
 float sunVisible(vec3 viewPos) {
     vec4 clip = shadowProjection * (shadowModelView * (gbufferModelViewInverse * vec4(viewPos, 1.0)));
@@ -24,7 +27,9 @@ float shadowFromSkyLight(float skyLight) {
     return smoothstep(0.8, 0.97, skyLight);
 }
 
-float shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
+// The sunlight reaching a surface, as a colour: black in shadow, white in full sun, and tinted where only stained
+// glass stands in the way.
+vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
 #ifdef SHADOWS
     float distanceFade = smoothstep(shadowDistance * 0.8, shadowDistance, length(viewPos));
     vec3 offset = normal * (0.03 + length(viewPos) * 0.002);
@@ -34,7 +39,7 @@ float shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
     clip.z *= SHADOW_Z_SCALE;
     vec3 p = clip.xyz * 0.5 + 0.5;
     if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) {
-        return shadowFromSkyLight(skyLight);
+        return vec3(shadowFromSkyLight(skyLight));
     }
     float texel = 1.0 / float(shadowMapResolution);
     // More bias where the surface is nearly edge-on to the light, against acne stripes.
@@ -44,18 +49,48 @@ float shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
 #if SHADOW_TAPS == 1
     lit = step(p.z - bias, texture2D(shadowtex0, p.xy).r);
 #else
+    // Turned per pixel and frame: the temporal upscaler blends the pattern into a smooth edge.
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(frameCounter % 64) * 5.588,
+        vec2(0.06711056, 0.00583715)))) * 6.2831853;
     float radius = SHADOW_TAPS >= 8 ? 1.6 : 1.0;
+#if SHADOW_TAPS >= 8
+    // Contact hardening: the further the caster is from the surface, the softer the shadow's edge. Look for
+    // casters nearby first and size the filter by their distance.
+    float blockers = 0.0;
+    float blockerDepth = 0.0;
+    for (int i = 0; i < 6; i++) {
+        float a = float(i) * 1.0472 + turn;
+        float d = texture2D(shadowtex0, p.xy + vec2(cos(a), sin(a)) * 5.0 * texel).r;
+        if (d < p.z - bias) {
+            blockers += 1.0;
+            blockerDepth += d;
+        }
+    }
+    if (blockers > 0.0) {
+        radius = clamp((p.z - blockerDepth / blockers) * 3000.0, 0.8, 6.0);
+    }
+#endif
     for (int i = 0; i < SHADOW_TAPS; i++) {
         float r = sqrt((float(i) + 0.5) / float(SHADOW_TAPS)) * radius;
-        float a = float(i) * 2.39996;
+        float a = float(i) * 2.39996 + turn;
         vec2 o = vec2(cos(a), sin(a)) * r * texel;
         lit += step(p.z - bias, texture2D(shadowtex0, p.xy + o).r);
     }
     lit /= float(SHADOW_TAPS);
 #endif
-    return mix(lit, shadowFromSkyLight(skyLight), distanceFade);
+    // Translucent casters (stained glass, ice) are in shadowtex0 but not in shadowtex1: where only one of those
+    // stands in the way, the light comes through in its colour. Entities are not in shadowtex1 either, but they
+    // are opaque, which their alpha in shadowcolor0 says.
+    vec3 sun = vec3(lit);
+    if (p.z - bias > texture2D(shadowtex0, p.xy).r && p.z - bias <= texture2D(shadowtex1, p.xy).r) {
+        vec4 glass = texture2D(shadowcolor0, p.xy);
+        if (glass.a < 0.9) {
+            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), glass.a);
+        }
+    }
+    return mix(sun, vec3(shadowFromSkyLight(skyLight)), distanceFade);
 #else
-    return shadowFromSkyLight(skyLight);
+    return vec3(shadowFromSkyLight(skyLight));
 #endif
 }
 

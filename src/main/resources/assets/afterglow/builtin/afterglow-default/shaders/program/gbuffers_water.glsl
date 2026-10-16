@@ -4,9 +4,6 @@
 uniform sampler2D gtexture;
 // Depth without translucent geometry: where the ground under the water is.
 uniform sampler2D depthtex1;
-#ifdef SHADOWS
-uniform sampler2D shadowtex0;
-#endif
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 #include "/lib/water.glsl"
