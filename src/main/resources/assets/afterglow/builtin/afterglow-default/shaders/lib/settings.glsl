@@ -1,7 +1,6 @@
 #ifndef SETTINGS_GLSL
 #define SETTINGS_GLSL
 /*
-const int colortex0Format = RGBA16F;
 const int colortex1Format = RGBA8;
 const int colortex2Format = RGBA8;
 const int colortex3Format = RGBA16F;
@@ -21,6 +20,15 @@ const float sunPathRotation = -25.0;
 #define AUTO_EXPOSURE
 #define WAVING_WATER
 #define WAVING_PLANTS
+#if defined BLOOM || defined AUTO_EXPOSURE
+/*
+const int colortex0Format = RGBA16F;
+*/
+#else
+/*
+const int colortex0Format = R11F_G11F_B10F;
+*/
+#endif
 
 // Look (mood) options: never read here as macros. They reach the shaders as the ag* uniforms of shaders.properties,
 // which follow them live. They are defined only so the pack's option list holds them.

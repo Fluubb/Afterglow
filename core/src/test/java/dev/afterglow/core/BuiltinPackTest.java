@@ -183,6 +183,13 @@ class BuiltinPackTest {
     }
 
     @Test
+    void colortex0IsSmallWithoutBloomAndExposure() throws Exception {
+        assertEquals(BufferFormat.RGBA16_FLOAT, compile(Map.of()).formats().get(0));
+        assertEquals(BufferFormat.RG11B10_FLOAT,
+            compile(Map.of("BLOOM", "false", "AUTO_EXPOSURE", "false")).formats().get(0));
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));
