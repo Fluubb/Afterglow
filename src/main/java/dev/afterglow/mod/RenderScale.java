@@ -51,6 +51,23 @@ public final class RenderScale {
         return active && target == window ? scaled : target;
     }
 
+    private static TextureTarget scaledHud;
+
+    /** The game's 3D HUD target, or a scaled one of its formats in its place while the level is drawn scaled. */
+    public static RenderTarget swapHud(RenderTarget hud) {
+        if (!active || hud == null || hud.getDepthTexture() == null) {
+            return hud;
+        }
+        if (scaledHud == null) {
+            scaledHud = new TextureTarget("afterglow scaled 3D HUD", scaled.width, scaled.height,
+                hud.getColorTexture() != null ? hud.getColorTexture().getFormat() : window.getColorTexture().getFormat(),
+                hud.getDepthTexture().getFormat());
+        } else if (scaledHud.width != scaled.width || scaledHud.height != scaled.height) {
+            scaledHud.resize(scaled.width, scaled.height);
+        }
+        return scaledHud;
+    }
+
     /** The window's own target while active; otherwise null. */
     public static RenderTarget window() {
         return active ? window : null;

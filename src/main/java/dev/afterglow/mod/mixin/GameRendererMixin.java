@@ -102,4 +102,15 @@ abstract class GameRendererMixin {
     private com.mojang.blaze3d.pipeline.RenderTarget afterglow$scaledField(com.mojang.blaze3d.pipeline.RenderTarget target) {
         return dev.afterglow.mod.RenderScale.swap(target);
     }
+
+    /**
+     * With a vanilla post effect the hand's depth goes into the 3D HUD target, which is window-sized; while the level
+     * is scaled it gets a scaled one, so the hand's depth lines up with the scaled level. require = 0 as above.
+     */
+    @ModifyExpressionValue(method = {"render3dHud", "integrate3DHudDepth"}, require = 0,
+        at = @At(value = "FIELD", opcode = org.objectweb.asm.Opcodes.GETFIELD,
+            target = "Lnet/minecraft/client/renderer/GameRenderer;hud3DTarget:Lcom/mojang/blaze3d/pipeline/RenderTarget;"))
+    private com.mojang.blaze3d.pipeline.RenderTarget afterglow$scaledHud(com.mojang.blaze3d.pipeline.RenderTarget target) {
+        return dev.afterglow.mod.RenderScale.swapHud(target);
+    }
 }

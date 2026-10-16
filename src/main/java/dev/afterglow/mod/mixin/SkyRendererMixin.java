@@ -91,13 +91,14 @@ abstract class SkyRendererMixin {
     }
 
     /**
-     * The sky renderer keeps the main target it was made with. While the level is drawn scaled it gets the scaled one.
-     * require = 0: a game update that changes this draws the sky full size.
+     * The sky renderer keeps the main target it was made with, which may be the scaled one when it was made inside a
+     * scaled level (after a resource reload). It always draws into the game's current target instead, which the
+     * getter swaps while the level is scaled. require = 0: a game update that changes this draws the sky full size.
      */
     @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "render", require = 0,
         at = @At(value = "FIELD", opcode = org.objectweb.asm.Opcodes.GETFIELD,
             target = "Lnet/minecraft/client/renderer/SkyRenderer;renderTarget:Lcom/mojang/blaze3d/pipeline/RenderTarget;"))
     private com.mojang.blaze3d.pipeline.RenderTarget afterglow$scaledSkyTarget(com.mojang.blaze3d.pipeline.RenderTarget target) {
-        return dev.afterglow.mod.RenderScale.swap(target);
+        return net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
     }
 }
