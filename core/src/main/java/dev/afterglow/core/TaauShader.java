@@ -75,7 +75,16 @@ public final class TaauShader {
             vec4 history = texture(HistorySampler, clamp(historyUv, 0.0, 1.0));
             // previous is reprojected from NDC, which is divided by this view depth: its w is last depth over this one.
             float previousDepth = previous.w * viewDepth;
-            if (abs(history.a - previousDepth) > 0.05 * previousDepth + 0.1) {
+            // The depth of the four texels around the history position, unfiltered: a filtered read would blend
+            // foreground and sky at every edge once the camera moves. The history is kept if any of them matches.
+            ivec2 size = ivec2(OutputSize.xy);
+            ivec2 base = clamp(ivec2(floor(historyUv * OutputSize.xy - 0.5)), ivec2(0), size - 2);
+            bool matched = false;
+            for (int i = 0; i < 4; i++) {
+                float last = texelFetch(HistorySampler, base + ivec2(i & 1, i >> 1), 0).a;
+                matched = matched || abs(last - previousDepth) <= 0.05 * previousDepth + 0.1;
+            }
+            if (!matched) {
                 weight = 0.0;
             }
 

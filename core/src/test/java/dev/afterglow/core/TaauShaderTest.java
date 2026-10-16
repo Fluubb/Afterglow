@@ -82,6 +82,14 @@ class TaauShaderTest {
     }
 
     @Test
+    void theDisocclusionTestReadsUnfilteredDepth() {
+        // A filtered read blends foreground and sky depth at every edge while the camera moves, and would drop the
+        // history exactly where anti-aliasing matters; the four nearest texels are read as they are instead.
+        assertTrue(TaauShader.RESOLVE_FRAGMENT.contains("texelFetch(HistorySampler"), "history depth from texelFetch");
+        assertFalse(TaauShader.RESOLVE_FRAGMENT.contains("history.a"), "no filtered history depth");
+    }
+
+    @Test
     void bothStagesCompile() {
         try (ShadercValidator validator = new ShadercValidator()) {
             assertEquals(Optional.empty(), validator.validate(TaauShader.RESOLVE_FRAGMENT, Stage.FRAGMENT, "taau resolve"));
