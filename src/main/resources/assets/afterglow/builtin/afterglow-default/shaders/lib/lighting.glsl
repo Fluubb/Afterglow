@@ -71,6 +71,17 @@ vec3 directLight() {
 #endif
 }
 
+// GGX highlight of the sun on a smooth surface, with Schlick's Fresnel.
+float sunGlint(vec3 n, vec3 v, vec3 l, float roughness) {
+    vec3 h = normalize(l + v);
+    float nh = max(dot(n, h), 0.0);
+    float a2 = roughness * roughness * roughness * roughness;
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    float distribution = a2 / (3.14159 * d * d);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    return distribution * fresnel * max(dot(n, l), 0.0) * 0.25;
+}
+
 // How much of the sky, bounce and block light reaches the surface being shaded: deferred sets it from its ambient
 // occlusion before it calls shade; everything else leaves it at 1.
 float ambientOcclusion = 1.0;

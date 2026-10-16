@@ -44,4 +44,6 @@ uniform float agVignette;
 uniform float agBloomStrength;
 uniform float agTonemap;
 uniform vec3 agWaterTint;
+uniform float agHot;
+uniform float agCold;
 #endif

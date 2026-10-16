@@ -20,11 +20,15 @@ vec3 applyFog(vec3 color, vec3 viewPos) {
 #elif defined END
     float density = agFogDensity * 0.004;
 #else
-    float density = agFogDensity * (0.0012 + 0.008 * rainStrength);
+    // Hot, dry places have a warm dusty haze; cold ones clear, crisp air.
+    float density = agFogDensity * (0.0012 + 0.008 * rainStrength) * (1.0 + 0.8 * agHot - 0.3 * agCold);
 #endif
     float amount = 1.0 - exp(-d * density);
     amount = max(amount, smoothstep(far * 0.72, far, d));
     vec3 fog = fogColorTo(viewPos / d) * agFogTint;
+#if !defined NETHER && !defined END
+    fog *= mix(vec3(1.0), vec3(1.15, 1.0, 0.78), agHot) * mix(vec3(1.0), vec3(0.92, 0.98, 1.08), agCold);
+#endif
     return mix(color, fog, clamp(amount, 0.0, 1.0));
 }
 #endif

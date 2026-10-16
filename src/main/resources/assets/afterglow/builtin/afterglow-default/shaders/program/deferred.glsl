@@ -78,7 +78,17 @@ void main() {
 #if AO_SAMPLES > 0
         ambientOcclusion = ambientOcclusionAt(viewPos, normal);
 #endif
+        vec3 albedo = color;
         color = shade(color, viewPos, normal, data.ba, material.b, material.g);
+        if (floor(material.r * 255.0 + 0.5) == float(MAT_METAL)) {
+            // Metal reflects in its own colour: a sun highlight and a share of the sky, both tinted by the block.
+            vec3 v = normalize(viewPos);
+            float fresnel = pow(1.0 - max(dot(-v, normal), 0.0), 5.0);
+            vec3 sky = skyColor(reflect(v, normal)) * agSkyStrength * data.a * data.a;
+            color = mix(color, sky * albedo * 2.0, 0.2 + 0.4 * fresnel);
+            color += directLight() * albedo * 10.0 * sunGlint(normal, -v, normalize(shadowLightPosition), 0.4)
+                * shadowAt(viewPos, normal, data.a);
+        }
         if (wet > 0.0) {
             // Wet ground shines with the sky; a puddle is a mirror, flat whatever the block under it.
             vec3 n = puddle > 0.0 ? mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0) : normal;

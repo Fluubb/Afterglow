@@ -74,4 +74,6 @@ const int colortex0Format = R11F_G11F_B10F;
 #define MAT_LEAVES 4
 // The upper half of a two-block plant.
 #define MAT_PLANT_UPPER 5
+#define MAT_METAL 6
+#define MAT_GLASS 7
 #endif

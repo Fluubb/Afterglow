@@ -17,20 +17,10 @@ varying vec3 viewPos;
 varying vec3 worldPos;
 varying vec3 worldNormal;
 varying float isWater;
+varying float isGlass;
 
 // The deep colour of water: what it scatters back once it is too thick to see through. Linear light.
 const vec3 DEEP_WATER = vec3(0.004, 0.028, 0.045);
-
-// GGX highlight of the sun on a smooth surface, with Schlick's Fresnel.
-float sunGlint(vec3 n, vec3 v, vec3 l, float roughness) {
-    vec3 h = normalize(l + v);
-    float nh = max(dot(n, h), 0.0);
-    float a2 = roughness * roughness * roughness * roughness;
-    float d = nh * nh * (a2 - 1.0) + 1.0;
-    float distribution = a2 / (3.14159 * d * d);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
-    return distribution * fresnel * max(dot(n, l), 0.0) * 0.25;
-}
 
 /* DRAWBUFFERS:012 */
 void main() {
@@ -51,7 +41,19 @@ void main() {
     }
     if (!water) {
         vec3 color = shade(albedo.rgb, viewPos, viewNormal, light, 0.0, 0.0);
-        gl_FragData[0] = vec4(applyFog(color, viewPos), albedo.a);
+        float alpha = albedo.a;
+        if (isGlass > 0.5 && !below) {
+            // Glass and ice are smooth: they reflect the sky and catch the sun, as water does.
+            vec3 v = normalize(viewPos);
+            float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(-v, viewNormal), 0.0), 5.0);
+            vec3 sky = skyColor(reflect(v, viewNormal)) * agSkyStrength * smoothstep(0.0, 0.6, light.y);
+            vec3 glint = directLight() * sunGlint(viewNormal, -v, normalize(shadowLightPosition), 0.2)
+                * shadowAt(viewPos, viewNormal, light.y) * smoothstep(0.3, 0.8, light.y);
+            float newAlpha = mix(alpha, 1.0, fresnel);
+            color = (mix(color * alpha, sky, fresnel) + glint) / max(newAlpha, 0.001);
+            alpha = newAlpha;
+        }
+        gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
         gl_FragData[1] = vec4(encodeNormal(viewNormal), light);
         gl_FragData[2] = vec4(0.0, 0.0, 0.0, 1.0);
         return;
