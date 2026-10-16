@@ -46,4 +46,6 @@ option.WATER_R=Water Red
 option.WATER_G=Water Green
 option.WATER_B=Water Blue
 option.RENDER_SCALE=Render Scale
-option.RENDER_SCALE.comment=Draws the world at this fraction of the window and stretches it. Lower is faster and softer.
+option.RENDER_SCALE.comment=Draws the world at this fraction of the window; Afterglow's temporal upscaling rebuilds the detail over a few frames. At 1.0 it only smooths edges.
+option.TAAU_SHARPNESS=Sharpness
+option.TAAU_SHARPNESS.comment=How much the upscaled picture is sharpened.

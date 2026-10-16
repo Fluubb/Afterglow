@@ -196,6 +196,23 @@ class BuiltinPackTest {
     }
 
     @Test
+    void presetsAskForTheirRenderScale() throws Exception {
+        PackScreens screens = PackScreens.parse(properties());
+        assertEquals(0.5, compile(screens.profile("POTATO")).nativePasses().scale());
+        assertEquals(0.67, compile(screens.profile("LOW")).nativePasses().scale());
+        assertEquals(0.75, compile(screens.profile("MEDIUM")).nativePasses().scale());
+        assertEquals(1.0, compile(screens.profile("HIGH")).nativePasses().scale());
+        assertEquals(1.0, compile(screens.profile("ULTRA")).nativePasses().scale());
+    }
+
+    @Test
+    void asksForTheSharpnessItsOptionSays() throws Exception {
+        assertEquals(0.25, compile(Map.of()).nativePasses().sharpness());
+        assertEquals(0.75, compile(Map.of("TAAU_SHARPNESS", "0.75")).nativePasses().sharpness());
+        assertTrue(compile(Map.of()).programs().get(0).fragmentSource().contains("#define AFTERGLOW_TAAU"));
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));
