@@ -67,6 +67,15 @@ class BuiltinPackTest {
     }
 
     @Test
+    void hasCompositesBloomAndFinal() throws Exception {
+        java.util.List<String> names = compile(Map.of()).programs().stream().map(PackCompiler.CompiledProgram::name).toList();
+        assertTrue(names.containsAll(java.util.List.of("composite", "composite1", "composite2", "final")), names.toString());
+        java.util.List<String> noBloom = compile(Map.of("BLOOM", "false")).programs().stream()
+            .map(PackCompiler.CompiledProgram::name).toList();
+        assertFalse(noBloom.contains("composite1"), noBloom.toString());
+    }
+
+    @Test
     void nameCannotBeAFileName() {
         assertTrue(BuiltinPack.isBuiltin("afterglow:default"));
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));

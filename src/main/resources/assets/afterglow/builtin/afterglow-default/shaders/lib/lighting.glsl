@@ -17,16 +17,19 @@ float shadowAt(vec3 viewPos, vec3 normal) {
         return 1.0;
     }
     float texel = 1.0 / float(shadowMapResolution);
+    // More bias where the surface is nearly edge-on to the light, against acne stripes.
+    float slope = 1.0 - clamp(dot(normal, normalize(shadowLightPosition)), 0.0, 1.0);
+    float bias = 0.0002 + 0.0008 * slope;
     float lit = 0.0;
 #if SHADOW_TAPS == 1
-    lit = step(p.z - 0.0002, texture2D(shadowtex0, p.xy).r);
+    lit = step(p.z - bias, texture2D(shadowtex0, p.xy).r);
 #else
     float radius = SHADOW_TAPS >= 8 ? 1.6 : 1.0;
     for (int i = 0; i < SHADOW_TAPS; i++) {
         float r = sqrt((float(i) + 0.5) / float(SHADOW_TAPS)) * radius;
         float a = float(i) * 2.39996;
         vec2 o = vec2(cos(a), sin(a)) * r * texel;
-        lit += step(p.z - 0.0002, texture2D(shadowtex0, p.xy + o).r);
+        lit += step(p.z - bias, texture2D(shadowtex0, p.xy + o).r);
     }
     lit /= float(SHADOW_TAPS);
 #endif
@@ -50,7 +53,10 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     vec3 lit = direct * diffuse * shadowAt(viewPos, normal) * skyAccess;
 
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
-    vec3 ambient = skyColor(normalize(upPosition)) * agSkyStrength * (0.35 + 0.65 * up) * light.y * light.y;
+    vec3 skyLight = skyColor(normalize(upPosition));
+    // Half the sky's colour: shade is bluish, not blue.
+    skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.5);
+    vec3 ambient = skyLight * agSkyStrength * (0.35 + 0.65 * up) * light.y * light.y * 1.4;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
     vec3 block = warm * pow(light.x, 2.6) * 1.6;
     vec3 floorLight = vec3(0.006) + vec3(nightVision * 0.4);

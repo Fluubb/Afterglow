@@ -57,7 +57,8 @@ void main() {
     vec2 light = lightLevels(lmcoord);
     float sss = material == float(MAT_PLANT) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
     float emission = material == float(MAT_LIGHT) ? 1.0 : 0.0;
-    gl_FragData[0] = vec4(albedo.rgb, 1.0);
+    // Textures are sRGB; lighting works in linear light, and final goes back to sRGB.
+    gl_FragData[0] = vec4(pow(albedo.rgb, vec3(2.2)), 1.0);
     gl_FragData[1] = vec4(encodeNormal(normalize(normal)), light);
     gl_FragData[2] = vec4(material / 255.0, emission, sss, 1.0);
 }

@@ -20,17 +20,23 @@ varying float isWater;
 /* DRAWBUFFERS:012 */
 void main() {
     vec4 albedo = texture2D(gtexture, texcoord) * tint;
+    albedo.rgb = pow(albedo.rgb, vec3(2.2));
     vec2 light = lightLevels(lmcoord);
     vec3 n = normalize(worldNormal);
     float alpha = albedo.a;
     if (isWater > 0.5) {
         n = waterNormal(worldPos, n);
-        albedo.rgb = mix(albedo.rgb, vec3(0.05, 0.22, 0.32), 0.6) * agWaterTint;
+        albedo.rgb = mix(albedo.rgb, vec3(0.008, 0.045, 0.08), 0.7) * agWaterTint;
         alpha = 0.55;
     }
     vec3 viewNormal = mat3(gbufferModelView) * n;
+    // Seen from below (from inside the water), the surface faces the camera the other way and shows no sky.
+    bool below = dot(viewNormal, viewPos) > 0.0;
+    if (below) {
+        viewNormal = -viewNormal;
+    }
     vec3 color = shade(albedo.rgb, viewPos, viewNormal, light, 0.0, 0.0);
-    if (isWater > 0.5) {
+    if (isWater > 0.5 && !below) {
         // Sky reflection here; screen-space reflections are added by composite when WATER_REFLECTIONS > 0.
         vec3 v = normalize(viewPos);
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, viewNormal), 0.0), 5.0);

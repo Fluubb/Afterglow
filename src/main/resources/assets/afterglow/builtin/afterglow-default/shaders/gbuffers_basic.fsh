@@ -7,5 +7,5 @@ varying vec3 viewPos;
 
 /* DRAWBUFFERS:0 */
 void main() {
-    gl_FragData[0] = vec4(applyFog(tint.rgb, viewPos), tint.a);
+    gl_FragData[0] = vec4(applyFog(pow(tint.rgb, vec3(2.2)), viewPos), tint.a);
 }
