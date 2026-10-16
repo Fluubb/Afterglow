@@ -196,6 +196,9 @@ of pixels).
   `afterglow-shadow-test` on Vulkan and on OpenGL, where the scene matches the one drawn without Sodium and the
   map in the corner holds more terrain than without (the game alone only has the sections the camera has looked
   at), and with Complementary on Vulkan.
+- In the shadow map, terrain more than 8 blocks below the lowest surface around it (its chunk and the eight around
+  it, through water to the bed) is left out: sunlight cannot reach it. Sodium builds every section within render
+  distance, caves included, so this matters most with Sodium. `-Dafterglow.noSurfaceCull=true` turns it off.
 - For the length of the shadow pass Sodium's draw commands are made from a list of Afterglow's own, and then made
   again for the camera: twice a frame for the regions near the player, where Sodium alone keeps them from frame
   to frame. One run by the lake at 854x480 averaged 6.0 ms a frame with Complementary; what this part costs on
