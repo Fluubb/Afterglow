@@ -11,6 +11,10 @@ uniform sampler2D depthtex1;
 #ifdef WATER_REFRACTION
 uniform sampler2D colortex5;
 #endif
+#if defined SHADOWS && VOLUMETRIC_LIGHT > 0
+uniform sampler2D shadowtex0;
+#include "/lib/lighting.glsl"
+#endif
 varying vec2 texcoord;
 
 vec3 viewPosition(vec2 uv, float depth) {
@@ -59,6 +63,31 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
 }
 #endif
 
+#if defined SHADOWS && VOLUMETRIC_LIGHT > 0
+// Light scattered toward the eye by the air between it and what it sees: the view ray is marched through the
+// shadow map, so beams form where trees, cliffs or cave mouths block the sun. Strongest looking toward the sun, and
+// around sunrise and sunset; thicker under water.
+vec3 volumetricLight(vec3 viewPos) {
+    float distance = min(length(viewPos), shadowDistance * 0.9);
+    vec3 dir = normalize(viewPos);
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(frameCounter % 64) * 5.588,
+        vec2(0.06711056, 0.00583715))));
+    float stepLength = distance / float(VOLUMETRIC_LIGHT);
+    float lit = 0.0;
+    for (int i = 0; i < VOLUMETRIC_LIGHT; i++) {
+        lit += sunVisible(dir * stepLength * (float(i) + noise));
+    }
+    lit /= float(VOLUMETRIC_LIGHT);
+    // Henyey-Greenstein with g = 0.65: most of the light goes on forward, toward an eye looking at the sun.
+    const float G = 0.65;
+    float cosine = dot(dir, normalize(shadowLightPosition));
+    float phase = (1.0 - G * G) / (12.566 * pow(1.0 + G * G - 2.0 * G * cosine, 1.5));
+    float density = isEyeInWater == 1 ? 0.04 : 0.002 * (1.0 + 1.5 * duskAmount()) * (1.0 - 0.8 * rainStrength);
+    vec3 tint = isEyeInWater == 1 ? vec3(0.2, 0.6, 0.7) * agWaterTint : vec3(1.0);
+    return directLight() * tint * lit * (0.02 + phase * 0.5) * (1.0 - exp(-distance * density)) * agFogDensity;
+}
+#endif
+
 /* DRAWBUFFERS:0 */
 void main() {
     vec3 color = texture2D(colortex0, texcoord).rgb;
@@ -99,6 +128,9 @@ void main() {
         color = mix(color, hit.rgb, hit.a * fresnel);
 #endif
     }
+#if defined SHADOWS && VOLUMETRIC_LIGHT > 0
+    color += volumetricLight(viewPosition(texcoord, depth0));
+#endif
     if (isEyeInWater == 1) {
         // Water takes red out of the light first, then green: far things turn blue-green before they fade.
         float d = length(viewPosition(texcoord, depth0));

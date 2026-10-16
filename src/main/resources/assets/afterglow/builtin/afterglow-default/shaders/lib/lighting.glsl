@@ -4,6 +4,20 @@
 #include "/lib/sky.glsl"
 // A program that includes this declares uniform sampler2D shadowtex0 first when SHADOWS is defined.
 
+#ifdef SHADOWS
+// Whether the sun reaches a point in the air (view space): one tap, no bias. 1 outside the shadow map.
+float sunVisible(vec3 viewPos) {
+    vec4 clip = shadowProjection * (shadowModelView * (gbufferModelViewInverse * vec4(viewPos, 1.0)));
+    clip.xy = distortShadow(clip.xy);
+    clip.z *= SHADOW_Z_SCALE;
+    vec3 p = clip.xyz * 0.5 + 0.5;
+    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) {
+        return 1.0;
+    }
+    return step(p.z - 0.0005, texture2D(shadowtex0, p.xy).r);
+}
+#endif
+
 // How much sun a surface gets judged from its sky light alone: open sky is lit, a step under cover is not. Used past
 // the shadow map's reach and when there is no shadow map at all.
 float shadowFromSkyLight(float skyLight) {
