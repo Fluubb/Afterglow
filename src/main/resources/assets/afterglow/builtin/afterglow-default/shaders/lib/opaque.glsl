@@ -76,19 +76,23 @@ void main() {
     albedo.rgb = mix(albedo.rgb, overlay.rgb, overlay.a);
 #endif
     vec2 light = lightLevels(lmcoord);
-    float sss = material == float(MAT_PLANT) || material == float(MAT_PLANT_UPPER) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
+    // The material reaches here interpolated across the face, and a constant 3.0 can arrive as 2.9999998: compared
+    // as it comes, scattered pixels of a block would miss their material (specks and streaks of unlit texels on
+    // glowing blocks and plants). Rounded first, every pixel gets it.
+    float id = floor(material + 0.5);
+    float sss = id == float(MAT_PLANT) || id == float(MAT_PLANT_UPPER) || id == float(MAT_LEAVES) ? 1.0 : 0.0;
     // Only the bright texels of a light glow: a torch's flame, not its stick; a lantern's light, not its frame. The
     // ramp is wide, so neighbouring texels of a glowing block do not jump between dark and bright.
     float brightest = max(albedo.r, max(albedo.g, albedo.b));
     float emission = 0.0;
-    if (material == float(MAT_LIGHT)) {
+    if (id == float(MAT_LIGHT)) {
         emission = smoothstep(0.3, 1.0, brightest);
-    } else if (material == float(MAT_LIGHT_FAINT)) {
+    } else if (id == float(MAT_LIGHT_FAINT)) {
         emission = smoothstep(0.5, 1.0, brightest) * 0.2;
     }
     // Textures are sRGB; lighting works in linear light, and final goes back to sRGB.
     gl_FragData[0] = vec4(pow(albedo.rgb, vec3(2.2)), 1.0);
     gl_FragData[1] = vec4(encodeNormal(normalize(normal)), light);
-    gl_FragData[2] = vec4(material / 255.0, emission, sss, 1.0);
+    gl_FragData[2] = vec4(id / 255.0, emission, sss, 1.0);
 }
 #endif

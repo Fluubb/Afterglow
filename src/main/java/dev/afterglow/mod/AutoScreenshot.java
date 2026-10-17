@@ -17,8 +17,11 @@ final class AutoScreenshot {
     private static final boolean COMPARE = Boolean.getBoolean("afterglow.screenshotCompare");
     private static final float SPIN = Float.parseFloat(System.getProperty("afterglow.testSpin", "0"));
     private static final double COMPARE_DELAY_SECONDS = 2;
-    /** The picture is a quarter of the window in each direction: enough to judge, small enough to read back. */
-    private static final int DOWNSCALE = 4;
+    /**
+     * The picture is a quarter of the window in each direction: enough to judge, small enough to read back.
+     * -Dafterglow.screenshotDownscale=1 keeps it full size, for small details.
+     */
+    private static final int DOWNSCALE = Math.max(1, (int) parse(System.getProperty("afterglow.screenshotDownscale", "4")));
 
     private long firstFrameNanos;
     private long firstShotNanos;
