@@ -6,6 +6,7 @@ import net.caffeinemc.mods.sodium.api.config.ConfigEntryPoint;
 import net.caffeinemc.mods.sodium.api.config.structure.ConfigBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /**
  * Sodium shows its own video settings in place of the game's, so the "Shader Packs..." button goes there as a
@@ -18,7 +19,9 @@ public final class SodiumOptionsPage implements ConfigEntryPoint {
         if (IrisCompat.INSTALLED || AfterglowMod.packs() == null) {
             return;
         }
-        builder.registerOwnModOptions().addPage(builder.createExternalPage()
+        builder.registerOwnModOptions()
+            .setNonTintedIcon(Identifier.fromNamespaceAndPath("afterglow", "textures/gui/logo.png"))
+            .addPage(builder.createExternalPage()
             .setName(Component.literal("Shader Packs..."))
             .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(AfterglowMod.packs().packScreen(parent))));
     }

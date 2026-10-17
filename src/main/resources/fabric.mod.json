@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "Afterglow",
   "description": "Runs legacy shader packs on Minecraft's Vulkan renderer.",
+  "icon": "assets/afterglow/textures/gui/logo.png",
   "environment": "client",
   "entrypoints": {
     "client": ["dev.afterglow.mod.AfterglowMod"],
