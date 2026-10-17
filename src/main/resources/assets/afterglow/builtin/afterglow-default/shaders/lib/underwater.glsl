@@ -85,6 +85,29 @@ float shaftDepth(float depth) {
     return exp(-depth * 0.05) * (1.0 - smoothstep(4.0, 22.0, depth));
 }
 
+// How much of a shaft's light reaches a point a depth below the surface: none where something above shades it, and
+// fading out toward the floor below it, over a stretch that grows with how deep the water is there. A shaft in
+// shallow water is short and softens a block or so above the ground; in deep water it thins out well before the
+// floor. The floor is the first solid block the sun meets along the light, which the shadow map holds (water casts
+// nothing into it); being read at every point, the fade follows the floor's slopes and steps smoothly.
+float shaftReach(vec3 p, float depth) {
+#ifdef SHADOWS
+    vec4 clip = shadowProjection * (shadowModelView * vec4(p - cameraPosition, 1.0));
+    clip.xy = distortShadow(clip.xy);
+    clip.z *= SHADOW_Z_SCALE;
+    vec3 s = clip.xyz * 0.5 + 0.5;
+    if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) {
+        return 1.0;
+    }
+    float lit = step(s.z - 0.0005, texture2D(shadowtex0, s.xy).r);
+    // From shadow-map depth back to blocks along the light: the projection is orthographic.
+    float below = max(texture2D(shadowtex1, s.xy).r - s.z, 0.0) * 2.0 / SHADOW_Z_SCALE / abs(shadowProjection[2][2]);
+    return lit * smoothstep(0.0, max(1.5, (depth + below) * 0.45), below);
+#else
+    return 1.0;
+#endif
+}
+
 // Whether a point's light came in through a shaft: its strength there, before depth and shade.
 float shaftEntering(vec3 p, vec3 down) {
     vec2 e = shaftEntry(p, down);
@@ -96,7 +119,12 @@ float shaftEntering(vec3 p, vec3 down) {
 
 // The shaft light at a point (for the motes).
 float shaftAt(vec3 p, vec3 down) {
-    return shaftEntering(p, down) * shaftDepth(max(surfaceHeight() - p.y, 0.0));
+    float strength = shaftEntering(p, down);
+    if (strength <= 0.0) {
+        return 0.0;
+    }
+    float depth = max(surfaceHeight() - p.y, 0.0);
+    return strength * shaftDepth(depth) * shaftReach(p, depth);
 }
 
 // The shafts' light gathered along the view from the eye over a distance (world direction dir). The view ray,
@@ -132,7 +160,8 @@ float shaftsAlong(vec3 dir, float distance) {
                 float part = (s1 - s0) / 4.0;
                 for (int k = 0; k < 4; k++) {
                     vec3 p = cameraPosition + dir * (s0 + (float(k) + 0.5) * part);
-                    sum += strength * part * sunAt(p) * shaftDepth(max(surface - p.y, 0.0)) * waterGlimmer(p, 0.8);
+                    float depth = max(surface - p.y, 0.0);
+                    sum += strength * part * shaftReach(p, depth) * shaftDepth(depth) * waterGlimmer(p, 0.8);
                 }
             }
         }
@@ -214,7 +243,7 @@ vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
             continue;
         }
         float glint = 0.7 + 0.5 * sin(t * (0.8 + moteHash(cell + 2.9)) + moteHash(cell + 6.1) * 40.0);
-        float lit = shaftAt(centre, down) * sunAt(centre);
+        float lit = shaftAt(centre, down);
         sum += shown * glint * (ambient * 5.0 + sunColor * (0.05 + lit * 1.3)) * exp(-along * 0.07 * agWaterMood.x);
     }
     return sum;
