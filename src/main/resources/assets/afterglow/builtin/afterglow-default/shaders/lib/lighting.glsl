@@ -27,31 +27,27 @@ float shadowFromSkyLight(float skyLight) {
     return smoothstep(0.8, 0.97, skyLight);
 }
 
-// The sunlight reaching a surface, as a colour: black in shadow, white in full sun, and tinted where only stained
-// glass stands in the way.
-vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
 #ifdef SHADOWS
-    float distanceFade = smoothstep(shadowDistance * 0.8, shadowDistance, length(viewPos));
+// Where a surface point falls in the shadow map, and the depth bias it needs there. False outside the map.
+bool shadowCoord(vec3 viewPos, vec3 normal, out vec3 p, out float bias) {
     vec3 offset = normal * (0.03 + length(viewPos) * 0.002);
     vec4 world = gbufferModelViewInverse * vec4(viewPos + offset, 1.0);
     vec4 clip = shadowProjection * (shadowModelView * world);
     clip.xy = distortShadow(clip.xy);
     clip.z *= SHADOW_Z_SCALE;
-    vec3 p = clip.xyz * 0.5 + 0.5;
-    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) {
-        return vec3(shadowFromSkyLight(skyLight));
-    }
-    float texel = 1.0 / float(shadowMapResolution);
+    p = clip.xyz * 0.5 + 0.5;
     // More bias where the surface is nearly edge-on to the light, against acne stripes.
     float slope = 1.0 - clamp(dot(normal, normalize(shadowLightPosition)), 0.0, 1.0);
-    float bias = 0.0002 + 0.0008 * slope;
-    float lit = 0.0;
+    bias = 0.0002 + 0.0008 * slope;
+    return p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
+}
+
+// The share of the shadow map's taps around p that see the sun, the taps turned by turn (radians).
+float softShadow(vec3 p, float bias, float turn) {
 #if SHADOW_TAPS == 1
-    lit = step(p.z - bias, texture2D(shadowtex0, p.xy).r);
+    return step(p.z - bias, texture2D(shadowtex0, p.xy).r);
 #else
-    // Turned per pixel and frame: the temporal upscaler blends the pattern into a smooth edge.
-    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(frameCounter % 64) * 5.588,
-        vec2(0.06711056, 0.00583715)))) * 6.2831853;
+    float texel = 1.0 / float(shadowMapResolution);
     float radius = SHADOW_TAPS >= 8 ? 1.6 : 1.0;
 #if SHADOW_TAPS >= 8
     // Contact hardening: the further the caster is from the surface, the softer the shadow's edge. Look for
@@ -70,14 +66,42 @@ vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
         radius = clamp((p.z - blockerDepth / blockers) * 3000.0, 0.8, 6.0);
     }
 #endif
+    float lit = 0.0;
     for (int i = 0; i < SHADOW_TAPS; i++) {
         float r = sqrt((float(i) + 0.5) / float(SHADOW_TAPS)) * radius;
         float a = float(i) * 2.39996 + turn;
         vec2 o = vec2(cos(a), sin(a)) * r * texel;
         lit += step(p.z - bias, texture2D(shadowtex0, p.xy + o).r);
     }
-    lit /= float(SHADOW_TAPS);
+    return lit / float(SHADOW_TAPS);
 #endif
+}
+#endif
+
+// The soft shadow already worked out for the surface being shaded, or below 0 when there is none: deferred works
+// it out with a pattern that the next pass averages away, and sets this before it calls shade.
+float filteredSunlight = -1.0;
+
+// The sunlight reaching a surface, as a colour: black in shadow, white in full sun, and tinted where only stained
+// glass stands in the way.
+vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
+#ifdef SHADOWS
+    float distanceFade = smoothstep(shadowDistance * 0.8, shadowDistance, length(viewPos));
+    vec3 p;
+    float bias;
+    if (!shadowCoord(viewPos, normal, p, bias)) {
+        return vec3(shadowFromSkyLight(skyLight));
+    }
+    float lit = filteredSunlight;
+    if (lit < 0.0) {
+        // Turned differently on each texel of the block's face (a sixteenth of a block), the same every frame: the
+        // soft edge stays put on the world, so it does not crawl while the camera moves. Taken from just inside the
+        // surface, so a face on a block boundary does not flicker between the texels on either side.
+        vec3 cell = floor(mod((gbufferModelViewInverse * vec4(viewPos - normal * 0.02, 1.0)).xyz + cameraPosition, 64.0) * 16.0);
+        vec3 h = fract(cell * vec3(0.1031, 0.1030, 0.0973));
+        h += dot(h, h.yxz + 33.33);
+        lit = softShadow(p, bias, fract((h.x + h.y) * h.z) * 6.2831853);
+    }
     // Translucent casters (stained glass, ice) are in shadowtex0 but not in shadowtex1: where only one of those
     // stands in the way, the light comes through in its colour. Entities are not in shadowtex1 either, but they
     // are opaque, which their alpha in shadowcolor0 says.
@@ -128,15 +152,15 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
     vec3 block = warm * pow(light.x, 2.6) * 1.6;
-    vec3 floorLight = vec3(0.006) + vec3(nightVision * 0.4);
+    vec3 floorLight = vec3(0.004) + vec3(nightVision * 0.4);
 #if defined NETHER
     // No sun and no sky light: a dim haze in the colour of the biome's fog lights everything a little.
     vec3 haze = mix(vec3(0.30, 0.20, 0.16), netherColor() * 6.0, 0.5);
     vec3 ambient = haze * agSkyStrength * (0.55 + 0.45 * up) * 0.45;
-    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 3.0;
+    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 2.0;
 #elif defined END
     vec3 ambient = vec3(0.16, 0.12, 0.22) * agSkyStrength * (0.55 + 0.45 * up) * 0.5;
-    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 3.0;
+    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 2.0;
 #else
     vec3 direct = directLight();
     vec3 l = normalize(shadowLightPosition);
@@ -152,10 +176,10 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.5);
     // Sky light falls off faster under cover than the light level does, so overhangs and tree shade read as shade.
     float open = light.y * light.y * light.y;
-    vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open * 1.5;
+    vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open;
     // Sunlight bounced off the ground lights faces that look down, warm by day.
     vec3 bounce = direct * vec3(1.0, 0.85, 0.7) * (1.0 - up) * open * 0.1;
-    return albedo * (lit + (ambient + bounce + block + floorLight) * ambientOcclusion) + albedo * emission * 3.0;
+    return albedo * (lit + (ambient + bounce + block + floorLight) * ambientOcclusion) + albedo * emission * 2.0;
 #endif
 }
 #endif

@@ -6,6 +6,7 @@ const int colortex2Format = RGBA8;
 const int colortex3Format = RGBA16F;
 const int colortex4Format = R16F;
 const int colortex5Format = RGBA16F;
+const int colortex6Format = RGBA8;
 */
 
 // Quality (performance) options: compile-time switches, set by the presets.
@@ -76,4 +77,6 @@ const int colortex0Format = R11F_G11F_B10F;
 #define MAT_PLANT_UPPER 5
 #define MAT_METAL 6
 #define MAT_GLASS 7
+// Blocks that give a little light and glow only faintly: amethyst, glow lichen.
+#define MAT_LIGHT_FAINT 8
 #endif

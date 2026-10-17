@@ -77,9 +77,15 @@ void main() {
 #endif
     vec2 light = lightLevels(lmcoord);
     float sss = material == float(MAT_PLANT) || material == float(MAT_PLANT_UPPER) || material == float(MAT_LEAVES) ? 1.0 : 0.0;
-    // Only the bright texels of a light glow: a torch's flame, not its stick; a lantern's light, not its frame.
+    // Only the bright texels of a light glow: a torch's flame, not its stick; a lantern's light, not its frame. The
+    // ramp is wide, so neighbouring texels of a glowing block do not jump between dark and bright.
     float brightest = max(albedo.r, max(albedo.g, albedo.b));
-    float emission = material == float(MAT_LIGHT) ? smoothstep(0.5, 0.85, brightest) : 0.0;
+    float emission = 0.0;
+    if (material == float(MAT_LIGHT)) {
+        emission = smoothstep(0.3, 1.0, brightest);
+    } else if (material == float(MAT_LIGHT_FAINT)) {
+        emission = smoothstep(0.5, 1.0, brightest) * 0.2;
+    }
     // Textures are sRGB; lighting works in linear light, and final goes back to sRGB.
     gl_FragData[0] = vec4(pow(albedo.rgb, vec3(2.2)), 1.0);
     gl_FragData[1] = vec4(encodeNormal(normalize(normal)), light);

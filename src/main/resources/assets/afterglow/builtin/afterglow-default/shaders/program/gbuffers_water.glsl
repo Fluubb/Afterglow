@@ -7,6 +7,7 @@ uniform sampler2D depthtex1;
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 #include "/lib/water.glsl"
+#include "/lib/reflect.glsl"
 varying vec2 texcoord;
 varying vec2 lmcoord;
 varying vec4 tint;
@@ -27,14 +28,19 @@ void main() {
     float distance = length(viewPos);
     vec3 n = normalize(worldNormal);
     bool water = isWater > 0.5;
-    if (water) {
-        n = waterNormal(worldPos, n, distance);
+    // Only the top of the water waves; the sides keep their face normal.
+    vec2 slope = vec2(0.0);
+    if (water && abs(n.y) > 0.5) {
+        slope = waterSlope(worldPos, distance);
+        n = waterNormal(slope) * sign(n.y);
     }
     vec3 viewNormal = mat3(gbufferModelView) * n;
+    vec3 flatNormal = mat3(gbufferModelView) * normalize(worldNormal);
     // Seen from below (from inside the water), the surface faces the camera the other way and shows no sky.
-    bool below = dot(viewNormal, viewPos) > 0.0;
+    bool below = dot(flatNormal, viewPos) > 0.0;
     if (below) {
         viewNormal = -viewNormal;
+        flatNormal = -flatNormal;
     }
     if (!water) {
         vec3 color = shade(albedo.rgb, viewPos, viewNormal, light, 0.0, 0.0);
@@ -67,6 +73,7 @@ void main() {
     vec3 color = shade(body, viewPos, viewNormal, light, 0.0, 0.0);
     float alpha = below ? 0.55 : opacity;
     vec3 v = normalize(viewPos);
+    vec3 calm = calmNormal(viewNormal, flatNormal);
     if (!below) {
         // Foam where the water meets a shore or a block, broken up by the waves.
         float ripple = sin(worldPos.x * 3.1 + frameTimeCounter * 1.3) * sin(worldPos.z * 2.7 - frameTimeCounter * 1.1);
@@ -76,22 +83,19 @@ void main() {
         color = mix(color, foamColor, foam * 0.6);
         alpha = max(alpha, foam * 0.6);
 
-        // Sky reflection here; screen-space reflections are added by composite when WATER_REFLECTIONS > 0.
-        float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, viewNormal), 0.0), 5.0);
-        vec3 sky = skyColor(reflect(v, viewNormal)) * agSkyStrength * smoothstep(0.0, 0.6, light.y);
-        color = mix(color, sky, fresnel);
-        alpha = mix(alpha, 1.0, fresnel);
-
-        // The sun's highlight. It is added on top of what shows through, so it is divided by the alpha it is blended with.
-        vec3 l = normalize(shadowLightPosition);
-        vec3 glint = directLight() * sunGlint(viewNormal, -v, l, 0.3) * shadowAt(viewPos, viewNormal, light.y)
-            * smoothstep(0.3, 0.8, light.y);
-        float glintAlpha = clamp(dot(glint, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-        float newAlpha = alpha + glintAlpha * (1.0 - alpha);
-        color = (color * alpha + glint) / max(newAlpha, 0.001);
-        alpha = newAlpha;
+        // In light blended over what is behind: the water's own colour where it is not reflecting, the sky (with
+        // its clouds) where it is, and the sun's glint. What is reflected is not seen through, so the reflection
+        // takes its share of the alpha too. composite swaps the scene in for the sky where its rays find it.
+        float fresnel = waterFresnel(v, calm);
+        vec3 premultiplied = color * alpha * (1.0 - fresnel) + reflectedSky(reflect(v, calm), light.y) * fresnel;
+        alpha = alpha * (1.0 - fresnel) + fresnel;
+        // The glint follows the full waves, so the sun's path on the water sparkles.
+        premultiplied += directLight() * sunGlint(viewNormal, -v, normalize(shadowLightPosition), 0.18) * 0.35
+            * shadowAt(viewPos, viewNormal, light.y) * smoothstep(0.3, 0.8, light.y);
+        color = premultiplied / alpha;
     }
     gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
-    gl_FragData[1] = vec4(encodeNormal(viewNormal), light);
-    gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, 0.0, 0.0, 1.0);
+    gl_FragData[1] = vec4(encodeNormal(calm), light);
+    // The waves' slope for composite's refraction, and the alpha the water was blended with.
+    gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, clamp(slope * 0.5 + 0.5, 0.0, 1.0), alpha);
 }

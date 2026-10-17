@@ -7,7 +7,8 @@ import org.joml.Matrix4fc;
 /**
  * Afterglow's temporal anti-aliasing and upscaling, as two full-screen fragment stages drawn at the window's size.
  * The resolve finds each output pixel's point in this frame's jittered picture, reprojects it by camera motion into
- * last frame's result, clips that history to the colour range around the point (in YCoCg), and blends; the result's
+ * last frame's result, clips that history to the colour range around the point (in YCoCg), and blends, each side weighted down by its
+ * brightness so HDR highlights stay steady; the result's
  * alpha holds the point's view depth, which the next frame compares to catch disocclusion. The sharpen is a
  * contrast-adaptive sharpen after AMD FidelityFX CAS (MIT licence), done on colour mapped by c / (1 + c) so it works
  * on HDR values. Both read TaauConfig, which writeConfig fills.
@@ -107,7 +108,12 @@ public final class TaauShader {
             if (m > 1.0) {
                 h = mean + d / m;
             }
-            vec3 resolved = mix(toYCoCg(current), h, weight);
+            // Blended with weights of 1 / (1 + brightness) (Karis): a very bright pixel, such as a glowing block's
+            // texel, does not swamp the blend, so it neither flickers nor rings while the camera moves.
+            vec3 c = toYCoCg(current);
+            float wc = (1.0 - weight) / (1.0 + c.x);
+            float wh = weight / (1.0 + max(h.x, 0.0));
+            vec3 resolved = (c * wc + h * wh) / max(wc + wh, 0.00001);
             fragColor = vec4(max(fromYCoCg(resolved), vec3(0.0)), viewDepth);
         }
         """;

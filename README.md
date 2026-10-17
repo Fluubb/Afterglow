@@ -146,11 +146,16 @@ Default is kept in `config/afterglow.json` and Iris keeps its own choice for Ope
 What it draws: sun and moon light with soft shadows (sharp where an object meets the ground, softer further from it,
 from the High preset up), sky light that falls off under cover, sunlight bounced off the ground, light through leaves,
 light from a block the player holds, a round sun with a glow, a sunset that reddens the low sky, its own drifting
-clouds, light shafts, ambient occlusion, water that deepens with depth and glints in the sun with foam at its edges and
-screen-space reflections, shining metal, glass and ice, wet ground and puddles in the rain, a hurt flash on mobs, and
-the Nether and the End in their own fog and light (`world-1` and `world1` hold small wrappers that define `NETHER` or
-`END` around the programs in `program/`). Hot, dry biomes have a warmer haze and cold ones clearer air. Auto exposure
-eases toward its target from a log average. Quality has Clouds (none, the game's, Afterglow's), Ambient Occlusion
+clouds, light shafts, ambient occlusion, water with drifting waves of layered noise that deepens with depth and glints
+in the sun, with foam at its edges, the sky and clouds and (by screen-space rays) the scene reflected in it and, on
+Ultra, the ground under it bent by the waves, shining metal, glass and ice, wet ground and puddles in the rain, a hurt
+flash on mobs, and the Nether and the End in their own fog and light (`world-1` and `world1` hold small wrappers that
+define `NETHER` or `END` around the programs in `program/`). Hot, dry biomes have a warmer haze and cold ones clearer
+air. Nothing it draws relies on the temporal upscaler to hide noise: its first deferred pass works out ambient
+occlusion, soft shadows and light shafts with a fixed 4x4 pattern that the passes after it average away. Auto exposure
+eases toward its target from a log average that ignores the sun and glowing blocks, and goes only part of the way, so a
+dark place stays darker than a bright one. Both tone curves are followed by a little contrast and the colour they wash
+out of bright parts. Quality has Clouds (none, the game's, Afterglow's), Ambient Occlusion
 and Light Shafts besides shadows, reflections and bloom; Look adds Bloom Strength and Tone Curve (Filmic, or Neutral
 AgX).
 
@@ -169,7 +174,8 @@ A pack can ask Afterglow for temporal anti-aliasing and upscaling (TAAU): `after
 `afterglow.pass.taau.scale=` 0.5, 0.67, 0.75 or 1.0 and `afterglow.pass.taau.sharpness=` 0 to 1 (numbers, or options
 whose values are numbers) in its shaders.properties. The world is then drawn at that fraction of the window with a
 sub-pixel jitter that changes every frame, and a pass between the pack's last composite and `final` rebuilds a
-window-sized `colortex0` from this frame and the last ones, following the camera's motion (not each mob's). `final`
+window-sized `colortex0` from this frame and the last ones, following the camera's motion (not each mob's), with
+each side of the blend weighted down by its brightness so glowing texels and the sun do not flicker. `final`
 reads it, and sees the window's size in `viewWidth` and `viewHeight`. The pack gets the macro `AFTERGLOW_TAAU` and the
 uniform `afterglowJitter` (this frame's offset in render pixels); `gbufferProjection` includes the offset, as in Iris.
 At 1.0 it only smooths edges. The hand is taken as drawn. The built-in pack's Render Scale and Sharpness options do

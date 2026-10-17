@@ -82,6 +82,18 @@ class BuiltinPackTest {
     }
 
     @Test
+    void worksOutItsNoisyLightInAPassOfItsOwnOnlyWhenSomethingNeedsIt() throws Exception {
+        java.util.List<String> high = compile(Map.of()).deferredPrograms().stream().map(p -> p.name()).toList();
+        assertEquals(java.util.List.of("deferred", "deferred1"), high);
+        java.util.List<String> potato = compile(PackScreens.parse(properties()).profile("POTATO")).deferredPrograms().stream()
+            .map(p -> p.name()).toList();
+        assertEquals(java.util.List.of("deferred1"), potato);
+        java.util.List<String> nether = compile("minecraft:the_nether", Map.of()).deferredPrograms().stream()
+            .map(p -> p.name()).toList();
+        assertEquals(java.util.List.of("deferred", "deferred1"), nether);
+    }
+
+    @Test
     void hasItsOwnWater() throws Exception {
         PackCompiler.CompiledPack compiled = compile(Map.of());
         assertTrue(compiled.gbufferPrograms().stream().anyMatch(p -> p.programName().equals("gbuffers_water")),

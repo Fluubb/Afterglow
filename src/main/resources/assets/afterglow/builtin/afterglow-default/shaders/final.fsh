@@ -41,7 +41,13 @@ void main() {
     exposure = exposure > 0.0 ? exposure : 1.0;
 #endif
     color *= exposure * exp2(agExposureBias);
+    // A little contrast around mid grey before the curve, in proportion: shade goes deeper, light a little brighter,
+    // and colours keep their ratios.
+    color = 0.18 * pow(max(color, 0.0) / 0.18, vec3(1.08));
     color = agTonemap > 0.5 ? agx(color * 1.4) : acesFit(color);
+    // Both curves wash bright colours toward white: give saturation back, most of it to the bright parts.
+    float toned = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = clamp(mix(vec3(toned), color, 1.06 + 0.2 * smoothstep(0.35, 0.9, toned)), 0.0, 1.0);
     // Grading: lift, gamma, gain.
     color = pow(max(color * agGrade.z + agGrade.x * (1.0 - color), 0.0), vec3(1.0 / agGrade.y));
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));

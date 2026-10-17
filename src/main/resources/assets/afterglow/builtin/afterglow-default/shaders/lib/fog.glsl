@@ -21,7 +21,7 @@ vec3 applyFog(vec3 color, vec3 viewPos) {
     float density = agFogDensity * 0.004;
 #else
     // Hot, dry places have a warm dusty haze; cold ones clear, crisp air.
-    float density = agFogDensity * (0.0012 + 0.008 * rainStrength) * (1.0 + 0.8 * agHot - 0.3 * agCold);
+    float density = agFogDensity * (0.0008 + 0.008 * rainStrength) * (1.0 + 0.4 * agHot - 0.3 * agCold);
 #endif
     float amount = 1.0 - exp(-d * density);
     amount = max(amount, smoothstep(far * 0.72, far, d));
