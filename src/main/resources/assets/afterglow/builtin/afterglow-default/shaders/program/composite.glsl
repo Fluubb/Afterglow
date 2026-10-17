@@ -10,10 +10,10 @@ uniform sampler2D colortex1;
 uniform sampler2D colortex2;
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
-#ifdef WATER_REFRACTION
+// The picture before the water was drawn (deferred1).
 uniform sampler2D colortex5;
-#endif
 #include "/lib/lighting.glsl"
+#include "/lib/underwater.glsl"
 #if defined SHADOWS && VOLUMETRIC_LIGHT > 0
 // The sunlight along each view ray, from deferred, in its green channel.
 uniform sampler2D colortex6;
@@ -259,9 +259,33 @@ void main() {
 #endif
     }
 #if defined SHADOWS && VOLUMETRIC_LIGHT > 0
-    color += volumetricLight(viewPosition(texcoord, depth0));
+    // Under water, the stylised shafts below take their place.
+    if (isEyeInWater != 1) {
+        color += volumetricLight(viewPosition(texcoord, depth0));
+    }
 #endif
     if (isEyeInWater == 1) {
+        vec3 seen = viewPosition(texcoord, depth0);
+        float d = length(seen);
+        vec3 dir = mat3(gbufferModelViewInverse) * normalize(seen);
+        float eyeSky = float(eyeBrightnessSmooth.y) / 240.0;
+        // The haze is only as bright as the light that reaches the water it is in: in the shade of a cliff or an
+        // overhang it is dark, and the lit water and floor beyond it show clearly.
+#if !defined NETHER && !defined END
+        float lit = litWater(dir, d);
+#else
+        float lit = 0.0;
+#endif
+        vec3 haze = underwaterColor(eyeSky) * mix(0.18, 1.0, lit);
+        if (water) {
+            // The surface from below: its window onto the world above, and the mirror around it.
+            vec3 up = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
+            if (abs(dot(decodeNormal(texture2D(colortex1, texcoord).rg), up)) > 0.5) {
+                vec3 worldPos = (gbufferModelViewInverse * vec4(seen, 1.0)).xyz + cameraPosition;
+                vec2 slope = waterSlope(worldPos, d, texture2D(colortex2, texcoord).gb * 2.0 - 1.0);
+                color = surfaceFromBelow(seen, mat3(gbufferModelView) * waterNormal(slope), colortex5, haze);
+            }
+        }
 #if !defined NETHER && !defined END
         // Seen from inside the water, everything solid is under it. How deep is not known here: the sky light,
         // which water takes down a level a block, stands in for it.
@@ -272,9 +296,15 @@ void main() {
         }
 #endif
         // Water takes red out of the light first, then green: far things turn blue-green before they fade.
-        float d = length(viewPosition(texcoord, depth0));
-        color *= exp(-d * vec3(0.08, 0.025, 0.02));
-        color = mix(color, underwaterColor(float(eyeBrightnessSmooth.y) / 240.0), 1.0 - exp(-d * 0.045));
+        color *= exp(-d * vec3(0.07, 0.022, 0.018));
+        color = mix(color, haze, 1.0 - exp(-d * 0.04));
+#if !defined NETHER && !defined END
+        vec3 sunInWater = directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint;
+#if VOLUMETRIC_LIGHT > 0
+        color += sunInWater * shaftsAlong(dir, d) * 0.035 * (0.4 + 0.6 * eyeSky);
+#endif
+        color += underwaterMotes(dir, d, sunInWater, haze);
+#endif
     } else if (isEyeInWater == 2) {
         // In lava: a glowing orange that closes in within a block or two.
         float d = length(viewPosition(texcoord, depth0));

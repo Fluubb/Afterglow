@@ -150,8 +150,10 @@ clouds, light shafts, ambient occlusion, water with drifting waves of layered no
 in the sun, whose waves run with the current where it flows and calm into a mirror far away, with foam at its edges
 and lines of foam washing in to the shore, rings where rain falls on it, the sky and clouds and (by screen-space rays
 that cross the whole screen) the scene reflected in it, sunlight focused by the waves on the ground under it and, on
-Ultra, that ground bent by the waves; from inside it, clear blue water lit from above, with the world showing through
-the surface only straight overhead, shining metal, glass and ice, wet ground and puddles in the rain, a hurt
+Ultra, that ground bent by the waves; from inside it, a deliberately stylised view (`lib/underwater.glsl`): clean-edged shafts of
+sunlight that hang still in the water and break where something shades them, motes drifting in the light, haze only
+as bright as the light in it (so from the shade, lit water and floor far off stand out), and the surface's window
+with the whole world above squeezed into it and a mirror of the water around it, shining metal, glass and ice, wet ground and puddles in the rain, a hurt
 flash on mobs, and the Nether and the End in their own fog and light (`world-1` and `world1` hold small wrappers that
 define `NETHER` or `END` around the programs in `program/`). Hot, dry biomes have a warmer haze and cold ones clearer
 air. Nothing it draws relies on the temporal upscaler to hide noise: its first deferred pass works out ambient

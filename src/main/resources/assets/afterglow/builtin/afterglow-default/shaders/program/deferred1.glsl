@@ -50,11 +50,9 @@ vec2 smoothedLight(float depth, vec3 normal) {
 }
 #endif
 
-#ifdef WATER_REFRACTION
+// colortex5 keeps the picture as it is before the water is drawn: composite reads it for what shows through the
+// water, bent by refraction from above and by the surface's window from below.
 /* DRAWBUFFERS:05 */
-#else
-/* DRAWBUFFERS:0 */
-#endif
 void main() {
     vec3 color = texture2D(colortex0, texcoord).rgb;
     vec4 material = texture2D(colortex2, texcoord);
@@ -109,7 +107,5 @@ void main() {
     }
 #endif
     gl_FragData[0] = vec4(color, 1.0);
-#ifdef WATER_REFRACTION
     gl_FragData[1] = vec4(color, 1.0);
-#endif
 }
