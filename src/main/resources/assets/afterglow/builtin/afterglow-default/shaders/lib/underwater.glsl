@@ -6,7 +6,9 @@
 // depth; a few bright motes drifting in the light; the world above squeezed into the surface's window; and haze that
 // is only as bright as the light in it, so the shade of a pier is one dark column and lit places far off stand out.
 // Everything is worked out from the world position and the shadow map, with no per-frame noise, so it holds still on
-// the screen. Needs lib/lighting.glsl and lib/water.glsl included and depthtex1 declared first.
+// the screen; the floor the shafts fade above is eased over time (lib/eased.glsl). Needs lib/lighting.glsl and
+// lib/water.glsl included and depthtex1 declared first.
+#include "/lib/eased.glsl"
 
 const float WATER_IOR = 1.333;
 
@@ -100,8 +102,23 @@ float shaftReach(vec3 p, float depth) {
         return 1.0;
     }
     float lit = step(s.z - 0.0005, texture2D(shadowtex0, s.xy).r);
-    // From shadow-map depth back to blocks along the light: the projection is orthographic.
-    float below = max(texture2D(shadowtex1, s.xy).r - s.z, 0.0) * 2.0 / SHADOW_Z_SCALE / abs(shadowProjection[2][2]);
+    if (lit <= 0.0) {
+        return 0.0;
+    }
+    float below;
+#ifdef EASED_WORLD
+    // The floor as it has been lately (lib/eased.glsl), so a block placed or broken under a shaft lengthens or
+    // shortens it over a moment instead of at once. Height above it, near enough the distance along the light.
+    vec3 toLight = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
+    float floorHeight;
+    if (easedFloor(causticEntry(p, toLight), floorHeight)) {
+        below = max(p.y - floorHeight, 0.0);
+    } else
+#endif
+    {
+        // From shadow-map depth back to blocks along the light: the projection is orthographic.
+        below = max(texture2D(shadowtex1, s.xy).r - s.z, 0.0) * 2.0 / SHADOW_Z_SCALE / abs(shadowProjection[2][2]);
+    }
     return lit * smoothstep(0.0, max(1.5, (depth + below) * 0.45), below);
 #else
     return 1.0;

@@ -64,6 +64,30 @@ class BuiltinPackTest {
     }
 
     @Test
+    void easesWorldValuesWhereItsImagesAndTheShadowMapAllowIt() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of());
+        assertEquals(java.util.List.of("shadowcomp"),
+            compiled.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertTrue(compiled.images().images().stream().anyMatch(i -> i.name().equals("eased_img") && !i.clear()),
+            "a window of eased values kept from frame to frame");
+        assertTrue(compile(Map.of("SHADOWS", "false")).computePrograms().isEmpty(), "nothing to ease without shadows");
+
+        // Without the pack's images the shafts work the floor out directly, and nothing is warned about.
+        Map<String, String> macros = macros();
+        IrisFeatures.macros(true).keySet().forEach(macros::remove);
+        macros.putAll(IrisFeatures.macros(false));
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                new LoadContext("minecraft:overworld", Map.of(), macros));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack plain = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(plain.gbufferError(), plain.gbufferError());
+            assertTrue(plain.computePrograms().isEmpty());
+            assertTrue(plain.images().images().isEmpty());
+        }
+    }
+
+    @Test
     void theCloudsOptionChoosesWhoseCloudsAreDrawn() throws Exception {
         assertTrue(compile(Map.of()).settings().cloudsOff(), "Afterglow's clouds replace the game's");
         assertFalse(compile(Map.of("CLOUDS", "1")).settings().cloudsOff(), "the game's own clouds");
