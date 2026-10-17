@@ -312,11 +312,12 @@ void main() {
                 1.0 + (1.0 - ground.a) * 15.0, ground.a);
         }
 #endif
-        // Water takes red out of the light first, then green: far things turn blue-green before they fade.
-        color *= exp(-d * vec3(0.07, 0.022, 0.018));
-        color = mix(color, haze, 1.0 - exp(-d * 0.04));
+        // Water takes red out of the light first, then green: far things turn blue-green before they fade. Thicker
+        // water (a swamp, a river) closes in sooner.
+        color *= exp(-d * vec3(0.07, 0.022, 0.018) * agWaterMood.x);
+        color = mix(color, haze, 1.0 - exp(-d * 0.04 * agWaterMood.x));
 #if !defined NETHER && !defined END
-        vec3 sunInWater = directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint;
+        vec3 sunInWater = directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * mix(vec3(1.0), agWaterColor, 0.5);
 #if VOLUMETRIC_LIGHT > 0
         color += sunInWater * shaftsAlong(dir, d) * 0.05 * (0.4 + 0.6 * eyeSky);
 #endif

@@ -58,7 +58,8 @@ vec4 shaftInCell(vec2 cell, out float strength) {
     float life = age - cycle;
     vec3 seed = vec3(cell, mod(cycle, 97.0) * 7.13 + 1.0);
     strength = 0.0;
-    if (moteHash(seed + 5.0) > 0.12) {
+    // Fewer in murky water, more in clear warm seas.
+    if (moteHash(seed + 5.0) > 0.12 * clamp(agWaterMood.y, 0.25, 1.5)) {
         return vec4(0.0);
     }
     vec2 h = vec2(moteHash(seed + 9.0), moteHash(seed + 11.0));
@@ -67,7 +68,7 @@ vec4 shaftInCell(vec2 cell, out float strength) {
         + floor(vec2(moteHash(seed + 13.0), moteHash(seed + 17.0)) * ((SHAFT_CELL - size) * 2.0 + 0.999)) * 0.5;
     float fade = smoothstep(0.0, 0.4, life) * (1.0 - smoothstep(0.6, 1.0, life));
     // Thin shafts are a little brighter, so they still read.
-    strength = (0.6 + 0.4 * moteHash(seed + 19.0)) * fade * (size.x * size.y < 0.5 ? 1.4 : 1.0);
+    strength = (0.6 + 0.4 * moteHash(seed + 19.0)) * fade * (size.x * size.y < 0.5 ? 1.4 : 1.0) * agWaterMood.y;
     return vec4(corner, corner + size);
 }
 
@@ -77,8 +78,10 @@ float surfaceHeight() {
     return max(63.9, cameraPosition.y + (1.0 - float(eyeBrightnessSmooth.y) / 240.0) * 15.0);
 }
 
-// How much of a shaft's light is left at a point at a depth: dimmer the deeper it is, gone by about twenty blocks.
+// How much of a shaft's light is left at a point at a depth: dimmer the deeper it is, gone by about twenty blocks
+// (further in clear water, much sooner in a swamp).
 float shaftDepth(float depth) {
+    depth /= agWaterMood.z;
     return exp(-depth * 0.05) * (1.0 - smoothstep(4.0, 22.0, depth));
 }
 
@@ -160,11 +163,15 @@ float litWater(vec3 dir, float distance) {
 }
 
 // Motes drifting in the water: a few, at most one in each cell of a grid fixed in the (slowly drifting) water, looked
-// for at a few distances along the view. Each is a bright point in a soft glow, brighter still where a shaft lights
-// it. Returns the light they add.
+// for at a few distances along the view. Each is a small square facing the eye, wandering a little on its own, with a
+// short fading trail behind it the way it is going, brighter where a shaft lights it. Returns the light they add.
 vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
-    vec3 drift = vec3(0.12, 0.05, 0.08) * frameTimeCounter;
+    float t = frameTimeCounter;
+    vec3 drift = vec3(0.12, 0.05, 0.08) * t;
     vec3 down = lightInWater();
+    // The eye's right and up in the world, for the squares and their trails.
+    vec3 right = mat3(gbufferModelViewInverse) * vec3(1.0, 0.0, 0.0);
+    vec3 up = mat3(gbufferModelViewInverse) * vec3(0.0, 1.0, 0.0);
     vec3 sum = vec3(0.0);
     for (int k = 0; k < 6; k++) {
         float at = 1.0 * pow(1.55, float(k));
@@ -174,25 +181,41 @@ vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
         float size = 0.5 + at * 0.22;
         vec3 q = (cameraPosition + dir * at - drift) / size;
         vec3 cell = floor(q) + float(k) * 37.0;
-        if (moteHash(cell) > 0.1) {
+        if (moteHash(cell) > 0.05 * agWaterMood.w) {
             continue;
         }
+        // Its own slow wander, kept well inside its cell, and the way it is moving.
+        float phase = moteHash(cell + 6.1) * 40.0;
+        float rate = 0.5 + moteHash(cell + 2.9);
+        vec3 wander = vec3(sin(t * rate + phase), 0.6 * sin(t * rate * 1.3 + phase * 1.7), cos(t * rate + phase)) * 0.1 * size;
+        vec3 velocity = vec3(0.12, 0.05, 0.08)
+            + vec3(cos(t * rate + phase), 0.78 * cos(t * rate * 1.3 + phase * 1.7), -sin(t * rate + phase)) * 0.1 * size * rate;
         vec3 centre = (floor(q) + 0.3 + 0.4 * vec3(moteHash(cell + 1.7), moteHash(cell + 4.3), moteHash(cell + 9.1)))
-            * size + drift;
+            * size + drift + wander;
         vec3 toMote = centre - cameraPosition;
         float along = dot(toMote, dir);
-        float off = length(toMote - dir * along);
-        float radius = 0.018 + along * 0.006;
-        float spot = 1.0 - smoothstep(radius * 0.25, radius, off);
-        // The glow stays well inside the mote's cell, which is all that is looked at for it.
-        float glow = (1.0 - smoothstep(radius * 0.8, radius * 2.2, off)) * 0.3;
-        if (spot + glow <= 0.0 || along > distance) {
+        if (along <= 0.0 || along > distance) {
             continue;
         }
-        // Each glints now and then as it turns.
-        float glint = 0.7 + 0.5 * sin(frameTimeCounter * (0.8 + moteHash(cell + 2.9)) + moteHash(cell + 6.1) * 40.0);
+        // Where the view passes it, on the plane facing the eye, in the eye's right and up.
+        vec3 offset = dir * along - toMote;
+        vec2 o = vec2(dot(offset, right), dot(offset, up));
+        // The trail: where it was over the last moment, short and fading fast.
+        vec2 m = -vec2(dot(velocity, right), dot(velocity, up)) * 0.35;
+        float back = dot(m, m) > 1e-6 ? clamp(dot(o, m) / dot(m, m), 0.0, 1.0) : 0.0;
+        vec2 d = abs(o - m * back);
+        // Half the square's side, narrowing along the trail.
+        float extent = (0.012 + along * 0.004) * (1.0 - back * 0.5);
+        // Squares, with a soft edge a fraction of their size.
+        float square = 1.0 - smoothstep(extent * 0.7, extent, max(d.x, d.y));
+        float glow = (1.0 - smoothstep(extent, extent * 1.8, max(d.x, d.y))) * 0.08;
+        float shown = (square + glow) * (back > 0.0 ? 0.45 * (1.0 - back) * (1.0 - back) : 1.0);
+        if (shown <= 0.0) {
+            continue;
+        }
+        float glint = 0.7 + 0.5 * sin(t * (0.8 + moteHash(cell + 2.9)) + moteHash(cell + 6.1) * 40.0);
         float lit = shaftAt(centre, down) * sunAt(centre);
-        sum += (spot + glow) * glint * (ambient * 5.0 + sunColor * (0.05 + lit * 1.3)) * exp(-along * 0.07);
+        sum += shown * glint * (ambient * 5.0 + sunColor * (0.05 + lit * 1.3)) * exp(-along * 0.07 * agWaterMood.x);
     }
     return sum;
 }

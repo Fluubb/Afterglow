@@ -134,7 +134,7 @@ vec3 directLight() {
 // green and blue. skyLight says how far under cover (or how deep) the place is.
 vec3 underwaterColor(float skyLight) {
     vec3 light = skyColor(normalize(upPosition)) * agSkyStrength * 0.6 + directLight() * 0.06;
-    return light * vec3(0.08, 0.42, 0.52) * agWaterTint * (0.1 + 0.9 * skyLight * skyLight);
+    return light * vec3(0.08, 0.42, 0.52) * agWaterTint * agWaterColor * (0.1 + 0.9 * skyLight * skyLight);
 }
 
 // GGX highlight of the sun on a smooth surface, with Schlick's Fresnel.

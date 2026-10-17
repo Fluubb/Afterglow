@@ -46,4 +46,7 @@ uniform float agTonemap;
 uniform vec3 agWaterTint;
 uniform float agHot;
 uniform float agCold;
+// The water the camera is in, by biome: x thickness, y light shafts, z how deep they reach, w motes; and its colour.
+uniform vec4 agWaterMood;
+uniform vec3 agWaterColor;
 #endif
