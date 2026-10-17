@@ -31,9 +31,11 @@ void main() {
     // Only the top of the water waves; the sides keep their face normal.
     vec2 slope = vec2(0.0);
     vec2 ripple = vec2(0.0);
+    vec2 flow = vec2(0.0);
     bool top = water && abs(n.y) > 0.5;
     if (top) {
-        slope = waterSlope(worldPos, distance);
+        flow = waterFlow(n);
+        slope = waterSlope(worldPos, distance, flow);
         ripple = rippleSlope(worldPos, distance);
         n = waterNormal(slope + ripple) * sign(n.y);
     }
@@ -80,8 +82,14 @@ void main() {
     if (!below) {
         // Foam where the water meets a shore or a block, broken up by the waves.
         float ripple = sin(worldPos.x * 3.1 + frameTimeCounter * 1.3) * sin(worldPos.z * 2.7 - frameTimeCounter * 1.1);
-        float foam = (1.0 - smoothstep(0.0, 0.25 + 0.1 * ripple, thickness)) * smoothstep(0.5, 0.9, abs(n.y))
-            * (1.0 - smoothstep(24.0, 48.0, distance));
+        float edge = 1.0 - smoothstep(0.0, 0.25 + 0.1 * ripple, thickness);
+        // Lines of foam washing in toward the shore: crests of a wave whose phase runs with the water's thickness, so
+        // they move to where it thins, broken up along their length by noise.
+        float crest = fract(thickness * 1.6 + frameTimeCounter * 0.3 + waveNoise(worldPos.xz * 0.35).x * 0.6);
+        float lines = smoothstep(0.82, 0.95, crest) * (1.0 - smoothstep(0.92, 1.0, crest))
+            * smoothstep(0.35, 0.65, waveNoise(worldPos.xz * 0.8 + frameTimeCounter * 0.1).x)
+            * (1.0 - smoothstep(0.3, 1.4, thickness));
+        float foam = max(edge, lines * 0.7) * smoothstep(0.5, 0.9, abs(n.y)) * (1.0 - smoothstep(24.0, 48.0, distance));
         vec3 foamColor = shade(vec3(0.8), viewPos, mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0), light, 0.0, 0.0);
         color = mix(color, foamColor, foam * 0.6);
         alpha = max(alpha, foam * 0.6);
@@ -96,9 +104,15 @@ void main() {
         premultiplied += directLight() * sunGlint(viewNormal, -v, normalize(shadowLightPosition), 0.18) * 0.35
             * shadowAt(viewPos, viewNormal, light.y) * smoothstep(0.3, 0.8, light.y);
         color = premultiplied / alpha;
+    } else if (top) {
+        // From inside the water, the surface is a window onto the world above only within about 49 degrees of
+        // straight up; further out it reflects the water itself back (total internal reflection).
+        float window = smoothstep(0.6, 0.72, max(dot(-v, viewNormal), 0.0));
+        color = underwaterColor(light.y);
+        alpha = mix(1.0, 0.2, window);
     }
     gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
     gl_FragData[1] = vec4(encodeNormal(calm), light);
-    // The alpha the water was blended with, for composite's refraction.
-    gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, 0.0, 0.0, alpha);
+    // The way it runs, so composite works out the same waves, and the alpha it was blended with, for refraction.
+    gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, flow * 0.5 + 0.5, alpha);
 }

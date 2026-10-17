@@ -51,17 +51,46 @@ vec2 rainRipples(vec2 p) {
     return slope * 0.25;
 }
 
-vec2 waterSlope(vec3 worldPos, float distance) {
-    vec2 p = worldPos.xz;
-    vec2 slope = vec2(0.0);
+vec2 waveSlopeAt(vec2 p, float t, float distance) {
+    // The smaller the waves, the nearer they fade out: far away they are smaller than a pixel and would only
+    // shimmer, and far water reads as a calm mirror.
+    vec2 slope = waveLayer(p, mat2(0.8, 0.6, -0.6, 0.8), 0.32, 0.20, vec2(0.21, 0.13) * t);
+    float middle = 1.0 - smoothstep(48.0, 128.0, distance);
+    if (middle > 0.0) {
+        slope += waveLayer(p, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
+    }
+    float small = 1.0 - smoothstep(16.0, 48.0, distance);
+    if (small > 0.0) {
+        slope += waveLayer(p, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t) * small;
+    }
+    return slope * (1.0 + rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
+}
+
+// flow is the way the water runs (world xz, length up to 1; zero for still water). Running water carries its waves
+// along: two copies of them slide with it, each starting over while the other is fully shown, so neither jump is
+// seen.
+vec2 waterSlope(vec3 worldPos, float distance, vec2 flow) {
 #ifdef WAVING_WATER
     float t = frameTimeCounter;
-    slope = waveLayer(p, mat2(0.8, 0.6, -0.6, 0.8), 0.32, 0.20, vec2(0.21, 0.13) * t);
-    slope += waveLayer(p, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t);
-    slope += waveLayer(p, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t);
-    slope *= (1.0 + rainStrength) / (1.0 + distance * 0.025);
+    vec2 p = worldPos.xz;
+    if (dot(flow, flow) < 0.0001) {
+        return waveSlopeAt(p, t, distance);
+    }
+    float phase = fract(t * 0.3);
+    float other = fract(t * 0.3 + 0.5);
+    vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, distance);
+    vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, distance);
+    // Running water is choppier.
+    return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow));
+#else
+    return vec2(0.0);
 #endif
-    return slope;
+}
+
+// The way water runs on a block whose top slopes (water spreading from its source runs downhill): world xz.
+vec2 waterFlow(vec3 faceNormal) {
+    vec2 tilt = faceNormal.xz / max(faceNormal.y, 0.3);
+    return tilt * min(length(tilt) * 8.0, 1.0) / max(length(tilt), 0.0001);
 }
 
 // The slope the rain's rings add to the water's top.

@@ -174,7 +174,7 @@ void main() {
     if (water && isEyeInWater != 1) {
         vec3 viewPos = viewPosition(texcoord, depth0);
         vec4 data = texture2D(colortex1, texcoord);
-        // gbuffers_water left its normal and, in colortex2, its own alpha. On the water's top the waves are worked out
+        // gbuffers_water left its normal and, in colortex2, the way it runs and its own alpha. On the water's top the waves are worked out
         // again here from the position: the stored normal has only 8 bits, and in a grazing view its steps throw the
         // reflected rays about in bands.
         vec3 n = decodeNormal(data.rg);
@@ -184,7 +184,7 @@ void main() {
         if (dot(n, up) > 0.5) {
             vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
             vec2 ripple = rippleSlope(worldPos, length(viewPos));
-            slope = waterSlope(worldPos, length(viewPos));
+            slope = waterSlope(worldPos, length(viewPos), surface.gb * 2.0 - 1.0);
             n = mat3(gbufferModelView) * reflectionNormal(slope, ripple, length(viewPos));
             slope += ripple;
         }
@@ -233,9 +233,8 @@ void main() {
 #endif
         // Water takes red out of the light first, then green: far things turn blue-green before they fade.
         float d = length(viewPosition(texcoord, depth0));
-        color *= exp(-d * vec3(0.12, 0.035, 0.025));
-        color = mix(color, vec3(0.004, 0.03, 0.05) * agWaterTint * (0.3 + 0.7 * float(eyeBrightnessSmooth.y) / 240.0),
-            1.0 - exp(-d * 0.06));
+        color *= exp(-d * vec3(0.08, 0.025, 0.02));
+        color = mix(color, underwaterColor(float(eyeBrightnessSmooth.y) / 240.0), 1.0 - exp(-d * 0.045));
     } else if (isEyeInWater == 2) {
         // In lava: a glowing orange that closes in within a block or two.
         float d = length(viewPosition(texcoord, depth0));
