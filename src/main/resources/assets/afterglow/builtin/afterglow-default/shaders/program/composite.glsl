@@ -142,10 +142,13 @@ float causticLight(vec3 groundView, vec3 normal, float below, float skyLight) {
     vec3 ground = (gbufferModelViewInverse * vec4(groundView, 1.0)).xyz + cameraPosition;
     // The pattern is cast along the light from a fixed height, so it stays put on the world wherever the camera is
     // and lies the same way on the floor and up the faces it reaches.
-    vec3 l = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    vec2 entry = ground.xz + l.xz / max(l.y, 0.25) * (64.0 - ground.y);
+    vec2 entry = causticEntry(ground, mat3(gbufferModelViewInverse) * normalize(shadowLightPosition));
 #ifdef SHADOWS
-    float sun = sunVisible(groundView);
+    // Read from just off the surface with a bias, as its shadow is: read at the surface itself, the floor would
+    // shade itself in bands that sweep about as the camera moves.
+    vec3 sp;
+    float bias;
+    float sun = shadowCoord(groundView, normal, sp, bias) ? step(sp.z - bias, texture2D(shadowtex0, sp.xy).r) : 1.0;
 #else
     float sun = shadowFromSkyLight(skyLight);
 #endif
@@ -159,16 +162,21 @@ float causticLight(vec3 groundView, vec3 normal, float below, float skyLight) {
 #endif
 
 #if defined SHADOWS && VOLUMETRIC_LIGHT > 0
-// Light scattered toward the eye by the air between it and what it sees: deferred marched the view ray through the
-// shadow map, so beams form where trees, cliffs or cave mouths block the sun. Its 4x4 pattern is averaged out here
-// (four filtered reads, each the mean of four texels). Strongest looking toward the sun, and around sunrise and
-// sunset; thicker under water.
-vec3 volumetricLight(vec3 viewPos) {
+// The sunlight deferred found along the view ray, its 4x4 pattern averaged out: four filtered reads, each halfway
+// between four texels and so their mean, together covering the 4x4 block from two texels left and below.
+float rayLight() {
     vec2 px = 1.0 / vec2(viewWidth, viewHeight);
-    float lit = 0.25 * (texture2D(colortex6, texcoord + vec2(-1.0, -1.0) * px).g
-        + texture2D(colortex6, texcoord + vec2(1.0, -1.0) * px).g
-        + texture2D(colortex6, texcoord + vec2(-1.0, 1.0) * px).g
-        + texture2D(colortex6, texcoord + vec2(1.0, 1.0) * px).g);
+    return 0.25 * (texture2D(colortex6, texcoord + vec2(-1.5, -1.5) * px).g
+        + texture2D(colortex6, texcoord + vec2(0.5, -1.5) * px).g
+        + texture2D(colortex6, texcoord + vec2(-1.5, 0.5) * px).g
+        + texture2D(colortex6, texcoord + vec2(0.5, 0.5) * px).g);
+}
+
+// Light scattered toward the eye by the air between it and what it sees: deferred marched the view ray through the
+// shadow map, so beams form where trees, cliffs or cave mouths block the sun. Strongest looking toward the sun, and
+// around sunrise and sunset.
+vec3 volumetricLight(vec3 viewPos) {
+    float lit = rayLight();
     float distance = min(length(viewPos), shadowDistance * 0.9);
     vec3 dir = normalize(viewPos);
     // Henyey-Greenstein with g = 0.65: most of the light goes on forward, toward an eye looking at the sun.
@@ -271,7 +279,10 @@ void main() {
         float eyeSky = float(eyeBrightnessSmooth.y) / 240.0;
         // The haze is only as bright as the light that reaches the water it is in: in the shade of a cliff or an
         // overhang it is dark, and the lit water and floor beyond it show clearly.
-#if !defined NETHER && !defined END
+#if !defined NETHER && !defined END && defined SHADOWS && VOLUMETRIC_LIGHT > 0
+        // deferred marched the view through the shadow map and the light the waves focus, finely and with no bands.
+        float lit = rayLight() * 2.5;
+#elif !defined NETHER && !defined END
         float lit = litWater(dir, d);
 #else
         float lit = 0.0;
@@ -284,6 +295,12 @@ void main() {
                 vec3 worldPos = (gbufferModelViewInverse * vec4(seen, 1.0)).xyz + cameraPosition;
                 vec2 slope = waterSlope(worldPos, d, texture2D(colortex2, texcoord).gb * 2.0 - 1.0);
                 color = surfaceFromBelow(seen, mat3(gbufferModelView) * waterNormal(slope), colortex5, haze);
+#if !defined NETHER && !defined END && VOLUMETRIC_LIGHT > 0
+                // Where a shaft comes in, the surface is lit from above: a brighter square, shaded as the shaft is.
+                // Seen from below at a slant the square would cap the shaft like a lid, so it shows only looking up.
+                color += directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * shaftOnSurface(worldPos)
+                    * sunAt(worldPos - vec3(0.0, 0.2, 0.0)) * 0.12 * (0.4 + 0.6 * eyeSky) * smoothstep(0.5, 0.9, dir.y);
+#endif
             }
         }
 #if !defined NETHER && !defined END

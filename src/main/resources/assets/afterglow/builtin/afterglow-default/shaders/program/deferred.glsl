@@ -11,6 +11,9 @@ uniform sampler2D depthtex0;
 #ifdef SHADOWS
 #include "/lib/lighting.glsl"
 #endif
+#if defined SHADOWS && VOLUMETRIC_LIGHT > 0 && !defined NETHER && !defined END
+#include "/lib/water.glsl"
+#endif
 varying vec2 texcoord;
 
 vec3 viewPosition(vec2 uv, float depth) {
@@ -69,6 +72,30 @@ float sunAlongRay(vec3 viewPos, float noise) {
 }
 #endif
 
+#if defined SHADOWS && VOLUMETRIC_LIGHT > 0 && !defined NETHER && !defined END
+// Under water: how much sunlight the water along the view holds, nearer water counting for more as it does in the
+// haze, each point lit by the shadow map and by the waves focusing light onto it from the surface. The shade of a
+// pier or a cliff becomes one dark column through the water, and the lit water glimmers. 1 for evenly lit water;
+// stored divided by 2.5 to fit.
+float waterLightAlongRay(vec3 viewPos, float noise) {
+    float distance = min(length(viewPos), 32.0);
+    vec3 dir = normalize(viewPos);
+    vec3 toLight = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
+    float glimmer = dayAmount() * (1.0 - rainStrength);
+    float sum = 0.0;
+    float weights = 0.0;
+    for (int i = 0; i < VOLUMETRIC_LIGHT; i++) {
+        float t = distance * (float(i) + noise) / float(VOLUMETRIC_LIGHT);
+        vec3 v = dir * t;
+        vec3 world = (gbufferModelViewInverse * vec4(v, 1.0)).xyz + cameraPosition;
+        float w = exp(-t * 0.04);
+        sum += sunVisible(v) * mix(1.0, causticGlow(causticEntry(world, toLight)), glimmer) * w;
+        weights += w;
+    }
+    return sum / weights / 2.5;
+}
+#endif
+
 /* DRAWBUFFERS:6 */
 void main() {
     float depth = texture2D(depthtex0, texcoord).r;
@@ -91,7 +118,11 @@ void main() {
     }
     float sun = 1.0;
 #if defined SHADOWS && VOLUMETRIC_LIGHT > 0
+#if !defined NETHER && !defined END
+    sun = isEyeInWater == 1 ? waterLightAlongRay(viewPos, noise) : sunAlongRay(viewPos, noise);
+#else
     sun = sunAlongRay(viewPos, noise);
+#endif
 #endif
     gl_FragData[0] = vec4(ao, sun, shadow, 1.0);
 }

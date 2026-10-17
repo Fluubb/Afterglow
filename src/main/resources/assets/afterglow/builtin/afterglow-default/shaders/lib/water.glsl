@@ -103,15 +103,32 @@ vec2 rippleSlope(vec3 worldPos, float distance) {
     return rainRipples(worldPos.xz) * rainStrength * near;
 }
 
-// Sunlight focused by the waves onto what lies under the water: a bright network that drifts with them. 0 to about
-// 1.5, around 0.5 on average. p is where the light came through the surface.
-float caustics(vec2 p) {
+// Where the waves focus sunlight: 1 on the lines where it gathers along their troughs, falling to 0 between. p is
+// where the light came through the surface.
+float causticRidges(vec2 p) {
     float t = frameTimeCounter;
     float a = waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + vec2(0.21, 0.13) * t * 1.6).x;
     float b = waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 1.3 + vec2(-0.37, 0.29) * t * 1.6).x;
-    // Ridges where the noise crosses its middle: thin bright lines, as light gathers along the waves' troughs.
-    float ridges = (1.0 - abs(a * 2.0 - 1.0)) * (1.0 - abs(b * 2.0 - 1.0));
-    return pow(ridges, 3.0) * 2.5;
+    // Ridges where the noise crosses its middle.
+    return (1.0 - abs(a * 2.0 - 1.0)) * (1.0 - abs(b * 2.0 - 1.0));
+}
+
+// Sunlight focused by the waves onto what lies under the water: a bright network that drifts with them. 0 to about
+// 1.5, around 0.5 on average.
+float caustics(vec2 p) {
+    return pow(causticRidges(p), 3.0) * 2.5;
+}
+
+// The same focusing seen in the water itself rather than on a floor: broader and gentler, from 0.55 to about 2 and
+// 1 on average, so it makes the light in the water glimmer without making it brighter or darker overall.
+float causticGlow(vec2 p) {
+    return 0.55 + 1.5 * pow(causticRidges(p), 1.5);
+}
+
+// Where the light reaching a point in the water came through the surface (world xz): the point carried back up along
+// the light (world space, pointing at the sun) to sea level, so the pattern stays put on the world.
+vec2 causticEntry(vec3 world, vec3 toLight) {
+    return world.xz + toLight.xz / max(toLight.y, 0.25) * (64.0 - world.y);
 }
 
 // The world-space normal of the water's top from its slope.
