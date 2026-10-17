@@ -1,10 +1,11 @@
 #ifndef UNDERWATER_GLSL
 #define UNDERWATER_GLSL
-// The view from inside water, drawn in a deliberately stylised way: clean-edged shafts of sunlight that hang still
-// in the water and break where something shades them, motes drifting in the light, the world above squeezed into
-// the surface's window, and haze that is only as bright as the light in it, so from a dark place lit places far
-// off stand out. Everything is worked out from the world position and the shadow map, with no per-frame noise, so
-// it holds still on the screen. Needs lib/lighting.glsl and lib/water.glsl included and depthtex1 declared first.
+// The view from inside water, drawn in a deliberately stylised, blocky way: a few square columns of sunlight that
+// stand still in the water, break where something shades them and fade out block by block with depth, motes
+// drifting in the light, the world above squeezed into the surface's window, and haze that is only as bright as
+// the light in it, so from a dark place lit places far off stand out. Everything is worked out from the world
+// position and the shadow map, with no per-frame noise, so it holds still on the screen. Needs lib/lighting.glsl
+// and lib/water.glsl included and depthtex1 declared first.
 
 const float WATER_IOR = 1.333;
 
@@ -24,34 +25,108 @@ float sunAt(vec3 world) {
 #endif
 }
 
-// The shafts: a pattern laid on a fixed height and cast down along the light, so each shaft is a straight column
-// that keeps its place in the world. Two layers of smooth noise, cut at a level with a narrow ramp: shafts with
-// clean edges, as in a drawing, which sway slowly.
-float shaftPattern(vec3 world, vec3 down) {
-    vec2 entry = world.xz + down.xz / min(down.y, -0.25) * (64.0 - world.y);
-    float t = frameTimeCounter;
-    float n = waveNoise(entry * 0.45 + vec2(0.05, 0.03) * t).x * 0.6
-        + waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * entry * 1.1 - vec2(0.04, 0.06) * t).x * 0.4;
-    return smoothstep(0.66, 0.69, n);
+float moteHash(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
 }
 
-// The shafts' light gathered along the view from the eye over a distance (world direction dir): marched in even
-// steps through the pattern and the shadow map, then cut into a few flat levels, as a cartoon shades.
+// The shafts: a few square columns of light, a block or two across and lined up with the block grid where they
+// enter the water, standing still along the light. Each 3x3-block patch of the surface (taken at sea level, so the
+// columns stay put however the camera moves) holds at most one. They only breathe, each at its own pace, fade with
+// depth, and further down break up block by block until deep water has none.
+const float SHAFT_CELL = 3.0;
+
+// Where a point's light came in: the point carried back up along the light to sea level (world xz).
+vec2 shaftEntry(vec3 p, vec3 down) {
+    return p.xz + down.xz / min(down.y, -0.25) * (64.0 - p.y);
+}
+
+// The column in a patch, as its square (min xy, max xy) where it enters, and its brightness; 0 for none.
+vec4 shaftInCell(vec2 cell, out float strength) {
+    float h = moteHash(vec3(cell, 5.0));
+    strength = 0.0;
+    if (h > 0.13) {
+        return vec4(0.0);
+    }
+    vec2 size = vec2(moteHash(vec3(cell, 9.0)) > 0.5 ? 2.0 : 1.0, moteHash(vec3(cell, 11.0)) > 0.5 ? 2.0 : 1.0);
+    vec2 corner = cell * SHAFT_CELL
+        + floor(vec2(moteHash(vec3(cell, 13.0)), moteHash(vec3(cell, 17.0))) * (SHAFT_CELL - size + 0.999));
+    strength = (0.6 + 0.4 * moteHash(vec3(cell, 19.0))) * (0.75 + 0.25 * sin(frameTimeCounter * 0.5 + h * 80.0));
+    return vec4(corner, corner + size);
+}
+
+// The water's surface, judged from the light at the eye: water takes the sky light down a level a block.
+float surfaceHeight() {
+    return cameraPosition.y + (1.0 - float(eyeBrightnessSmooth.y) / 240.0) * 15.0;
+}
+
+// How much of a shaft's light is left at a point: dimmer with depth, and from a few blocks down whole blocks of
+// the shaft drop out, more of them the deeper it is.
+float shaftDepth(vec3 p) {
+    float depth = max(surfaceHeight() - p.y, 0.0);
+    float gone = smoothstep(2.0, 14.0, depth);
+    return exp(-depth * 0.08) * step(gone, moteHash(floor(p) + 0.5));
+}
+
+// The shaft light at a point (for the motes).
+float shaftAt(vec3 p, vec3 down) {
+    vec2 e = shaftEntry(p, down);
+    float strength;
+    vec4 square = shaftInCell(floor(e / SHAFT_CELL), strength);
+    bool inside = all(greaterThanEqual(e, square.xy)) && all(lessThan(e, square.zw));
+    return inside ? strength * shaftDepth(p) : 0.0;
+}
+
+// The shafts' light gathered along the view from the eye over a distance (world direction dir). The view ray,
+// carried up along the light to where its light came in, is a straight line on the surface: the patches it crosses
+// are walked one by one, and the stretch of the ray inside each column is found exactly, so the shafts have clean
+// edges with no stepping. Each stretch is lit by the shadow map and the depth at three points along it.
 float shaftsAlong(vec3 dir, float distance) {
     vec3 down = lightInWater();
-    float reach = min(distance, 28.0);
-    // As many steps as the Light Shafts option asks for above water: 8 at its middle setting, 14 at its top.
-    const int STEPS = VOLUMETRIC_LIGHT > 6 ? 14 : 8;
+    float reach = min(distance, 32.0);
+    vec2 e0 = shaftEntry(cameraPosition, down);
+    vec2 e = shaftEntry(cameraPosition + dir, down) - e0;
+    vec2 cell = floor(e0 / SHAFT_CELL);
+    vec2 stepSign = vec2(e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0);
+    vec2 safe = vec2(abs(e.x) > 1e-5 ? e.x : 1e-5 * stepSign.x, abs(e.y) > 1e-5 ? e.y : 1e-5 * stepSign.y);
+    vec2 next = ((cell + max(stepSign, 0.0)) * SHAFT_CELL - e0) / safe;
+    vec2 delta = SHAFT_CELL / abs(safe);
+    float enter = 0.0;
     float sum = 0.0;
-    for (int i = 0; i < STEPS; i++) {
-        float s = (float(i) + 0.5) / float(STEPS) * reach;
-        vec3 p = cameraPosition + dir * s;
-        sum += shaftPattern(p, down) * sunAt(p) * exp(-s * 0.06);
+    for (int i = 0; i < 24; i++) {
+        float leave = min(min(next.x, next.y), reach);
+        float strength;
+        vec4 square = shaftInCell(cell, strength);
+        if (strength > 0.0) {
+            // Where on the ray it is inside the square, on each axis, kept to this patch's stretch.
+            vec2 a = (square.xy - e0) / safe;
+            vec2 b = (square.zw - e0) / safe;
+            vec2 lo = min(a, b);
+            vec2 hi = max(a, b);
+            float s0 = max(max(lo.x, lo.y), enter);
+            float s1 = min(min(hi.x, hi.y), leave);
+            if (s1 > s0) {
+                float part = (s1 - s0) / 3.0;
+                for (int k = 0; k < 3; k++) {
+                    vec3 p = cameraPosition + dir * (s0 + (float(k) + 0.5) * part);
+                    sum += strength * part * sunAt(p) * shaftDepth(p);
+                }
+            }
+        }
+        if (leave >= reach) {
+            break;
+        }
+        enter = leave;
+        if (next.x < next.y) {
+            next.x += delta.x;
+            cell.x += stepSign.x;
+        } else {
+            next.y += delta.y;
+            cell.y += stepSign.y;
+        }
     }
-    float amount = clamp(sum / float(STEPS) * reach / 10.0, 0.0, 1.0);
-    // Three soft-edged steps: thin, middle and full.
-    float level = amount * 3.0;
-    return (floor(level) + smoothstep(0.35, 0.65, fract(level))) / 3.0;
+    return 1.0 - exp(-sum * 0.3);
 }
 
 // How much of the water along the view is in sunlight, from a few points: haze in shade is dark, so what is lit
@@ -63,12 +138,6 @@ float litWater(vec3 dir, float distance) {
         lit += sunAt(cameraPosition + dir * (float(i) + 0.5) / 4.0 * reach);
     }
     return lit / 4.0;
-}
-
-float moteHash(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.x + p.y) * p.z);
 }
 
 // Motes drifting in the water: one at most in each cell of a grid fixed in the (slowly drifting) water, looked
@@ -99,7 +168,7 @@ vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
         if (spot <= 0.0 || along > distance) {
             continue;
         }
-        float lit = shaftPattern(centre, down) * sunAt(centre);
+        float lit = shaftAt(centre, down) * sunAt(centre);
         sum += spot * (ambient * 2.0 + sunColor * lit * 0.6) * exp(-along * 0.08);
     }
     return sum;

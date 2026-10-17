@@ -301,7 +301,7 @@ void main() {
 #if !defined NETHER && !defined END
         vec3 sunInWater = directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint;
 #if VOLUMETRIC_LIGHT > 0
-        color += sunInWater * shaftsAlong(dir, d) * 0.035 * (0.4 + 0.6 * eyeSky);
+        color += sunInWater * shaftsAlong(dir, d) * 0.05 * (0.4 + 0.6 * eyeSky);
 #endif
         color += underwaterMotes(dir, d, sunInWater, haze);
 #endif
