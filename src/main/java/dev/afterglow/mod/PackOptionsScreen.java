@@ -42,7 +42,7 @@ final class PackOptionsScreen extends Screen {
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
 
     PackOptionsScreen(Screen parent, OptionEdits edits, boolean applies) {
-        super(Component.literal((applies ? "Options of " : "All options of ") + edits.packName));
+        super(Component.literal((applies ? "Options of " : "All options of ") + edits.shownName));
         this.parent = parent;
         this.edits = edits;
         this.applies = applies;

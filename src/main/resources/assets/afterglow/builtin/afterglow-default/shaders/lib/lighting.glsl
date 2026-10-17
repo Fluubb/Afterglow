@@ -158,23 +158,24 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     light.x = max(light.x, clamp((held - length(viewPos)) / 15.0, 0.0, 1.0));
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
-    vec3 block = warm * pow(light.x, 2.6) * 1.6;
-    vec3 floorLight = vec3(0.004) + vec3(nightVision * 0.4);
+    vec3 block = warm * pow(light.x, 2.6) * 1.6 * agLightMix.x;
+    // The least light anything gets, so the darkest caves are not quite black.
+    vec3 floorLight = vec3(0.004 * agLightMix.y) + vec3(nightVision * 0.4);
 #if defined NETHER
     // No sun and no sky light: a dim haze in the colour of the biome's fog lights everything a little.
     vec3 haze = mix(vec3(0.30, 0.20, 0.16), netherColor() * 6.0, 0.5);
     vec3 ambient = haze * agSkyStrength * (0.55 + 0.45 * up) * 0.45;
-    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 2.0;
+    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 2.0 * agLightMix.w;
 #elif defined END
     vec3 ambient = vec3(0.16, 0.12, 0.22) * agSkyStrength * (0.55 + 0.45 * up) * 0.5;
-    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 2.0;
+    return albedo * (ambient + block + floorLight) * ambientOcclusion + albedo * emission * 2.0 * agLightMix.w;
 #else
     vec3 direct = directLight();
     vec3 l = normalize(shadowLightPosition);
     float nl = dot(normal, l);
     float diffuse = mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
     // Leaves and grass let light through: seen against the sun they glow.
-    float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8;
+    float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8 * agAirMix.w;
     float skyAccess = smoothstep(0.05, 0.35, light.y);
     vec3 lit = direct * (diffuse + through) * shadowAt(viewPos, normal, light.y) * skyAccess;
 
@@ -186,7 +187,7 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open;
     // Sunlight bounced off the ground lights faces that look down, warm by day.
     vec3 bounce = direct * vec3(1.0, 0.85, 0.7) * (1.0 - up) * open * 0.1;
-    return albedo * (lit + (ambient + bounce + block + floorLight) * ambientOcclusion) + albedo * emission * 2.0;
+    return albedo * (lit + (ambient + bounce + block + floorLight) * ambientOcclusion) + albedo * emission * 2.0 * agLightMix.w;
 #endif
 }
 #endif

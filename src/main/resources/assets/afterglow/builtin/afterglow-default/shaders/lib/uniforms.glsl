@@ -49,4 +49,10 @@ uniform float agCold;
 // The water the camera is in, by biome: x thickness, y light shafts, z how deep they reach, w motes; and its colour.
 uniform vec4 agWaterMood;
 uniform vec3 agWaterColor;
+// The finer controls (see shaders.properties): block light, darkest light, ambient occlusion, emission; light shafts,
+// cloud cover, rain wetness, foliage glow; water reflections, caustics, wave height, wave speed; plant sway.
+uniform vec4 agLightMix;
+uniform vec4 agAirMix;
+uniform vec4 agWaterMix;
+uniform float agPlantSway;
 #endif

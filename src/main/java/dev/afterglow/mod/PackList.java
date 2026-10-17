@@ -410,9 +410,13 @@ final class PackList extends AbstractScrollArea {
 
         long opened = host.openedAt();
         int index = 0;
+        boolean afterBuiltin = false;
         for (Placed placed : layout) {
             int y = screenY(placed.top());
             int rowHeight = Math.round(ROW * placed.open());
+            boolean builtin = placed.row().pack() != null && dev.afterglow.core.BuiltinPack.isBuiltin(placed.row().pack().name);
+            boolean firstAfterBuiltin = afterBuiltin && !builtin;
+            afterBuiltin = builtin;
             if (y + rowHeight < getY() || y > getBottom()) {
                 index++;
                 continue;
@@ -429,6 +433,16 @@ final class PackList extends AbstractScrollArea {
             graphics.enableScissor(getX(), Math.max(getY(), y), getRight(), Math.min(getBottom(), y + rowHeight));
             if (hv > 0) {
                 graphics.fill(getX(), y, right, y + ROW, Motion.fade(0x12FFFFFF, hv * in));
+            }
+            if (builtin && row.patch() == null) {
+                // The pack that comes with Afterglow: outlined in the accent colour, a little brighter under the pointer,
+                // so it stands out from the packs in the folder.
+                graphics.outline(getX() + 4, y + 1, right - getX() - 5, ROW - 2,
+                    Motion.fade(Motion.mix(0x70FFB84D, 0xD0FFB84D, hv), in));
+            }
+            if (firstAfterBuiltin) {
+                // A faint line between it (and its patches) and the packs from the folder.
+                graphics.fill(getX() + 6, y, right - 6, y + 1, Motion.fade(0x28FFFFFF, in));
             }
             int slide = Math.round((1 - in) * -10) + Math.round(hv * 2);
             if (row.pack() == null) {

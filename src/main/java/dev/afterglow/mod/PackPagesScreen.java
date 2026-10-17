@@ -44,7 +44,7 @@ final class PackPagesScreen extends Screen {
     private net.minecraft.client.gui.components.StringWidget heading;
 
     PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
-        super(Component.literal(pageName.equals(PackScreens.MAIN) ? "Options of " + edits.packName : edits.labels.screen(pageName)));
+        super(Component.literal(pageName.equals(PackScreens.MAIN) ? "Options of " + edits.shownName : edits.labels.screen(pageName)));
         this.parent = parent;
         this.edits = edits;
         this.page = edits.screens.page(pageName);

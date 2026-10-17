@@ -53,8 +53,8 @@ void main() {
         vec3 p = world.xyz + cameraPosition;
         float t = frameTimeCounter * 1.6;
         float strength = (material == float(MAT_LEAVES) ? 0.02 : 0.06) * sway;
-        world.x += sin(t + p.x * 0.7 + p.z * 0.3) * strength * (1.0 + rainStrength);
-        world.z += cos(t * 0.8 + p.z * 0.6 + p.x * 0.2) * strength * (1.0 + rainStrength);
+        world.x += sin(t + p.x * 0.7 + p.z * 0.3) * strength * (1.0 + rainStrength) * agPlantSway;
+        world.z += cos(t * 0.8 + p.z * 0.6 + p.x * 0.2) * strength * (1.0 + rainStrength) * agPlantSway;
         viewPos = gbufferModelView * world;
     }
 #endif

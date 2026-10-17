@@ -157,7 +157,7 @@ float causticLight(vec3 groundView, vec3 normal, float below, float skyLight) {
     float facing = smoothstep(0.25, 0.7, dot(normal, normalize(shadowLightPosition)));
     float strength = dayAmount() * (1.0 - rainStrength) * sun * facing * smoothstep(0.0, 0.6, below)
         * exp(-below * 0.12);
-    return (caustics(entry) - 0.35) * 0.9 * strength;
+    return (caustics(entry) - 0.35) * 0.9 * strength * agWaterMix.y;
 }
 #endif
 
@@ -185,7 +185,7 @@ vec3 volumetricLight(vec3 viewPos) {
     float phase = (1.0 - G * G) / (12.566 * pow(1.0 + G * G - 2.0 * G * cosine, 1.5));
     float density = isEyeInWater == 1 ? 0.04 : 0.002 * (1.0 + 1.5 * duskAmount()) * (1.0 - 0.8 * rainStrength);
     vec3 tint = isEyeInWater == 1 ? vec3(0.2, 0.6, 0.7) * agWaterTint : vec3(1.0);
-    return directLight() * tint * lit * phase * 0.5 * (1.0 - exp(-distance * density)) * agFogDensity;
+    return directLight() * tint * lit * phase * 0.5 * (1.0 - exp(-distance * density)) * agFogDensity * agAirMix.x;
 }
 #endif
 

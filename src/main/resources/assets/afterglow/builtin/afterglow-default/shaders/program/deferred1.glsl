@@ -73,7 +73,7 @@ void main() {
 #ifdef SMOOTHED
         vec2 smoothed = smoothedLight(depth, normal);
 #if AO_SAMPLES > 0
-        ambientOcclusion = smoothed.x;
+        ambientOcclusion = max(1.0 - (1.0 - smoothed.x) * agLightMix.z, 0.0);
 #endif
 #if defined SHADOWS && SHADOW_TAPS > 1
         filteredSunlight = smoothed.y;

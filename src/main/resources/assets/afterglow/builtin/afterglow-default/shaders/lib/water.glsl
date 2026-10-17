@@ -71,17 +71,17 @@ vec2 waveSlopeAt(vec2 p, float t, float distance) {
 // seen.
 vec2 waterSlope(vec3 worldPos, float distance, vec2 flow) {
 #ifdef WAVING_WATER
-    float t = frameTimeCounter;
+    float t = frameTimeCounter * agWaterMix.w;
     vec2 p = worldPos.xz;
     if (dot(flow, flow) < 0.0001) {
-        return waveSlopeAt(p, t, distance);
+        return waveSlopeAt(p, t, distance) * agWaterMix.z;
     }
     float phase = fract(t * 0.3);
     float other = fract(t * 0.3 + 0.5);
     vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, distance);
     vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, distance);
     // Running water is choppier.
-    return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow));
+    return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow)) * agWaterMix.z;
 #else
     return vec2(0.0);
 #endif
@@ -106,7 +106,7 @@ vec2 rippleSlope(vec3 worldPos, float distance) {
 // Where the waves focus sunlight: 1 on the lines where it gathers along their troughs, falling to 0 between. p is
 // where the light came through the surface.
 float causticRidges(vec2 p) {
-    float t = frameTimeCounter;
+    float t = frameTimeCounter * agWaterMix.w;
     float a = waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + vec2(0.21, 0.13) * t * 1.6).x;
     float b = waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 1.3 + vec2(-0.37, 0.29) * t * 1.6).x;
     // Ridges where the noise crosses its middle.

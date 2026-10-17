@@ -152,13 +152,37 @@ class BuiltinPackTest {
         }
     }
 
+    static final java.util.List<String> PAGES = java.util.List.of("LIGHTING", "SUN_COLOR", "SHADOWS", "ATMOSPHERE",
+        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "WATER_COLOR", "CAMERA", "COLOR", "WORLD");
+
     @Test
-    void hasFivePresetsAndTwoPages() throws Exception {
+    void hasFivePresetsAndAPageForEachPartOfThePicture() throws Exception {
         PackScreens screens = PackScreens.parse(properties());
         assertEquals(PRESETS, screens.profileNames());
-        assertNotNull(screens.page("QUALITY"));
-        assertNotNull(screens.page("LOOK"));
+        for (String page : PAGES) {
+            assertNotNull(screens.page(page), page);
+        }
         assertEquals(java.util.List.of(), screens.unplaced(options().options().stream().map(PackOptions.Option::name).toList()));
+    }
+
+    @Test
+    void everyOptionAndPageHasANameAndADescription() throws Exception {
+        PackLabels labels;
+        try (PackFiles files = PackFiles.open(PACK)) {
+            labels = PackLabels.read(files);
+        }
+        for (PackOptions.Option option : options().options()) {
+            String name = option.name();
+            assertNotEquals(name, labels.option(name), "a name for " + name);
+            // A colour's red, green and blue sit on a page whose description covers them.
+            if (!name.matches("[A-Z]+_[RGB]")) {
+                assertFalse(labels.comment(name).isEmpty(), "a description of " + name);
+            }
+        }
+        for (String page : PAGES) {
+            assertNotEquals(page, labels.screen(page), "a title for " + page);
+            assertFalse(labels.screenComment(page).isEmpty(), "a description of " + page);
+        }
     }
 
     @Test
@@ -185,18 +209,16 @@ class BuiltinPackTest {
     }
 
     @Test
-    void lookOptionsAreAllMoodAndQualityOptionsNone() throws Exception {
+    void theFinerControlsAreAllMood() throws Exception {
         OptionKinds kinds = OptionKinds.parse(properties(), options().options());
-        PackScreens screens = PackScreens.parse(properties());
-        for (PackScreens.Item item : screens.page("LOOK").items()) {
-            if (item.kind() == PackScreens.Kind.OPTION) {
-                assertTrue(kinds.isMood(item.name()), item.name());
-            }
+        for (String option : java.util.List.of("BLOCK_LIGHT_STRENGTH", "MIN_LIGHT", "AO_STRENGTH", "EMISSION_STRENGTH",
+                "FOLIAGE_GLOW", "BIOME_MOOD", "LIGHT_SHAFT_STRENGTH", "CLOUD_COVERAGE", "RAIN_WETNESS", "REFLECTION_STRENGTH",
+                "CAUSTICS_STRENGTH", "WAVE_HEIGHT", "WAVE_SPEED", "UNDERWATER_SHAFTS", "UNDERWATER_MOTES",
+                "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R")) {
+            assertTrue(kinds.isMood(option), option + " changes live");
         }
-        for (PackScreens.Item item : screens.page("QUALITY").items()) {
-            if (item.kind() == PackScreens.Kind.OPTION) {
-                assertFalse(kinds.isMood(item.name()), item.name());
-            }
+        for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
+            assertFalse(kinds.isMood(option), option + " reloads the pack");
         }
         assertEquals(java.util.List.of(), kinds.warnings());
     }

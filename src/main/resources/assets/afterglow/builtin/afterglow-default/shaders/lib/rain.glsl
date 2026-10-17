@@ -22,7 +22,7 @@ float wetAmount(float skyLight) {
 #if defined NETHER || defined END
     return 0.0;
 #else
-    return wetness * smoothstep(0.87, 0.97, skyLight);
+    return wetness * smoothstep(0.87, 0.97, skyLight) * agAirMix.z;
 #endif
 }
 

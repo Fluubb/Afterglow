@@ -17,6 +17,8 @@ final class OptionEdits {
     static final int PLAIN = 0xFFFFFFFF;
 
     final String packName;
+    /** The pack's name as screens show it: the built-in pack by its display name, not its internal one. */
+    final String shownName;
     final List<PackOptions.Option> options;
     final PackLabels labels;
     final PackScreens screens;
@@ -28,6 +30,7 @@ final class OptionEdits {
                 PackLabels labels, PackScreens screens) {
         this.packs = packs;
         this.packName = packName;
+        this.shownName = dev.afterglow.core.BuiltinPack.isBuiltin(packName) ? dev.afterglow.core.BuiltinPack.DISPLAY_NAME : packName;
         this.options = options;
         this.labels = labels;
         this.screens = screens;

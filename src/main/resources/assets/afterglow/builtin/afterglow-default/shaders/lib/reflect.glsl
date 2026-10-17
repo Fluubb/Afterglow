@@ -19,7 +19,7 @@ vec3 reflectionNormal(vec2 waveSlope, vec2 rippleSlope, float distance) {
 // the surface still shows some of the water's own colour instead of turning it into a mirror.
 float waterFresnel(vec3 viewDir, vec3 normal) {
     float f = 0.02 + 0.98 * pow(1.0 - max(dot(-viewDir, normal), 0.0), 5.0);
-    return min(f, 0.6);
+    return min(f, 0.6) * agWaterMix.x;
 }
 
 // The sky seen in a direction (view space), with Afterglow's clouds in it, dimmed where little sky light reaches.

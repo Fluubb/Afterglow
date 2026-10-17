@@ -34,7 +34,8 @@ float cloudShape(vec2 p) {
 // How much cloud there is at a point of the layer: 0 in clear sky, 1 in the thick of a cloud.
 float cloudDensity(vec2 worldXZ) {
     vec2 p = (worldXZ + frameTimeCounter * vec2(2.0, 0.7)) * 0.0035;
-    float cover = mix(0.56, 0.36, rainStrength);
+    // Cloud Coverage moves the threshold: 0 leaves a clear sky, 2 a nearly overcast one.
+    float cover = mix(0.56, 0.36, rainStrength) - (agAirMix.y - 1.0) * 0.2;
     return smoothstep(cover, cover + 0.22, cloudShape(p));
 }
 
