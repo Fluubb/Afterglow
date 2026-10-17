@@ -4,6 +4,7 @@
 #include "/lib/sky.glsl"
 #include "/lib/rain.glsl"
 #include "/lib/reflect.glsl"
+#include "/lib/water.glsl"
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;
@@ -12,8 +13,8 @@ uniform sampler2D depthtex1;
 #ifdef WATER_REFRACTION
 uniform sampler2D colortex5;
 #endif
-#if defined SHADOWS && VOLUMETRIC_LIGHT > 0
 #include "/lib/lighting.glsl"
+#if defined SHADOWS && VOLUMETRIC_LIGHT > 0
 // The sunlight along each view ray, from deferred, in its green channel.
 uniform sampler2D colortex6;
 #endif
@@ -29,41 +30,95 @@ vec3 toScreen(vec3 viewPos) {
     return clip.xyz / clip.w * 0.5 + 0.5;
 }
 
+// The distance along the view axis to what the depth buffer holds at a depth.
+float linearDepth(float depth) {
+    float z = depth * 2.0 - 1.0;
+    return -(gbufferProjectionInverse[2].z * z + gbufferProjectionInverse[3].z)
+        / (gbufferProjectionInverse[2].w * z + gbufferProjectionInverse[3].w);
+}
+
 #if WATER_REFLECTIONS > 0
-// Marches the reflected ray in view space and tests it against the depth buffer; alpha 0 when nothing is hit. A ray
-// that passes behind something (further behind it than a step) has not hit it and goes on.
+// Follows the reflected ray across the screen, in even steps from where it starts to where it leaves the screen (or
+// the view), and tests it against the depth buffer: however near the water, the ray reaches whatever the screen
+// shows in its way. Depth along the line is exact, since z / w and 1 / w change linearly on the screen. A ray that
+// passes well behind something has gone past it, not into it, and goes on. Alpha 0 when nothing is hit.
 vec4 screenReflection(vec3 viewPos, vec3 dir) {
-    const int STEPS = WATER_REFLECTIONS == 1 ? 12 : 32;
-    float stepLength = max(length(viewPos), 4.0) / float(STEPS) * 1.5;
-    vec3 p = viewPos;
-    for (int i = 0; i < STEPS; i++) {
-        p += dir * stepLength;
-        vec3 s = toScreen(p);
-        if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0 || s.z > 1.0) {
-            break;
-        }
-        float sceneDepth = texture2D(depthtex1, s.xy).r;
-        if (s.z > sceneDepth && sceneDepth < 1.0) {
-            // Halve the last step a few times to find where the ray crossed the surface.
-            vec3 q = p;
-            vec3 back = -dir * stepLength;
-            for (int j = 0; j < 4; j++) {
-                back *= 0.5;
-                vec3 t = toScreen(q + back);
-                if (t.z > texture2D(depthtex1, t.xy).r) {
-                    q += back;
+    const int STEPS = WATER_REFLECTIONS == 1 ? 16 : 40;
+    float reach = far * 2.0;
+    if (dir.z > 0.0) {
+        // Toward the camera: stop short of the near plane.
+        reach = min(reach, (-near * 2.0 - viewPos.z) / dir.z);
+    }
+    vec3 endPos = viewPos + dir * reach;
+    vec4 c0 = gbufferProjection * vec4(viewPos, 1.0);
+    vec4 c1 = gbufferProjection * vec4(endPos, 1.0);
+    float k0 = 1.0 / c0.w;
+    float k1 = 1.0 / c1.w;
+    vec2 s0 = c0.xy * k0 * 0.5 + 0.5;
+    vec2 d = c1.xy * k1 * 0.5 + 0.5 - s0;
+    // Where the line leaves the screen.
+    float tMax = 1.0;
+    if (d.x > 0.0) tMax = min(tMax, (1.0 - s0.x) / d.x); else if (d.x < 0.0) tMax = min(tMax, -s0.x / d.x);
+    if (d.y > 0.0) tMax = min(tMax, (1.0 - s0.y) / d.y); else if (d.y < 0.0) tMax = min(tMax, -s0.y / d.y);
+    float z0 = viewPos.z * k0;
+    float z1 = endPos.z * k1;
+    float previousT = 0.0;
+    float previousRay = -viewPos.z;
+    for (int i = 1; i <= STEPS; i++) {
+        // A little closer together near the start, where nearby things take few pixels to pass.
+        float t = tMax * pow(float(i) / float(STEPS), 1.4);
+        vec2 uv = s0 + d * t;
+        float ray = -mix(z0, z1, t) / mix(k0, k1, t);
+        float raw = texture2D(depthtex1, uv).r;
+        float scene = linearDepth(raw);
+        // The hand (merged into the depth for composites) is not in the world to be reflected.
+        if (ray > scene && raw < 1.0 && scene > 1.5) {
+            float thickness = (ray - previousRay) * 2.0 + 0.3 + scene * 0.01;
+            if (ray - scene < thickness) {
+                // Halve the last step a few times to find where the ray crossed the surface.
+                float a = previousT;
+                float b = t;
+                for (int j = 0; j < 5; j++) {
+                    float m = 0.5 * (a + b);
+                    vec2 q = s0 + d * m;
+                    if (-mix(z0, z1, m) / mix(k0, k1, m) > linearDepth(texture2D(depthtex1, q).r)) {
+                        b = m;
+                    } else {
+                        a = m;
+                    }
                 }
+                uv = s0 + d * b;
+                float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+                return vec4(texture2D(colortex0, uv).rgb, smoothstep(0.0, 0.06, edge));
             }
-            s = toScreen(q);
-            float behind = -q.z + viewPosition(s.xy, texture2D(depthtex1, s.xy).r).z;
-            if (behind > max(stepLength, 0.5)) {
-                continue;
-            }
-            float edge = min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y));
-            return vec4(texture2D(colortex0, s.xy).rgb, smoothstep(0.0, 0.08, edge));
         }
+        previousT = t;
+        previousRay = ray;
     }
     return vec4(0.0);
+}
+#endif
+
+#if !defined NETHER && !defined END
+// How much the sunlight the waves focus brightens the ground under the water at groundView, or dims it between the
+// bright lines, as a share of its light: below 0 dims. surfaceY is the water's height there (world space).
+float causticLight(vec3 groundView, float surfaceY, float skyLight) {
+    vec3 ground = (gbufferModelViewInverse * vec4(groundView, 1.0)).xyz + cameraPosition;
+    float below = surfaceY - ground.y;
+    if (below <= 0.0) {
+        return 0.0;
+    }
+    // Where the light that reaches this point came through the surface.
+    vec3 l = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
+    vec2 entry = ground.xz + l.xz / max(l.y, 0.25) * below;
+#ifdef SHADOWS
+    float sun = sunVisible(groundView);
+#else
+    float sun = shadowFromSkyLight(skyLight);
+#endif
+    // None at the very edge, where the water is too thin to focus anything, and fading in deep water.
+    float strength = dayAmount() * (1.0 - rainStrength) * sun * smoothstep(0.0, 0.6, below) * exp(-below * 0.12);
+    return (caustics(entry) - 0.35) * 0.9 * strength;
 }
 #endif
 
@@ -119,15 +174,25 @@ void main() {
     if (water && isEyeInWater != 1) {
         vec3 viewPos = viewPosition(texcoord, depth0);
         vec4 data = texture2D(colortex1, texcoord);
-        // gbuffers_water left the normal reflections use, and in colortex2 the waves' slope and its own alpha.
+        // gbuffers_water left its normal and, in colortex2, its own alpha. On the water's top the waves are worked out
+        // again here from the position: the stored normal has only 8 bits, and in a grazing view its steps throw the
+        // reflected rays about in bands.
         vec3 n = decodeNormal(data.rg);
         vec4 surface = texture2D(colortex2, texcoord);
+        vec2 slope = vec2(0.0);
+        vec3 up = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
+        if (dot(n, up) > 0.5) {
+            vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
+            vec2 ripple = rippleSlope(worldPos, length(viewPos));
+            slope = waterSlope(worldPos, length(viewPos));
+            n = mat3(gbufferModelView) * reflectionNormal(slope, ripple, length(viewPos));
+            slope += ripple;
+        }
 #ifdef WATER_REFRACTION
         // What shows through is shifted by the waves alone (flat water shifts nothing), by as much as light bends
         // through the water between the surface and the ground, seen from this far away. gbuffers_water blended
         // the straight view in at 1 - alpha; the bent one takes its place. A bent read that lands on something in
         // front of the water would pull that into it: the straight one stays there.
-        vec2 slope = surface.gb * 2.0 - 1.0;
         vec3 tilt = mat3(gbufferModelView) * vec3(slope.x, 0.0, slope.y);
         float thickness = clamp(length(viewPosition(texcoord, depth1)) - length(viewPos), 0.0, 4.0);
         vec2 shift = vec2(tilt.x * gbufferProjection[0][0], tilt.y * gbufferProjection[1][1])
@@ -137,6 +202,14 @@ void main() {
             bent = texcoord;
         }
         color += (texture2D(colortex5, bent).rgb - texture2D(colortex5, texcoord).rgb) * (1.0 - surface.a);
+#endif
+#if !defined NETHER && !defined END
+        // Light focused by the waves on the ground seen through the water: what shows through is the 1 - alpha share.
+        if (dot(n, up) > 0.5 && depth1 < 1.0) {
+            float surfaceY = (gbufferModelViewInverse * vec4(viewPos, 1.0)).y + cameraPosition.y;
+            color += color * (1.0 - surface.a)
+                * causticLight(viewPosition(texcoord, depth1), surfaceY, texture2D(colortex1, texcoord).a);
+        }
 #endif
 #if WATER_REFLECTIONS > 0
         // gbuffers_water already shows the sky in the water: where the ray finds the scene, swap the one for the
@@ -151,6 +224,13 @@ void main() {
     color += volumetricLight(viewPosition(texcoord, depth0));
 #endif
     if (isEyeInWater == 1) {
+#if !defined NETHER && !defined END
+        // Seen from inside the water, everything solid is under it; the surface is taken to be just above the eye.
+        if (depth1 < 1.0 && !water) {
+            color += color * causticLight(viewPosition(texcoord, depth1), cameraPosition.y + 1.0,
+                texture2D(colortex1, texcoord).a);
+        }
+#endif
         // Water takes red out of the light first, then green: far things turn blue-green before they fade.
         float d = length(viewPosition(texcoord, depth0));
         color *= exp(-d * vec3(0.12, 0.035, 0.025));

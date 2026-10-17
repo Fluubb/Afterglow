@@ -32,17 +32,57 @@ vec2 waveLayer(vec2 p, mat2 turn, float frequency, float amplitude, vec2 drift) 
     return (n.yz * turn) * frequency * amplitude;
 }
 
+// Rings spreading from where raindrops land: one drop at a time in each cell of two offset grids, at a random place
+// and moment. The slope of each ring points away from its centre.
+vec2 rainRipples(vec2 p) {
+    vec2 slope = vec2(0.0);
+    for (int layer = 0; layer < 2; layer++) {
+        vec2 q = p * 1.3 + float(layer) * vec2(0.37, 0.71);
+        vec2 cell = floor(q);
+        float seed = waveHash(cell + float(layer) * 17.0);
+        vec2 centre = vec2(waveHash(cell + 3.1), waveHash(cell + 7.7)) * 0.5 + 0.25;
+        vec2 d = fract(q) - centre;
+        float r = length(d);
+        float age = fract(frameTimeCounter * 0.8 + seed);
+        float ring = r - age * 0.45;
+        float wave = sin(ring * 45.0) * exp(-ring * ring * 150.0) * (1.0 - age);
+        slope += d / max(r, 0.001) * wave;
+    }
+    return slope * 0.25;
+}
+
 vec2 waterSlope(vec3 worldPos, float distance) {
+    vec2 p = worldPos.xz;
+    vec2 slope = vec2(0.0);
 #ifdef WAVING_WATER
     float t = frameTimeCounter;
-    vec2 p = worldPos.xz;
-    vec2 slope = waveLayer(p, mat2(0.8, 0.6, -0.6, 0.8), 0.32, 0.20, vec2(0.21, 0.13) * t);
+    slope = waveLayer(p, mat2(0.8, 0.6, -0.6, 0.8), 0.32, 0.20, vec2(0.21, 0.13) * t);
     slope += waveLayer(p, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t);
     slope += waveLayer(p, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t);
-    return slope * (1.0 + rainStrength) / (1.0 + distance * 0.025);
-#else
-    return vec2(0.0);
+    slope *= (1.0 + rainStrength) / (1.0 + distance * 0.025);
 #endif
+    return slope;
+}
+
+// The slope the rain's rings add to the water's top.
+vec2 rippleSlope(vec3 worldPos, float distance) {
+    // Further than this the rings are smaller than a pixel and would only flicker.
+    float near = 1.0 - smoothstep(12.0, 32.0, distance);
+    if (rainStrength <= 0.0 || near <= 0.0) {
+        return vec2(0.0);
+    }
+    return rainRipples(worldPos.xz) * rainStrength * near;
+}
+
+// Sunlight focused by the waves onto what lies under the water: a bright network that drifts with them. 0 to about
+// 1.5, around 0.5 on average. p is where the light came through the surface.
+float caustics(vec2 p) {
+    float t = frameTimeCounter;
+    float a = waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + vec2(0.21, 0.13) * t * 1.6).x;
+    float b = waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 1.3 + vec2(-0.37, 0.29) * t * 1.6).x;
+    // Ridges where the noise crosses its middle: thin bright lines, as light gathers along the waves' troughs.
+    float ridges = (1.0 - abs(a * 2.0 - 1.0)) * (1.0 - abs(b * 2.0 - 1.0));
+    return pow(ridges, 3.0) * 2.5;
 }
 
 // The world-space normal of the water's top from its slope.

@@ -30,9 +30,12 @@ void main() {
     bool water = isWater > 0.5;
     // Only the top of the water waves; the sides keep their face normal.
     vec2 slope = vec2(0.0);
-    if (water && abs(n.y) > 0.5) {
+    vec2 ripple = vec2(0.0);
+    bool top = water && abs(n.y) > 0.5;
+    if (top) {
         slope = waterSlope(worldPos, distance);
-        n = waterNormal(slope) * sign(n.y);
+        ripple = rippleSlope(worldPos, distance);
+        n = waterNormal(slope + ripple) * sign(n.y);
     }
     vec3 viewNormal = mat3(gbufferModelView) * n;
     vec3 flatNormal = mat3(gbufferModelView) * normalize(worldNormal);
@@ -73,7 +76,7 @@ void main() {
     vec3 color = shade(body, viewPos, viewNormal, light, 0.0, 0.0);
     float alpha = below ? 0.55 : opacity;
     vec3 v = normalize(viewPos);
-    vec3 calm = calmNormal(viewNormal, flatNormal);
+    vec3 calm = top && !below ? mat3(gbufferModelView) * reflectionNormal(slope, ripple, distance) : viewNormal;
     if (!below) {
         // Foam where the water meets a shore or a block, broken up by the waves.
         float ripple = sin(worldPos.x * 3.1 + frameTimeCounter * 1.3) * sin(worldPos.z * 2.7 - frameTimeCounter * 1.1);
@@ -96,6 +99,6 @@ void main() {
     }
     gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
     gl_FragData[1] = vec4(encodeNormal(calm), light);
-    // The waves' slope for composite's refraction, and the alpha the water was blended with.
-    gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, clamp(slope * 0.5 + 0.5, 0.0, 1.0), alpha);
+    // The alpha the water was blended with, for composite's refraction.
+    gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, 0.0, 0.0, alpha);
 }

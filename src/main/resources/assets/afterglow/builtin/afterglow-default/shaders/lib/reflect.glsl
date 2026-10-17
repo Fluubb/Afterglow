@@ -7,10 +7,12 @@
 #include "/lib/clouds.glsl"
 #endif
 
-// The normal reflections are worked out with: the waves' normal, flattened toward the surface's own. The full waves
-// would throw the reflection around, most of all near the camera; the sun's glint keeps them.
-vec3 calmNormal(vec3 waveNormal, vec3 flatNormal) {
-    return normalize(mix(flatNormal, waveNormal, 0.35));
+// The normal (world space) reflections on the water's top are worked out with: the waves flattened, and more so
+// further away, where small waves seen at a grazing angle would only break the reflection into speckles; the full
+// waves would throw the reflection around (the sun's glint keeps them). The rain's rings stay whole.
+vec3 reflectionNormal(vec2 waveSlope, vec2 rippleSlope, float distance) {
+    vec2 slope = waveSlope * 0.35 / (1.0 + distance * 0.03) + rippleSlope;
+    return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
 // How much of the light the water reflects rather than lets through: Schlick's Fresnel, capped so that a view along

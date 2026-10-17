@@ -147,8 +147,9 @@ What it draws: sun and moon light with soft shadows (sharp where an object meets
 from the High preset up), sky light that falls off under cover, sunlight bounced off the ground, light through leaves,
 light from a block the player holds, a round sun with a glow, a sunset that reddens the low sky, its own drifting
 clouds, light shafts, ambient occlusion, water with drifting waves of layered noise that deepens with depth and glints
-in the sun, with foam at its edges, the sky and clouds and (by screen-space rays) the scene reflected in it and, on
-Ultra, the ground under it bent by the waves, shining metal, glass and ice, wet ground and puddles in the rain, a hurt
+in the sun, with foam at its edges and rings where rain falls on it, the sky and clouds and (by screen-space rays
+that cross the whole screen) the scene reflected in it, sunlight focused by the waves on the ground under it and, on
+Ultra, that ground bent by the waves, shining metal, glass and ice, wet ground and puddles in the rain, a hurt
 flash on mobs, and the Nether and the End in their own fog and light (`world-1` and `world1` hold small wrappers that
 define `NETHER` or `END` around the programs in `program/`). Hot, dry biomes have a warmer haze and cold ones clearer
 air. Nothing it draws relies on the temporal upscaler to hide noise: its first deferred pass works out ambient
