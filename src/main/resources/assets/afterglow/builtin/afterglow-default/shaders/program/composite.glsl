@@ -89,11 +89,43 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
                 }
                 uv = s0 + d * b;
                 float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-                return vec4(texture2D(colortex0, uv).rgb, smoothstep(0.0, 0.06, edge));
+                vec3 seen = texture2D(colortex0, uv).rgb;
+                // A ray that meets a surface from behind (the underside of a ledge at eye height, whose top is what
+                // the screen shows) sees a side that is not on screen and lies in its own shade: darken it rather than
+                // show the lit side. Where water lies over the hit, colortex1 holds the water's normal instead.
+                bool underWater = floor(texture2D(colortex2, uv).r * 255.0 + 0.5) == float(MAT_WATER);
+                if (!underWater && dot(decodeNormal(texture2D(colortex1, uv).rg), dir) > 0.1) {
+                    seen *= 0.15;
+                }
+                return vec4(seen, smoothstep(0.0, 0.06, edge));
             }
         }
         previousT = t;
         previousRay = ray;
+    }
+    // The ray left the screen at a side without hitting anything shown. If what the screen shows along that side is
+    // solid and not far behind the ray (a cliff that runs on past the edge), the ray most likely meets it: carry its
+    // colour on. Read at several points along the edge, so where the edge passes from land to sky the reflection
+    // fades instead of breaking off in a line. The top edge is left alone: above it is mostly sky.
+    vec2 exitUv = s0 + d * tMax;
+    bool side = abs(exitUv.x - 0.5) > 0.499;
+    if (tMax < 1.0 && side) {
+        vec3 sum = vec3(0.0);
+        float found = 0.0;
+        for (int i = -3; i <= 3; i++) {
+            vec2 uv = clamp(vec2(exitUv.x, exitUv.y + float(i) * 0.02), 0.002, 0.998);
+            uv.x = clamp(uv.x, 0.004, 0.996);
+            float raw = texture2D(depthtex1, uv).r;
+            float scene = linearDepth(raw);
+            if (raw < 1.0 && scene > 1.5) {
+                float w = 1.0 - smoothstep(0.0, 0.5, max(scene - previousRay, 0.0) / scene);
+                sum += texture2D(colortex0, uv).rgb * w;
+                found += w;
+            }
+        }
+        if (found > 0.0) {
+            return vec4(sum / found, 0.8 * found / 7.0);
+        }
     }
     return vec4(0.0);
 }
@@ -101,23 +133,27 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
 
 #if !defined NETHER && !defined END
 // How much the sunlight the waves focus brightens the ground under the water at groundView, or dims it between the
-// bright lines, as a share of its light: below 0 dims. surfaceY is the water's height there (world space).
-float causticLight(vec3 groundView, float surfaceY, float skyLight) {
-    vec3 ground = (gbufferModelViewInverse * vec4(groundView, 1.0)).xyz + cameraPosition;
-    float below = surfaceY - ground.y;
+// bright lines, as a share of its light: below 0 dims. normal is the ground's (view space); below is how deep under
+// the surface it lies.
+float causticLight(vec3 groundView, vec3 normal, float below, float skyLight) {
     if (below <= 0.0) {
         return 0.0;
     }
-    // Where the light that reaches this point came through the surface.
+    vec3 ground = (gbufferModelViewInverse * vec4(groundView, 1.0)).xyz + cameraPosition;
+    // The pattern is cast along the light from a fixed height, so it stays put on the world wherever the camera is
+    // and lies the same way on the floor and up the faces it reaches.
     vec3 l = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    vec2 entry = ground.xz + l.xz / max(l.y, 0.25) * below;
+    vec2 entry = ground.xz + l.xz / max(l.y, 0.25) * (64.0 - ground.y);
 #ifdef SHADOWS
     float sun = sunVisible(groundView);
 #else
     float sun = shadowFromSkyLight(skyLight);
 #endif
-    // None at the very edge, where the water is too thin to focus anything, and fading in deep water.
-    float strength = dayAmount() * (1.0 - rainStrength) * sun * smoothstep(0.0, 0.6, below) * exp(-below * 0.12);
+    // Only on faces the light falls on: a face edge-on to it would stretch the pattern into streaks. None at the
+    // very edge, where the water is too thin to focus anything, and fading in deep water.
+    float facing = smoothstep(0.25, 0.7, dot(normal, normalize(shadowLightPosition)));
+    float strength = dayAmount() * (1.0 - rainStrength) * sun * facing * smoothstep(0.0, 0.6, below)
+        * exp(-below * 0.12);
     return (caustics(entry) - 0.35) * 0.9 * strength;
 }
 #endif
@@ -206,9 +242,11 @@ void main() {
 #if !defined NETHER && !defined END
         // Light focused by the waves on the ground seen through the water: what shows through is the 1 - alpha share.
         if (dot(n, up) > 0.5 && depth1 < 1.0) {
-            float surfaceY = (gbufferModelViewInverse * vec4(viewPos, 1.0)).y + cameraPosition.y;
-            color += color * (1.0 - surface.a)
-                * causticLight(viewPosition(texcoord, depth1), surfaceY, texture2D(colortex1, texcoord).a);
+            // colortex1 holds the water's own values here; the ground's normal is not known, so it is taken as
+            // facing up, as a lake's floor mostly does.
+            vec3 groundView = viewPosition(texcoord, depth1);
+            float below = (gbufferModelViewInverse * vec4(viewPos - groundView, 0.0)).y;
+            color += color * (1.0 - surface.a) * causticLight(groundView, up, below, data.a);
         }
 #endif
 #if WATER_REFLECTIONS > 0
@@ -225,10 +263,12 @@ void main() {
 #endif
     if (isEyeInWater == 1) {
 #if !defined NETHER && !defined END
-        // Seen from inside the water, everything solid is under it; the surface is taken to be just above the eye.
+        // Seen from inside the water, everything solid is under it. How deep is not known here: the sky light,
+        // which water takes down a level a block, stands in for it.
         if (depth1 < 1.0 && !water) {
-            color += color * causticLight(viewPosition(texcoord, depth1), cameraPosition.y + 1.0,
-                texture2D(colortex1, texcoord).a);
+            vec4 ground = texture2D(colortex1, texcoord);
+            color += color * causticLight(viewPosition(texcoord, depth1), decodeNormal(ground.rg),
+                1.0 + (1.0 - ground.a) * 15.0, ground.a);
         }
 #endif
         // Water takes red out of the light first, then green: far things turn blue-green before they fade.

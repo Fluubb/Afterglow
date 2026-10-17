@@ -41,12 +41,15 @@ void main() {
     }
     vec3 viewNormal = mat3(gbufferModelView) * n;
     vec3 flatNormal = mat3(gbufferModelView) * normalize(worldNormal);
-    // Seen from below (from inside the water), the surface faces the camera the other way and shows no sky.
-    bool below = dot(flatNormal, viewPos) > 0.0;
-    if (below) {
+    // A face seen from behind is turned to face the camera.
+    bool away = dot(flatNormal, viewPos) > 0.0;
+    if (away) {
         viewNormal = -viewNormal;
         flatNormal = -flatNormal;
     }
+    // Seen from below (from inside the water): a face seen from behind, or the copy of the top the game draws facing
+    // down, which only shows from beneath. It shows no sky reflection and is not deep.
+    bool below = away || normalize(worldNormal).y < -0.5;
     if (!water) {
         vec3 color = shade(albedo.rgb, viewPos, viewNormal, light, 0.0, 0.0);
         float alpha = albedo.a;
@@ -108,8 +111,10 @@ void main() {
         // From inside the water, the surface is a window onto the world above only within about 49 degrees of
         // straight up; further out it reflects the water itself back (total internal reflection).
         float window = smoothstep(0.6, 0.72, max(dot(-v, viewNormal), 0.0));
-        color = underwaterColor(light.y);
-        alpha = mix(1.0, 0.2, window);
+        // In the window the light coming down through the surface is bright and scattered: the world above shows
+        // through a pale veil of it (which also keeps the deep blue of the sky from turning violet).
+        color = underwaterColor(light.y) * mix(1.0, 3.0, window);
+        alpha = mix(1.0, 0.35, window);
     }
     gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
     gl_FragData[1] = vec4(encodeNormal(calm), light);

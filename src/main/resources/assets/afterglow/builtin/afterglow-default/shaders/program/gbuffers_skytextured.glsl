@@ -8,8 +8,10 @@ varying vec3 viewPos;
 /* DRAWBUFFERS:0 */
 void main() {
 #if !defined NETHER && !defined END
-    // The game's square sun is left out: gbuffers_skybasic draws a round one with its glow in its place.
-    if (dot(normalize(viewPos), normalize(sunPosition)) > 0.9) {
+    // The game's square sun is left out: gbuffers_skybasic draws a round one with its glow in its place. The game
+    // draws it on its own path, without the pack's sunPathRotation, 25 degrees from the pack's sun: anything this
+    // program draws in the sun's half of the sky is it (the moon is in the other half).
+    if (dot(normalize(viewPos), normalize(sunPosition)) > 0.5) {
         discard;
     }
 #endif
