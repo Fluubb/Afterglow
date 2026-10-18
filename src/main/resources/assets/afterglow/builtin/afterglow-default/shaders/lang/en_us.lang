@@ -169,7 +169,8 @@ option.VIGNETTE=Vignette
 option.VIGNETTE.comment=Darkens the corners of the picture.
 
 option.TONEMAP=Tone Curve
-option.TONEMAP.comment=How bright light is fitted to the screen. Filmic is rich and warm. Neutral keeps hues in strong light and turns it white. Punchy is Neutral with more contrast and colour. True Colour leaves colours as they are until the very brightest.
+option.TONEMAP.comment=How bright light is fitted to the screen. Soft is close to the game's own look, with readable shade and gentle highlights. Filmic is rich and warm. Neutral keeps hues in strong light and turns it white. Punchy is Neutral with more contrast and colour. True Colour leaves colours as they are until the very brightest.
+value.TONEMAP.4=Soft
 value.TONEMAP.0=Filmic
 value.TONEMAP.1=Neutral
 value.TONEMAP.2=Punchy

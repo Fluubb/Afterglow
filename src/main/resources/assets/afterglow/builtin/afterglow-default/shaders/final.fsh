@@ -17,6 +17,24 @@ vec3 acesFit(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+// Soft: Timothy Lottes's curve as Complementary Reimagined shapes it (contrast 1.05, mid grey 0.25 kept, rolling off
+// up to 8), close to how the game itself looks. The darkest colours mostly skip the curve so shade stays readable and
+// keeps its colour, they lose a quarter of their saturation, and the very brightest drift toward white. The rest
+// gains a little colour.
+vec3 soft(vec3 color) {
+    const float b = 0.9190385;
+    const float c = 0.7186597;
+    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    vec3 shaped = pow(color, vec3(1.05));
+    vec3 toned = shaped / (shaped * b + c);
+    float dark = smoothstep(0.1, 0.0, luma);
+    toned = mix(toned, color, dark * 0.75);
+    toned = mix(toned, vec3(1.0), smoothstep(0.0, 16.0, luma));
+    // A little colour back over the whole range, as Complementary adds after its curve.
+    float grey = dot(toned, vec3(0.299, 0.587, 0.114));
+    return max(mix(vec3(grey), toned, 1.05 - dark * 0.3), 0.0);
+}
+
 // AgX, as fitted by Benjamin Wrensch: hues stay put and bright colours turn white instead of more saturated. punchy
 // is his "punchy" look, applied before leaving AgX's space: more contrast and colour.
 vec3 agx(vec3 x, bool punchy) {
@@ -124,7 +142,8 @@ void main() {
     }
     // Contrast around mid grey, on brightness so colours keep their ratios: shade goes deeper, light brighter.
     float lin = dot(color, LUMA);
-    float k = 1.08 + agColorMix.z;
+    // Soft has its own gentle contrast; the others get a little more.
+    float k = (agTonemap > 3.5 ? 1.0 : 1.08) + agColorMix.z;
     color *= min(pow(max(lin, 1e-6) / 0.18, k - 1.0), 8.0);
 
     if (agTonemap < 0.5) {
@@ -136,8 +155,10 @@ void main() {
         color = mix(vec3(toned), color, 1.04 + 0.12 * smoothstep(0.35, 0.9, toned));
     } else if (agTonemap < 2.5) {
         color = agx(color * 1.4, true);
-    } else {
+    } else if (agTonemap < 3.5) {
         color = neutral(color * 0.9);
+    } else {
+        color = soft(color);
     }
     color = clamp(color, 0.0, 1.0);
 

@@ -64,7 +64,7 @@ const int colortex0Format = R11F_G11F_B10F;
 #define GRADE_GAIN 1.0 // [0.6 0.7 0.8 0.85 0.9 0.95 1.0 1.05 1.1 1.15 1.2 1.3 1.4]
 #define VIGNETTE 0.25 // [0.0 0.25 0.5 0.75 1.0]
 #define BLOOM_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
-#define TONEMAP 0 // [0 1 2 3]
+#define TONEMAP 4 // [4 0 1 2 3]
 // Colour grading.
 #define LOOK 0 // [0 1 2 3 4 5 6]
 #define LOOK_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
@@ -82,7 +82,7 @@ const int colortex0Format = R11F_G11F_B10F;
 #define METERING 1 // [0 1 2]
 #define ADAPT_STRENGTH 0.7 // [0.0 0.25 0.5 0.6 0.7 0.8 0.9 1.0]
 #define ADAPT_SPEED 1.0 // [0.25 0.5 1.0 2.0 4.0]
-#define EXPOSURE_BRIGHTEN 0.75 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0]
+#define EXPOSURE_BRIGHTEN 0.25 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0]
 #define EXPOSURE_DARKEN 1.5 // [0.0 0.5 1.0 1.5 2.0 3.0]
 #define WATER_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define WATER_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]

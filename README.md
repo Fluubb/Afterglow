@@ -162,7 +162,8 @@ meters a histogram of the picture (whole, centre-weighted or a spot), leaves out
 the sun and glowing blocks, and goes only part of the way to its target, within limits in stops, so a dark place stays
 darker than a bright one; in dim scenes the dim parts of the picture fade toward a cool grey, as the eye sees at night.
 The Colour Grading page starts from a look (Natural, Vivid, Warm Film, Cool, Faded, Moody, Black and White) that is
-folded into its own sliders, and has four tone curves (Filmic ACES, Neutral and Punchy AgX, True Colour as Khronos PBR
+folded into its own sliders, and has five tone curves (Soft, the default, Lottes's curve as Complementary Reimagined shapes it, with
+readable shade and gentle highlights; Filmic ACES, Neutral and Punchy AgX, True Colour as Khronos PBR
 Neutral), white balance and tint in the eye's LMS colours, contrast on brightness so hues keep, saturation, vibrance,
 lift/gamma/gain, and split toning. Quality has Clouds (none, the game's, Afterglow's), Ambient Occlusion and Light
 Shafts besides shadows, reflections and bloom.
