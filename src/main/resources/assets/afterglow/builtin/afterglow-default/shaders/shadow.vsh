@@ -13,6 +13,7 @@ attribute vec4 mc_midTexCoord;
 attribute vec3 at_midBlock;
 uniform int renderStage;
 uniform mat4 shadowModelViewInverse;
+uniform sampler2D gtexture;
 
 // Puts the face this vertex belongs to into the copy of the world (lib/voxels.glsl), with its block. Only terrain,
 // and only faces on the outside of their block's cell: a torch, a flower or the top of a slab has no face there and
@@ -35,6 +36,12 @@ void storeVoxel(int material) {
     vec3 centre = mat3(shadowModelViewInverse) * centreView + shadowModelViewInverse[3].xyz;
     ivec3 cell = voxelOf(centre);
     if (!inVolume(cell)) {
+        return;
+    }
+    // A grass block's side is drawn twice on the same face: the side, then a tinted overlay that is see-through but
+    // for its fringe. Only one can be the face's record, and it must be the side, as Complementary keeps it: an overlay
+    // is told by the middle of its tile being clear. Leaves are see-through in places by nature and stay.
+    if (material != MAT_LEAVES && textureLod(gtexture, mc_midTexCoord.xy, 0.0).a < 0.5) {
         return;
     }
     vec2 halfTile = abs(gl_MultiTexCoord0.xy - mc_midTexCoord.xy);

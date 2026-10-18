@@ -36,6 +36,10 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
     ivec3 cell = ivec3(floor(origin));
     vec3 tNext = ((vec3(cell) + max(dirSign, 0.0)) - origin) * invDir;
     int axis = -1;
+    // Whether the ray reached this cell from an open one (or through the clear part of a leaf). A face between two
+    // stored cells is never drawn, so its record is left over from another frame and another place: such faces are
+    // passed by. The cell the ray starts in counts as where it came from.
+    bool cameFromOpen = voxelEmpty(cell);
     for (int i = 0; i < 256; i++) {
         if (!inVolume(cell)) {
             return vec4(0.0);
@@ -49,13 +53,15 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
             t = tOut;
             cell = ivec3(floor(origin + dir * (t + 1e-3)));
             tNext = ((vec3(cell) + max(dirSign, 0.0)) - origin) * invDir;
+            cameFromOpen = true;
             if (length((origin + dir * t - toVoxel).xz) > reach) {
                 return vec4(0.0);
             }
             continue;
         }
         uint stored = axis < 0 ? 0u : texelFetch(voxel_sampler, cell, 0).r;
-        if (stored != 0u) {
+        bool openHere = axis < 0 ? cameFromOpen : stored == 0u;
+        if (stored != 0u && cameFromOpen) {
             ivec3 normal = ivec3(0);
             normal[axis] = -int(dirSign[axis]);
             VoxelFace face = unpackFace(voxelFaces.faces[faceIndex(cell, normal)]);
@@ -77,7 +83,7 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
                     float emission = material == MAT_LIGHT ? 1.0 : material == MAT_LIGHT_FAINT ? 0.4 : 0.0;
                     vec3 hitView = (gbufferModelView * vec4(player, 1.0)).xyz;
                     vec3 normalView = mat3(gbufferModelView) * vec3(normal);
-                    vec3 color = shade(albedo, hitView, normalView, face.light, material == MAT_LEAVES ? 0.5 : 0.0,
+                    vec3 color = shade(albedo, hitView, normalView, lightLevels(face.light), material == MAT_LEAVES ? 0.5 : 0.0,
                         emission);
                     // A little darker in the corner of the open cell in front, beside the two nearest blocks there.
                     ivec3 front = cell + normal;
@@ -95,8 +101,11 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
                         * smoothstep(0.0, 8.0, float(VOXEL_SIZE.y / 2) - abs(player.y));
                     return vec4(color, shown);
                 }
+                // The clear part of a leaf: the ray goes on, and the next face it meets was drawn.
+                openHere = true;
             }
         }
+        cameFromOpen = openHere;
         // On to the next cell along the ray.
         axis = tNext.x < tNext.y ? (tNext.x < tNext.z ? 0 : 2) : (tNext.y < tNext.z ? 1 : 2);
         t = tNext[axis];

@@ -144,6 +144,24 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theWorldCopyKeepsTheBlockSideUnderAnOverlay() throws Exception {
+        // A grass block's side is drawn twice on the same face: the side, then a mostly see-through overlay. Only the
+        // side goes into the copy, or the overlay could win and leave the hillside see-through in reflections.
+        String shadow = compile(Map.of()).shadowProgram().vertexSource();
+        // The pack's gtexture is the game's Sampler0 by the time the program is compiled.
+        assertTrue(shadow.contains("textureLod(Sampler0, mc_midTexCoord.xy, 0.0).a"), "the copy skips see-through overlays");
+    }
+
+    @Test
+    void worldHitsAreLitLikeTheBlockOnScreen() throws Exception {
+        String composite = compositeSource(Map.of());
+        assertTrue(composite.contains("lightLevels(face.light)"), "the stored lightmap read as the gbuffers read it");
+        // Faces between two stored cells are never drawn, so their records are left from other frames: a ray only
+        // meets a face coming from an open (or see-through) cell.
+        assertTrue(composite.contains("cameFromOpen"), "no hits on faces between two stored cells");
+    }
+
+    @Test
     void theCloudsOptionChoosesWhoseCloudsAreDrawn() throws Exception {
         assertTrue(compile(Map.of()).settings().cloudsOff(), "Afterglow's clouds replace the game's");
         assertFalse(compile(Map.of("CLOUDS", "1")).settings().cloudsOff(), "the game's own clouds");
