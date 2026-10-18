@@ -173,7 +173,12 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     vec3 direct = directLight();
     vec3 l = normalize(shadowLightPosition);
     float nl = dot(normal, l);
-    float diffuse = mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
+    // Plants (sss 1) are lit mostly as the ground they grow from, as if they faced up, and a little from either side
+    // since light passes through a leaf: lit by their own blades alone, they stood out bright on slopes the sun
+    // has left. The hand and particles (sss 0.5) keep a soft wrap.
+    float nlUp = max(dot(normalize(upPosition), l), 0.0);
+    float diffuse = sss > 0.75 ? mix(nlUp, 0.35 + 0.65 * abs(nl), 0.3)
+        : mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
     // Leaves and grass let light through: seen against the sun they glow.
     float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8 * agAirMix.w;
     float skyAccess = smoothstep(0.05, 0.35, light.y);
