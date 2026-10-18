@@ -24,6 +24,12 @@ vec3 applyFog(vec3 color, vec3 viewPos) {
     float density = agFogDensity * (0.0008 + 0.008 * rainStrength) * (1.0 + 0.4 * agHot - 0.3 * agCold);
 #endif
     float amount = 1.0 - exp(-d * density);
+#if !defined NETHER && !defined END
+    // Aerial haze, growing with the square of the distance as Complementary Reimagined's does, and closer in at short
+    // render distances: far hills soften into the air instead of showing every block side and plant on them.
+    float reach = d * 0.0055 * agFogDensity * max(1.0, 192.0 / max(far, 1.0)) * (1.0 + 0.4 * agHot - 0.3 * agCold);
+    amount = max(amount, 1.0 - exp(-reach * reach));
+#endif
     amount = max(amount, smoothstep(far * 0.72, far, d));
     vec3 fog = fogColorTo(viewPos / d) * agFogTint;
 #if !defined NETHER && !defined END
