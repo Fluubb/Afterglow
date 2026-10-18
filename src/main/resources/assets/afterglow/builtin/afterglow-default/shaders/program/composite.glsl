@@ -88,7 +88,10 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
                     }
                 }
                 uv = s0 + d * b;
-                float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+                // Faded near the top and bottom only, where a ray that misses goes on into what the screen does not
+                // show. At the sides a miss carries the edge's colour on (below), so a hit there is shown in full and
+                // the reflection reaches the screen's edge.
+                float edge = min(uv.y, 1.0 - uv.y);
                 vec3 seen = texture2D(colortex0, uv).rgb;
                 // A ray that meets a surface from behind (the underside of a ledge at eye height, whose top is what
                 // the screen shows) sees a side that is not on screen and lies in its own shade: darken it rather than
@@ -103,22 +106,25 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
         previousT = t;
         previousRay = ray;
     }
-    // The ray left the screen at a side without hitting anything shown. If what the screen shows along that side is
-    // solid and not far behind the ray (a cliff that runs on past the edge), the ray most likely meets it: carry its
-    // colour on. Read at several points along the edge, so where the edge passes from land to sky the reflection
-    // fades instead of breaking off in a line. The top edge is left alone: above it is mostly sky.
+    // The ray left the screen without hitting anything shown. If what the screen shows along that edge is solid and
+    // not far behind the ray (a cliff that runs on past the edge), the ray most likely meets it: carry its colour on.
+    // Read at several points along the edge, so where the edge passes from land to sky the reflection fades instead
+    // of breaking off in a line. Sky along the edge is not solid, so a ray out into open sky still shows the sky.
     vec2 exitUv = s0 + d * tMax;
     bool side = abs(exitUv.x - 0.5) > 0.499;
-    if (tMax < 1.0 && side) {
+    if (tMax < 1.0) {
+        vec2 along = side ? vec2(0.0, 0.02) : vec2(0.02, 0.0);
         vec3 sum = vec3(0.0);
         float found = 0.0;
         for (int i = -3; i <= 3; i++) {
-            vec2 uv = clamp(vec2(exitUv.x, exitUv.y + float(i) * 0.02), 0.002, 0.998);
-            uv.x = clamp(uv.x, 0.004, 0.996);
+            vec2 uv = clamp(exitUv + along * float(i), 0.004, 0.996);
             float raw = texture2D(depthtex1, uv).r;
             float scene = linearDepth(raw);
             if (raw < 1.0 && scene > 1.5) {
-                float w = 1.0 - smoothstep(0.0, 0.5, max(scene - previousRay, 0.0) / scene);
+                // Land far beyond the ray still most likely stands in its way further on (a hill that rises past
+                // the edge): it counts, a little less, so the reflection does not break off where the edge passes
+                // from a near cliff to a far hill.
+                float w = 1.0 - 0.4 * smoothstep(0.0, 0.5, max(scene - previousRay, 0.0) / scene);
                 sum += texture2D(colortex0, uv).rgb * w;
                 found += w;
             }
