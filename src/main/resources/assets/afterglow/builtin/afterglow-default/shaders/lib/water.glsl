@@ -55,11 +55,12 @@ vec2 waveSlopeAt(vec2 p, float t, float distance) {
     // The smaller the waves, the nearer they fade out: far away they are smaller than a pixel and would only
     // shimmer, and far water reads as a calm mirror.
     vec2 slope = waveLayer(p, mat2(0.8, 0.6, -0.6, 0.8), 0.32, 0.20, vec2(0.21, 0.13) * t);
-    float middle = 1.0 - smoothstep(48.0, 128.0, distance);
+    // The surface style sets how much the smaller layers add.
+    float middle = (1.0 - smoothstep(48.0, 128.0, distance)) * agWaterLook.w;
     if (middle > 0.0) {
         slope += waveLayer(p, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
     }
-    float small = 1.0 - smoothstep(16.0, 48.0, distance);
+    float small = (1.0 - smoothstep(16.0, 48.0, distance)) * agWaterLook.w;
     if (small > 0.0) {
         slope += waveLayer(p, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t) * small;
     }
@@ -72,16 +73,18 @@ vec2 waveSlopeAt(vec2 p, float t, float distance) {
 vec2 waterSlope(vec3 worldPos, float distance, vec2 flow) {
 #ifdef WAVING_WATER
     float t = frameTimeCounter * agWaterMix.w;
-    vec2 p = worldPos.xz;
+    // Wider waves are the same waves stretched: their slope falls by as much as they widen, and rises with height.
+    vec2 p = worldPos.xz / agWaterStyle.z;
+    float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z;
     if (dot(flow, flow) < 0.0001) {
-        return waveSlopeAt(p, t, distance) * agWaterMix.z;
+        return waveSlopeAt(p, t, distance) * height;
     }
     float phase = fract(t * 0.3);
     float other = fract(t * 0.3 + 0.5);
     vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, distance);
     vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, distance);
     // Running water is choppier.
-    return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow)) * agWaterMix.z;
+    return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow)) * height;
 #else
     return vec2(0.0);
 #endif
@@ -107,6 +110,8 @@ vec2 rippleSlope(vec3 worldPos, float distance) {
 // where the light came through the surface.
 float causticRidges(vec2 p) {
     float t = frameTimeCounter * agWaterMix.w;
+    // Wider waves focus wider nets of light.
+    p /= sqrt(agWaterStyle.z);
     float a = waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + vec2(0.21, 0.13) * t * 1.6).x;
     float b = waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 1.3 + vec2(-0.37, 0.29) * t * 1.6).x;
     // Ridges where the noise crosses its middle.

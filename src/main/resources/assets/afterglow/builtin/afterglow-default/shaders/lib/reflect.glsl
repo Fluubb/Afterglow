@@ -15,11 +15,11 @@ vec3 reflectionNormal(vec2 waveSlope, vec2 rippleSlope, float distance) {
     return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
-// How much of the light the water reflects rather than lets through: Schlick's Fresnel, capped so that a view along
-// the surface still shows some of the water's own colour instead of turning it into a mirror.
+// How much of the light the water reflects rather than lets through: Schlick's Fresnel, capped (by the surface style)
+// so that a view along the surface still shows some of the water's own colour instead of turning it into a mirror.
 float waterFresnel(vec3 viewDir, vec3 normal) {
     float f = 0.02 + 0.98 * pow(1.0 - max(dot(-viewDir, normal), 0.0), 5.0);
-    return min(f, 0.6) * agWaterMix.x;
+    return min(f, agWaterLook.z) * agWaterMix.x;
 }
 
 // The sky seen in a direction (view space), with Afterglow's clouds in it, dimmed where little sky light reaches.

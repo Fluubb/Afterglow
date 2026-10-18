@@ -103,6 +103,13 @@ const int colortex0Format = R11F_G11F_B10F;
 #define CAUSTICS_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
 #define WAVE_HEIGHT 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
 #define WAVE_SPEED 1.0 // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+// Surface style: 1 glass (clear, the game's texture as streaks, wide shallow waves), 2 vivid (no texture, coloured by
+// depth, finer waves), 0 pillow (soft rounded waves through a deep colour).
+#define WATER_STYLE 1 // [1 2 0]
+#define WATER_TEXTURE 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define WATER_CLARITY 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0 3.0]
+#define WAVE_WIDTH 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0 3.0]
+#define WATER_FOAM 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
 #define UNDERWATER_SHAFTS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
 #define UNDERWATER_MOTES 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0]
 #define UNDERWATER_VISIBILITY 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]

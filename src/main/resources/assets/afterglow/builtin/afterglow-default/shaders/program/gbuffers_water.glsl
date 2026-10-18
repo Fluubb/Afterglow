@@ -75,9 +75,26 @@ void main() {
     vec2 screen = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
     vec4 ground = gbufferProjectionInverse * vec4(vec3(screen, texture2D(depthtex1, screen).r) * 2.0 - 1.0, 1.0);
     float thickness = below ? 0.0 : max(length(ground.xyz / ground.w) - distance, 0.0);
-    float opacity = mix(0.12, 1.0, 1.0 - exp(-thickness * 0.32));
+    // Clearer water (agWaterStyle.y) lets more through and closes up further down.
+    float opacity = mix(0.12 / agWaterStyle.y, 1.0, 1.0 - exp(-thickness * 0.32 / agWaterStyle.y));
 
-    vec3 body = mix(albedo.rgb, DEEP_WATER, 0.85) * agWaterTint;
+    // Its colour by surface style. Pillow: the game's texture showing faintly through the deep colour. Glass: the
+    // deep colour lightly, with the texture's bright streaks drawn on the surface below. Vivid: no texture, turquoise
+    // where it is shallow and the deep colour where it is deep, both of the biome's water colour.
+    vec3 hue = pow(tint.rgb, vec3(2.2));
+    float streaks = 0.0;
+    vec3 body;
+    if (agWaterLook.x < 0.5) {
+        body = mix(albedo.rgb, DEEP_WATER, 1.0 - 0.15 * agWaterStyle.x);
+    } else if (agWaterLook.x < 1.5) {
+        // A light tint of the biome's own water colour (the game's blue), barely darkened.
+        body = mix(DEEP_WATER, hue * 0.09, 0.7);
+        float texel = dot(pow(texture2D(gtexture, texcoord).rgb, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
+        streaks = smoothstep(0.42, 0.8, texel) * agWaterStyle.x * (1.0 - smoothstep(16.0, 64.0, distance));
+    } else {
+        body = mix(hue * vec3(0.05, 0.16, 0.17), DEEP_WATER, 1.0 - exp(-thickness * 0.3));
+    }
+    body *= agWaterTint;
     vec3 color = shade(body, viewPos, viewNormal, light, 0.0, 0.0);
     float alpha = below ? 0.55 : opacity;
     vec3 v = normalize(viewPos);
@@ -92,10 +109,17 @@ void main() {
         float lines = smoothstep(0.82, 0.95, crest) * (1.0 - smoothstep(0.92, 1.0, crest))
             * smoothstep(0.35, 0.65, waveNoise(worldPos.xz * 0.8 + frameTimeCounter * 0.1).x)
             * (1.0 - smoothstep(0.3, 1.4, thickness));
-        float foam = max(edge, lines * 0.7) * smoothstep(0.5, 0.9, abs(n.y)) * (1.0 - smoothstep(24.0, 48.0, distance));
+        float foam = max(edge, lines * 0.7) * smoothstep(0.5, 0.9, abs(n.y)) * (1.0 - smoothstep(24.0, 48.0, distance))
+            * agWaterLook.y;
         vec3 foamColor = shade(vec3(0.8), viewPos, mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0), light, 0.0, 0.0);
-        color = mix(color, foamColor, foam * 0.6);
-        alpha = max(alpha, foam * 0.6);
+        color = mix(color, foamColor, min(foam * 0.6, 1.0));
+        alpha = max(alpha, min(foam * 0.6, 1.0));
+        if (streaks > 0.0) {
+            // Glass: the texture's light streaks, pale and of the water's colour, lie on the surface.
+            vec3 streakColor = shade(mix(hue, vec3(1.0), 0.6) * 0.6 * agWaterTint, viewPos, viewNormal, light, 0.0, 0.0);
+            color = mix(color, streakColor, streaks * 0.35);
+            alpha = max(alpha, streaks * 0.35);
+        }
 
         // In light blended over what is behind: the water's own colour where it is not reflecting, the sky (with
         // its clouds) where it is, and the sun's glint. What is reflected is not seen through, so the reflection
