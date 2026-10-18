@@ -125,6 +125,33 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theReflectionsOptionChoosesScreenWorldOrBoth() throws Exception {
+        for (String value : java.util.List.of("0", "1", "2", "3")) {
+            compile(Map.of("REFLECTIONS", value));
+        }
+        for (String steps : java.util.List.of("16", "40")) {
+            compile(Map.of("SCREEN_REFLECTION_STEPS", steps));
+        }
+        for (String range : java.util.List.of("64", "96", "128", "192")) {
+            compile(Map.of("WORLD_REFLECTION_RANGE", range));
+        }
+        PackScreens screens = PackScreens.parse(properties());
+        assertEquals("3", screens.profile("HIGH").get("REFLECTIONS"));
+        assertEquals("96", screens.profile("HIGH").get("WORLD_REFLECTION_RANGE"));
+        assertEquals("3", screens.profile("ULTRA").get("REFLECTIONS"));
+        assertEquals("128", screens.profile("ULTRA").get("WORLD_REFLECTION_RANGE"));
+        assertEquals("1", screens.profile("MEDIUM").get("REFLECTIONS"));
+        assertEquals("0", screens.profile("LOW").get("REFLECTIONS"));
+        assertEquals("0", screens.profile("POTATO").get("REFLECTIONS"));
+        // The old option mixed on and off with quality; its saved values must not be read as the new ones.
+        try (PackFiles files = PackFiles.open(PACK)) {
+            for (String path : files.listFiles()) {
+                assertFalse(files.read(path).orElse("").contains("WATER_REFLECTIONS"), path + " still names WATER_REFLECTIONS");
+            }
+        }
+    }
+
+    @Test
     void hasItsOwnWater() throws Exception {
         PackCompiler.CompiledPack compiled = compile(Map.of());
         assertTrue(compiled.gbufferPrograms().stream().anyMatch(p -> p.programName().equals("gbuffers_water")),

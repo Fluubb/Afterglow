@@ -37,7 +37,7 @@ float linearDepth(float depth) {
         / (gbufferProjectionInverse[2].w * z + gbufferProjectionInverse[3].w);
 }
 
-#if WATER_REFLECTIONS > 0
+#if REFLECTIONS > 0
 // How far from the screen's middle, in screen widths and heights, a ray is followed: a little past the edge, where
 // the edge's own pixels are read, so the fade toward the edge ends beyond it rather than on it. Off the screen there
 // is nothing to reflect: a ray that gets this far is a miss and shows the sky. As Complementary Reimagined does.
@@ -68,7 +68,7 @@ float edgeFade(vec2 uv, vec3 seen) {
 // passes far behind something has gone past it, not into it, and goes on; how far counts as far grows with the
 // distance, as Minecraft's land is solid behind what the screen shows. Alpha 0 when nothing is hit.
 vec4 screenReflection(vec3 viewPos, vec3 dir) {
-    const int STEPS = WATER_REFLECTIONS == 1 ? 16 : 40;
+    const int STEPS = SCREEN_REFLECTION_STEPS;
     float reach = far * 2.0;
     if (dir.z > 0.0) {
         // Toward the camera: stop short of the near plane.
@@ -209,7 +209,7 @@ void main() {
     float depth1 = texture2D(depthtex1, texcoord).r;
     float material = floor(texture2D(colortex2, texcoord).r * 255.0 + 0.5);
     bool water = material == float(MAT_WATER) && depth0 < depth1 + 0.00001;
-#if WATER_REFLECTIONS > 0
+#if REFLECTIONS > 0
     // Puddles reflect the scene too: deferred found the same puddles from the same values.
     if (!water && wetness > 0.0 && depth0 == depth1 && depth0 < 1.0) {
         vec4 data = texture2D(colortex1, texcoord);
@@ -270,7 +270,7 @@ void main() {
             color += color * (1.0 - surface.a) * causticLight(groundView, up, below, data.a);
         }
 #endif
-#if WATER_REFLECTIONS > 0
+#if REFLECTIONS > 0
         // gbuffers_water already shows the sky in the water: where the ray finds the scene, swap the one for the
         // other, by the same amount.
         vec3 v = normalize(viewPos);

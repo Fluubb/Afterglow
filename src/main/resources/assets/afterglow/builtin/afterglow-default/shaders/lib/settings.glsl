@@ -17,7 +17,9 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define SHADOW_TAPS 8 // [1 4 8 16]
 #define RENDER_SCALE 1.0 // [0.5 0.67 0.75 1.0]
 #define TAAU_SHARPNESS 0.25 // [0.0 0.25 0.5 0.75 1.0]
-#define WATER_REFLECTIONS 2 // [0 1 2]
+#define REFLECTIONS 3 // [0 1 2 3]
+#define SCREEN_REFLECTION_STEPS 40 // [16 40]
+#define WORLD_REFLECTION_RANGE 96 // [64 96 128 192]
 //#define WATER_REFRACTION
 #define BLOOM
 #define BLOOM_LEVELS 6 // [4 5 6]
@@ -30,6 +32,11 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
 #if defined NETHER || defined END
 #undef SHADOWS
+#endif
+// World reflections need the pack's images and the shadow pass, which builds their copy of the world; without them
+// World and Screen + World show what Screen does.
+#if REFLECTIONS >= 2 && defined SHADOWS && defined IRIS_FEATURE_CUSTOM_IMAGES && !defined NETHER && !defined END
+#define WORLD_REFLECTIONS
 #endif
 #if defined BLOOM || defined AUTO_EXPOSURE
 /*
