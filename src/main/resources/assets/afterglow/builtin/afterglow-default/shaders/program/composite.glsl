@@ -143,6 +143,27 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
     }
     return vec4(0.0);
 }
+
+#include "/lib/worldtrace.glsl"
+
+// What a reflected ray meets, as the Reflections option chooses: on screen, in the copy of the world, or on screen
+// first and in the copy for the share the screen cannot show (a miss, or a hit fading at the screen's edge). Alpha 0
+// where nothing is met: the caller shows the sky there.
+vec4 reflectionHit(vec3 viewPos, vec3 dir) {
+#if defined WORLD_REFLECTIONS && REFLECTIONS == 2
+    return worldReflection(viewPos, dir);
+#elif defined WORLD_REFLECTIONS
+    vec4 screen = screenReflection(viewPos, dir);
+    if (screen.a >= 1.0) {
+        return screen;
+    }
+    vec4 world = worldReflection(viewPos, dir);
+    float shown = screen.a + world.a * (1.0 - screen.a);
+    return shown > 0.0 ? vec4((screen.rgb * screen.a + world.rgb * world.a * (1.0 - screen.a)) / shown, shown) : vec4(0.0);
+#else
+    return screenReflection(viewPos, dir);
+#endif
+}
 #endif
 
 #if !defined NETHER && !defined END
@@ -222,7 +243,7 @@ void main() {
             vec3 n = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
             vec3 v = normalize(viewPos);
             vec3 r = reflect(v, n);
-            vec4 hit = screenReflection(viewPos, r);
+            vec4 hit = reflectionHit(viewPos, r);
             float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
             float shown = fresnel * (wetAmount(data.a) * 0.3 + puddle * 0.7);
             color += (hit.rgb - skyColor(r) * agSkyStrength) * hit.a * shown;
@@ -276,7 +297,7 @@ void main() {
         // other, by the same amount.
         vec3 v = normalize(viewPos);
         vec3 r = reflect(v, n);
-        vec4 hit = screenReflection(viewPos, r);
+        vec4 hit = reflectionHit(viewPos, r);
         color += (hit.rgb - reflectedSky(r, data.a)) * hit.a * waterFresnel(v, n);
 #endif
     }

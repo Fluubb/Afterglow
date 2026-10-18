@@ -131,6 +131,18 @@ class BuiltinPackTest {
         }
     }
 
+    static String compositeSource(Map<String, String> options) throws Exception {
+        return compile(options).programs().stream().filter(p -> p.name().equals("composite")).findFirst().orElseThrow()
+            .fragmentSource();
+    }
+
+    @Test
+    void screenAndWorldReflectionsCompileTogether() throws Exception {
+        assertTrue(compositeSource(Map.of()).contains("worldReflection("), "Screen + World traces the copy");
+        assertTrue(compositeSource(Map.of("REFLECTIONS", "2")).contains("worldReflection("), "World traces the copy");
+        assertFalse(compositeSource(Map.of("REFLECTIONS", "1")).contains("worldReflection("), "Screen does not");
+    }
+
     @Test
     void theCloudsOptionChoosesWhoseCloudsAreDrawn() throws Exception {
         assertTrue(compile(Map.of()).settings().cloudsOff(), "Afterglow's clouds replace the game's");
