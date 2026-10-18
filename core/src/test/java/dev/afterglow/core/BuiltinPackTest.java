@@ -97,16 +97,16 @@ class BuiltinPackTest {
         PackCompiler.CompiledPack high = compile(Map.of());
         ImageDirectives.Image voxels = high.images().images().stream().filter(i -> i.name().equals("voxel_img"))
             .findFirst().orElseThrow();
-        assertArrayEquals(new int[] {96, 64, 96}, voxels.size(1920, 1080));
+        assertArrayEquals(new int[] {128, 64, 128}, voxels.size(1920, 1080));
         assertTrue(voxels.clear(), "the copy is rebuilt every frame");
         ImageDirectives.Image coarse = high.images().images().stream().filter(i -> i.name().equals("voxel_lod_img"))
             .findFirst().orElseThrow();
-        assertArrayEquals(new int[] {24, 16, 24}, coarse.size(1920, 1080));
+        assertArrayEquals(new int[] {32, 16, 32}, coarse.size(1920, 1080));
         assertTrue(coarse.clear());
-        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 28655616L)), high.images().buffers());
+        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 50855936L)), high.images().buffers());
         assertTrue(high.textures().custom().containsKey("blockAtlas"), "the block atlas for the reflected faces");
-        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 50855936L)),
-            compile(Map.of("WORLD_REFLECTION_RANGE", "128")).images().buffers());
+        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 28655616L)),
+            compile(Map.of("WORLD_REFLECTION_RANGE", "96")).images().buffers());
 
         assertFalse(declaresWorldCopy(compile(Map.of("REFLECTIONS", "1"))), "Screen needs no copy");
         assertFalse(declaresWorldCopy(compile(Map.of("SHADOWS", "false"))), "the copy is built by the shadow pass");
@@ -193,9 +193,9 @@ class BuiltinPackTest {
         }
         PackScreens screens = PackScreens.parse(properties());
         assertEquals("3", screens.profile("HIGH").get("REFLECTIONS"));
-        assertEquals("96", screens.profile("HIGH").get("WORLD_REFLECTION_RANGE"));
+        assertEquals("128", screens.profile("HIGH").get("WORLD_REFLECTION_RANGE"));
         assertEquals("3", screens.profile("ULTRA").get("REFLECTIONS"));
-        assertEquals("128", screens.profile("ULTRA").get("WORLD_REFLECTION_RANGE"));
+        assertEquals("192", screens.profile("ULTRA").get("WORLD_REFLECTION_RANGE"));
         assertEquals("1", screens.profile("MEDIUM").get("REFLECTIONS"));
         assertEquals("0", screens.profile("LOW").get("REFLECTIONS"));
         assertEquals("0", screens.profile("POTATO").get("REFLECTIONS"));

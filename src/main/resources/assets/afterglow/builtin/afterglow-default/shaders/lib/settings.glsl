@@ -19,7 +19,7 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define TAAU_SHARPNESS 0.25 // [0.0 0.25 0.5 0.75 1.0]
 #define REFLECTIONS 3 // [0 1 2 3]
 #define SCREEN_REFLECTION_STEPS 40 // [16 40]
-#define WORLD_REFLECTION_RANGE 96 // [64 96 128 192]
+#define WORLD_REFLECTION_RANGE 128 // [64 96 128 192]
 //#define WATER_REFRACTION
 #define BLOOM
 #define BLOOM_LEVELS 6 // [4 5 6]
