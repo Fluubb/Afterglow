@@ -1128,6 +1128,11 @@ public final class PackManager {
         return runner != null && on() && runner.settings().cloudsOff();
     }
 
+    /** True while an enabled pack draws its own shadow map: the game's round shadows under entities are left out, as Iris does. */
+    public boolean hidesEntityShadows() {
+        return runner != null && on() && runner.hasShadows();
+    }
+
     public boolean hidesSun() {
         return runner != null && on() && runner.settings().sunOff();
     }

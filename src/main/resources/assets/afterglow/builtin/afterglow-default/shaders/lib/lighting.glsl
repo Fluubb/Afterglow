@@ -30,15 +30,21 @@ float shadowFromSkyLight(float skyLight) {
 #ifdef SHADOWS
 // Where a surface point falls in the shadow map, and the depth bias it needs there. False outside the map.
 bool shadowCoord(vec3 viewPos, vec3 normal, out vec3 p, out float bias) {
-    vec3 offset = normal * (0.03 + length(viewPos) * 0.002);
+    // The size of one shadow-map texel on the world here, in blocks: the distortion spends more texels near the
+    // player. Offset and bias are measured in it, so the shadow starts right at the foot of its caster up close.
+    vec2 undistorted = (shadowProjection * (shadowModelView * (gbufferModelViewInverse * vec4(viewPos, 1.0)))).xy;
+    float texelBlocks = 2.0 / (shadowProjection[0][0] * float(shadowMapResolution)) * (length(undistorted) * 0.85 + 0.15);
+    vec3 offset = normal * (0.01 + texelBlocks * 1.5);
     vec4 world = gbufferModelViewInverse * vec4(viewPos + offset, 1.0);
     vec4 clip = shadowProjection * (shadowModelView * world);
     clip.xy = distortShadow(clip.xy);
     clip.z *= SHADOW_Z_SCALE;
     p = clip.xyz * 0.5 + 0.5;
-    // More bias where the surface is nearly edge-on to the light, against acne stripes.
-    float slope = 1.0 - clamp(dot(normal, normalize(shadowLightPosition)), 0.0, 1.0);
-    bias = 0.0002 + 0.0008 * slope;
+    // More bias where the surface is nearly edge-on to the light, against acne stripes: a texel's width there
+    // spans more depth. Turned from blocks into map depth by the projection's own depth scale.
+    float nl = clamp(dot(normal, normalize(shadowLightPosition)), 0.05, 1.0);
+    float slope = min(sqrt(1.0 - nl * nl) / nl, 4.0);
+    bias = texelBlocks * (0.5 + slope) * abs(shadowProjection[2][2]) * 0.5 * SHADOW_Z_SCALE;
     return p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
 }
 
