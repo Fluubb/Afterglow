@@ -175,10 +175,16 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     float nl = dot(normal, l);
     // Plants (sss 1) are lit mostly as the ground they grow from, as if they faced up, and a little from either side
     // since light passes through a leaf: lit by their own blades alone, they stood out bright on slopes the sun
-    // has left. The hand and particles (sss 0.5) keep a soft wrap.
+    // has left. A tuft shades much of itself, so it takes less than the open ground; far off, where a plant is a
+    // speck among block sides, a little less again. Everything else takes the light wrapped a little round its
+    // edge, as Complementary Reimagined and the game itself light blocks: a face edge-on to the sun still gets
+    // some of it, so sides the sun only grazes are not black beside its sunlit tops. The hand and particles (sss
+    // 0.5) wrap further.
     float nlUp = max(dot(normalize(upPosition), l), 0.0);
-    float diffuse = sss > 0.75 ? mix(nlUp, 0.35 + 0.65 * abs(nl), 0.3)
-        : mix(max(nl, 0.0), 0.35 + 0.65 * abs(nl), sss * 0.7);
+    float tuft = mix(0.82, 0.6, smoothstep(24.0, 96.0, length(viewPos)));
+    float wrapped = clamp((nl + 0.4) / 1.4, 0.0, 1.0);
+    float diffuse = sss > 0.75 ? mix(nlUp, 0.35 + 0.65 * abs(nl), 0.3) * tuft
+        : mix(wrapped, 0.35 + 0.65 * abs(nl), sss * 0.7);
     // Leaves and grass let light through: seen against the sun they glow.
     float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8 * agAirMix.w;
     float skyAccess = smoothstep(0.05, 0.35, light.y);
