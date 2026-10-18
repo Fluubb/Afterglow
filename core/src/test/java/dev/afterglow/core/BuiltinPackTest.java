@@ -87,6 +87,50 @@ class BuiltinPackTest {
         }
     }
 
+    static boolean declaresWorldCopy(PackCompiler.CompiledPack compiled) {
+        return compiled.images().images().stream().anyMatch(i -> i.name().equals("voxel_img"))
+            || !compiled.images().buffers().isEmpty() || compiled.textures().custom().containsKey("blockAtlas");
+    }
+
+    @Test
+    void worldReflectionsNeedImagesShadowsAndTheOverworld() throws Exception {
+        PackCompiler.CompiledPack high = compile(Map.of());
+        ImageDirectives.Image voxels = high.images().images().stream().filter(i -> i.name().equals("voxel_img"))
+            .findFirst().orElseThrow();
+        assertArrayEquals(new int[] {96, 64, 96}, voxels.size(1920, 1080));
+        assertTrue(voxels.clear(), "the copy is rebuilt every frame");
+        ImageDirectives.Image coarse = high.images().images().stream().filter(i -> i.name().equals("voxel_lod_img"))
+            .findFirst().orElseThrow();
+        assertArrayEquals(new int[] {24, 16, 24}, coarse.size(1920, 1080));
+        assertTrue(coarse.clear());
+        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 28655616L)), high.images().buffers());
+        assertTrue(high.textures().custom().containsKey("blockAtlas"), "the block atlas for the reflected faces");
+        assertEquals(java.util.List.of(new ImageDirectives.Buffer(0, 50855936L)),
+            compile(Map.of("WORLD_REFLECTION_RANGE", "128")).images().buffers());
+
+        assertFalse(declaresWorldCopy(compile(Map.of("REFLECTIONS", "1"))), "Screen needs no copy");
+        assertFalse(declaresWorldCopy(compile(Map.of("SHADOWS", "false"))), "the copy is built by the shadow pass");
+        // shaders.properties is read once for every dimension (as Iris does), so the Nether keeps the declarations; its
+        // programs never write or read them (no shadow pass there, and WORLD_REFLECTIONS is off).
+        compile("minecraft:the_nether", Map.of());
+
+        // Without the pack's images every value compiles, warns of nothing and declares nothing.
+        Map<String, String> macros = macros();
+        IrisFeatures.macros(true).keySet().forEach(macros::remove);
+        macros.putAll(IrisFeatures.macros(false));
+        for (String value : java.util.List.of("0", "1", "2", "3")) {
+            try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+                ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                    new LoadContext("minecraft:overworld", Map.of("REFLECTIONS", value), macros));
+                assertEquals(java.util.List.of(), loaded.warnings(), "warnings with REFLECTIONS=" + value);
+                PackCompiler.CompiledPack plain = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+                assertNull(plain.gbufferError(), plain.gbufferError());
+                assertNull(plain.shadowError(), plain.shadowError());
+                assertFalse(declaresWorldCopy(plain), "REFLECTIONS=" + value + " without images");
+            }
+        }
+    }
+
     @Test
     void theCloudsOptionChoosesWhoseCloudsAreDrawn() throws Exception {
         assertTrue(compile(Map.of()).settings().cloudsOff(), "Afterglow's clouds replace the game's");

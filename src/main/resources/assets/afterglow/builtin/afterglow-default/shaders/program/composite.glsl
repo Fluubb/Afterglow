@@ -14,6 +14,7 @@ uniform sampler2D depthtex1;
 uniform sampler2D colortex5;
 #include "/lib/lighting.glsl"
 #include "/lib/underwater.glsl"
+#include "/lib/voxels.glsl"
 #if defined SHADOWS && VOLUMETRIC_LIGHT > 0
 // The sunlight along each view ray, from deferred, in its green channel.
 uniform sampler2D colortex6;
