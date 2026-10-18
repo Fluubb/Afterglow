@@ -38,6 +38,26 @@ float linearDepth(float depth) {
 }
 
 #if WATER_REFLECTIONS > 0
+// A place on the screen's border as one number running once round it, each edge a length of 1: the bottom edge left
+// to right from 0, then up the right, along the top right to left, and down the left back to 4.
+float borderPlace(vec2 uv) {
+    vec2 c = abs(uv - 0.5);
+    if (c.y >= c.x) {
+        return uv.y < 0.5 ? uv.x : 3.0 - uv.x;
+    }
+    return uv.x > 0.5 ? 1.0 + uv.y : 4.0 - uv.y;
+}
+
+// The point on the border, just inside the screen, at a place given by borderPlace (any number: it wraps round).
+vec2 borderUv(float place) {
+    place = mod(place, 4.0);
+    vec2 uv = place < 1.0 ? vec2(place, 0.0)
+        : place < 2.0 ? vec2(1.0, place - 1.0)
+        : place < 3.0 ? vec2(3.0 - place, 1.0)
+        : vec2(0.0, 4.0 - place);
+    return clamp(uv, 0.004, 0.996);
+}
+
 // Follows the reflected ray across the screen, in even steps from where it starts to where it leaves the screen (or
 // the view), and tests it against the depth buffer: however near the water, the ray reaches whatever the screen
 // shows in its way. Depth along the line is exact, since z / w and 1 / w change linearly on the screen. A ray that
@@ -88,10 +108,8 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
                     }
                 }
                 uv = s0 + d * b;
-                // Faded near the top and bottom only, where a ray that misses goes on into what the screen does not
-                // show. At the sides a miss carries the edge's colour on (below), so a hit there is shown in full and
-                // the reflection reaches the screen's edge.
-                float edge = min(uv.y, 1.0 - uv.y);
+                // Shown in full right up to the screen's edge: a ray that leaves the screen instead carries on the
+                // colour along that edge (below), so hit and miss meet without a seam.
                 vec3 seen = texture2D(colortex0, uv).rgb;
                 // A ray that meets a surface from behind (the underside of a ledge at eye height, whose top is what
                 // the screen shows) sees a side that is not on screen and lies in its own shade: darken it rather than
@@ -100,7 +118,7 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
                 if (!underWater && dot(decodeNormal(texture2D(colortex1, uv).rg), dir) > 0.1) {
                     seen *= 0.15;
                 }
-                return vec4(seen, smoothstep(0.0, 0.06, edge));
+                return vec4(seen, 1.0);
             }
         }
         previousT = t;
@@ -110,17 +128,19 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
     // not far behind the ray (a cliff that runs on past the edge), the ray most likely meets it: carry its colour on.
     // Read at several points along the edge, so where the edge passes from land to sky the reflection fades instead
     // of breaking off in a line. Sky along the edge is not solid, so a ray out into open sky still shows the sky.
-    vec2 exitUv = s0 + d * tMax;
-    bool side = abs(exitUv.x - 0.5) > 0.499;
+    // Neither is water: the depth read here lies under it, and the colour shown there is the water's own surface.
+    // The reads follow the screen's border round its corners, so rays either side of a corner, leaving by different
+    // edges, read the same pixels and show no seam between them.
     if (tMax < 1.0) {
-        vec2 along = side ? vec2(0.0, 0.02) : vec2(0.02, 0.0);
+        float place = borderPlace(s0 + d * tMax);
         vec3 sum = vec3(0.0);
         float found = 0.0;
-        for (int i = -3; i <= 3; i++) {
-            vec2 uv = clamp(exitUv + along * float(i), 0.004, 0.996);
+        for (int i = -5; i <= 5; i++) {
+            vec2 uv = borderUv(place + float(i) * 0.025);
             float raw = texture2D(depthtex1, uv).r;
             float scene = linearDepth(raw);
-            if (raw < 1.0 && scene > 1.5) {
+            bool water = floor(texture2D(colortex2, uv).r * 255.0 + 0.5) == float(MAT_WATER);
+            if (raw < 1.0 && scene > 1.5 && !water) {
                 // Land far beyond the ray still most likely stands in its way further on (a hill that rises past
                 // the edge): it counts, a little less, so the reflection does not break off where the edge passes
                 // from a near cliff to a far hill.
@@ -130,7 +150,7 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
             }
         }
         if (found > 0.0) {
-            return vec4(sum / found, 0.8 * found / 7.0);
+            return vec4(sum / found, found / 11.0);
         }
     }
     return vec4(0.0);
