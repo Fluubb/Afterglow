@@ -1095,7 +1095,9 @@ public final class PassRunner implements AutoCloseable {
             new Matrix4f(camera.projectionMatrix), zZeroToOne,
             new Matrix4f(camera.viewRotationMatrix),
             new Vector3f((float) camera.pos.x, (float) camera.pos.y, (float) camera.pos.z),
-            camera.depthFar,
+            // far is the render distance in blocks, as OptiFine and Iris give it. The camera's depthFar is four
+            // times that (or the cloud range): packs that scale their fog by far drew it a quarter as thick.
+            Minecraft.getInstance().options.getEffectiveRenderDistance() * 16f,
             level == null ? 6000L : level.getOverworldClockTime(),
             level == null ? 0f : level.getRainLevel(1.0f),
             eyeInWater,
