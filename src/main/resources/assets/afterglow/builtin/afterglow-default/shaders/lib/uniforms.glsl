@@ -38,11 +38,21 @@ uniform float agSkyStrength;
 uniform vec3 agSkyTint;
 uniform float agBlockWarmth;
 uniform float agExposureBias;
-uniform float agSaturation;
-uniform vec3 agGrade;
 uniform float agVignette;
 uniform float agBloomStrength;
 uniform float agTonemap;
+// Grading (see shaders.properties; the chosen look is already folded in): white balance, tint, contrast, vibrance;
+// lift, gamma, gain, saturation; split toning (shadow hue and amount, highlight hue and amount) of the player and of
+// the look; tone balance and low-light colour.
+uniform vec4 agColorMix;
+uniform vec4 agToneMix;
+uniform vec4 agSplit;
+uniform vec4 agLookSplit;
+uniform vec2 agFinish;
+// Auto exposure: how far toward the key, adaptation speed, how far it may brighten in stops, metering; how far it
+// may darken in stops.
+uniform vec4 agExposureMix;
+uniform float agExposureDarken;
 uniform vec3 agWaterTint;
 uniform float agHot;
 uniform float agCold;

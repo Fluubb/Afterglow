@@ -158,11 +158,18 @@ flash on mobs, and the Nether and the End in their own fog and light (`world-1` 
 define `NETHER` or `END` around the programs in `program/`). Hot, dry biomes have a warmer haze and cold ones clearer
 air. Nothing it draws relies on the temporal upscaler to hide noise: its first deferred pass works out ambient
 occlusion, soft shadows and light shafts with a fixed 4x4 pattern that the passes after it average away. Auto exposure
-eases toward its target from a log average that ignores the sun and glowing blocks, and goes only part of the way, so a
-dark place stays darker than a bright one. Both tone curves are followed by a little contrast and the colour they wash
-out of bright parts. Quality has Clouds (none, the game's, Afterglow's), Ambient Occlusion
-and Light Shafts besides shadows, reflections and bloom; Look adds Bloom Strength and Tone Curve (Filmic, or Neutral
-AgX).
+meters a histogram of the picture (whole, centre-weighted or a spot), leaves out its darkest 8% and brightest 4% and caps
+the sun and glowing blocks, and goes only part of the way to its target, within limits in stops, so a dark place stays
+darker than a bright one; in dim scenes the dim parts of the picture fade toward a cool grey, as the eye sees at night.
+The Colour Grading page starts from a look (Natural, Vivid, Warm Film, Cool, Faded, Moody, Black and White) that is
+folded into its own sliders, and has four tone curves (Filmic ACES, Neutral and Punchy AgX, True Colour as Khronos PBR
+Neutral), white balance and tint in the eye's LMS colours, contrast on brightness so hues keep, saturation, vibrance,
+lift/gamma/gain, and split toning. Quality has Clouds (none, the game's, Afterglow's), Ambient Occlusion and Light
+Shafts besides shadows, reflections and bloom.
+
+Any pack can give a slider on Afterglow's screens a coloured track with a comment line
+`# afterglow.track.NAME = hue|warmth|tint|red|green|blue|light|colour`. Every slider marks its default, the right mouse
+button puts it back there, and while a slider of a live option is dragged the screen clears away to show the world.
 
 Any pack can make an option apply at once the same way: a line `# afterglow.kind.NAME = mood` in its
 `shaders.properties` (a comment, so other loaders ignore it), a custom uniform that reads the option

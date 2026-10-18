@@ -4,7 +4,7 @@
 const int colortex1Format = RGBA8;
 const int colortex2Format = RGBA8;
 const int colortex3Format = RGBA16F;
-const int colortex4Format = R16F;
+const int colortex4Format = RGBA16F;
 const int colortex5Format = RGBA16F;
 const int colortex6Format = RGBA8;
 */
@@ -57,14 +57,33 @@ const int colortex0Format = R11F_G11F_B10F;
 #define SKY_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define SKY_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define BLOCK_LIGHT_WARMTH 0.5 // [0.0 0.25 0.5 0.75 1.0]
-#define EXPOSURE_BIAS 0.0 // [-2.0 -1.5 -1.0 -0.5 0.0 0.5 1.0 1.5 2.0]
-#define SATURATION 1.0 // [0.0 0.25 0.5 0.75 1.0 1.1 1.2 1.3 1.5 2.0]
-#define GRADE_LIFT 0.0 // [-0.1 -0.05 0.0 0.05 0.1]
-#define GRADE_GAMMA 1.0 // [0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4]
-#define GRADE_GAIN 1.0 // [0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4]
+#define EXPOSURE_BIAS 0.0 // [-2.0 -1.5 -1.0 -0.75 -0.5 -0.25 0.0 0.25 0.5 0.75 1.0 1.5 2.0]
+#define SATURATION 1.0 // [0.0 0.25 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.75 2.0]
+#define GRADE_LIFT 0.0 // [-0.1 -0.075 -0.05 -0.025 0.0 0.025 0.05 0.075 0.1]
+#define GRADE_GAMMA 1.0 // [0.6 0.7 0.8 0.85 0.9 0.95 1.0 1.05 1.1 1.15 1.2 1.3 1.4]
+#define GRADE_GAIN 1.0 // [0.6 0.7 0.8 0.85 0.9 0.95 1.0 1.05 1.1 1.15 1.2 1.3 1.4]
 #define VIGNETTE 0.25 // [0.0 0.25 0.5 0.75 1.0]
 #define BLOOM_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
-#define TONEMAP 0 // [0 1]
+#define TONEMAP 0 // [0 1 2 3]
+// Colour grading.
+#define LOOK 0 // [0 1 2 3 4 5 6]
+#define LOOK_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
+#define WHITE_BALANCE 0.0 // [-1.0 -0.9 -0.8 -0.7 -0.6 -0.5 -0.4 -0.3 -0.2 -0.1 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+#define TINT 0.0 // [-1.0 -0.9 -0.8 -0.7 -0.6 -0.5 -0.4 -0.3 -0.2 -0.1 0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+#define CONTRAST 0.0 // [-0.3 -0.25 -0.2 -0.15 -0.1 -0.05 0.0 0.05 0.1 0.15 0.2 0.25 0.3]
+#define VIBRANCE 0.0 // [-0.5 -0.25 0.0 0.25 0.5 0.75 1.0]
+#define SHADOW_HUE 210 // [0 30 60 90 120 150 180 210 240 270 300 330]
+#define SHADOW_TINT 0.0 // [0.0 0.05 0.1 0.15 0.2 0.3 0.4 0.5 0.75 1.0]
+#define HIGHLIGHT_HUE 30 // [0 30 60 90 120 150 180 210 240 270 300 330]
+#define HIGHLIGHT_TINT 0.0 // [0.0 0.05 0.1 0.15 0.2 0.3 0.4 0.5 0.75 1.0]
+#define TONE_BALANCE 0.0 // [-0.3 -0.2 -0.1 0.0 0.1 0.2 0.3]
+#define LOW_LIGHT 0.5 // [0.0 0.25 0.5 0.75 1.0]
+// Auto exposure.
+#define METERING 1 // [0 1 2]
+#define ADAPT_STRENGTH 0.7 // [0.0 0.25 0.5 0.6 0.7 0.8 0.9 1.0]
+#define ADAPT_SPEED 1.0 // [0.25 0.5 1.0 2.0 4.0]
+#define EXPOSURE_BRIGHTEN 0.75 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0]
+#define EXPOSURE_DARKEN 1.5 // [0.0 0.5 1.0 1.5 2.0 3.0]
 #define WATER_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define WATER_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define WATER_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]

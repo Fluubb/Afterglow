@@ -502,10 +502,12 @@ public final class PackManager {
         loadedLabels = dev.afterglow.core.PackLabels.read(files);
         loadedScreens = dev.afterglow.core.PackScreens.parse(files.read("shaders/shaders.properties").orElse(null));
         loadedKinds = dev.afterglow.core.OptionKinds.parse(files.read("shaders/shaders.properties").orElse(null), loadedOptions);
+        loadedTracks = dev.afterglow.core.SliderTracks.parse(files.read("shaders/shaders.properties").orElse(null), loadedOptions);
         optionsOf = packName;
     }
 
     private dev.afterglow.core.OptionKinds loadedKinds = dev.afterglow.core.OptionKinds.NONE;
+    private dev.afterglow.core.SliderTracks loadedTracks = dev.afterglow.core.SliderTracks.NONE;
 
     boolean isMood(String option) {
         return loadedKinds.isMood(option);
@@ -540,7 +542,7 @@ public final class PackManager {
     /** The loaded pack's options as the screens change them: the ones kept from before, if they are this pack's. */
     OptionEdits edits() {
         if (keptEdits == null || !keptEdits.packName.equals(packName)) {
-            keptEdits = new OptionEdits(this, packName, loadedOptions, loadedValues, loadedLabels, loadedScreens);
+            keptEdits = new OptionEdits(this, packName, loadedOptions, loadedValues, loadedLabels, loadedScreens, loadedTracks);
         }
         return keptEdits;
     }

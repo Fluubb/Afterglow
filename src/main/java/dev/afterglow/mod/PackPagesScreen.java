@@ -41,6 +41,11 @@ final class PackPagesScreen extends Screen {
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
     private Grid grid;
     private Button apply;
+    /** The header and footer: hidden while a slider is peeking. */
+    private final List<AbstractWidget> chrome = new ArrayList<>();
+    private final List<OptionSlider> sliders = new ArrayList<>();
+    /** The live slider being dragged, if any: the screen makes way for the world so the change can be seen. */
+    private OptionSlider peek;
     private net.minecraft.client.gui.components.StringWidget heading;
 
     PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
@@ -73,6 +78,12 @@ final class PackPagesScreen extends Screen {
             buttons.addChild(FlatWidgets.button(CommonComponents.GUI_BACK, button -> onClose(), 200));
         }
         layout.visitWidgets(this::addRenderableWidget);
+        chrome.clear();
+        layout.visitWidgets(widget -> {
+            if (widget != grid) {
+                chrome.add(widget);
+            }
+        });
         repositionElements();
     }
 
@@ -107,8 +118,27 @@ final class PackPagesScreen extends Screen {
         if (heading != null) {
             heading.setMessage(main && pending ? title.copy().append(Component.literal(" (not applied)").withColor(OptionEdits.CHANGED)) : title);
         }
+        peek = null;
+        for (OptionSlider slider : sliders) {
+            // The button can be let go somewhere the slider never hears of it.
+            slider.held &= isDragging();
+            if (slider.held && edits.live(slider.option)) {
+                peek = slider;
+            }
+        }
+        chrome.forEach(widget -> widget.visible = peek == null);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
-        panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
+        if (peek == null) {
+            panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
+        }
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        // No blur and no shade while peeking: the world as it will look.
+        if (peek == null) {
+            super.extractBackground(graphics, mouseX, mouseY, delta);
+        }
     }
 
     @Override
@@ -177,6 +207,7 @@ final class PackPagesScreen extends Screen {
         if (edits.screens.slider(option.name()) && !option.toggle() && option.allowed().size() > 1) {
             OptionSlider slider = new OptionSlider(option);
             refreshers.add(slider::refresh);
+            sliders.add(slider);
             widget = slider;
         } else {
             Button button = FlatWidgets.button(Component.empty(), pressed -> {
@@ -205,13 +236,50 @@ final class PackPagesScreen extends Screen {
         }
     }
 
-    /** A slider with one stop for each value the option may take. */
+    /**
+     * A slider with one stop for each value the option may take, a mark at the pack's default, and the colours it
+     * moves through when the pack gives it a track.
+     */
     private final class OptionSlider extends FlatWidgets.FlatSlider {
         private final PackOptions.Option option;
+        private final dev.afterglow.core.SliderTracks.Track track;
+        /** The values as numbers, for the track; empty when one is not a number. */
+        private final double[] numbers;
 
         OptionSlider(PackOptions.Option option) {
             super(MAX_CELL, Component.empty(), 0);
             this.option = option;
+            this.track = edits.tracks.track(option.name());
+            double[] numbers = new double[option.allowed().size()];
+            try {
+                for (int i = 0; i < numbers.length; i++) {
+                    numbers[i] = Double.parseDouble(option.allowed().get(i));
+                }
+            } catch (NumberFormatException e) {
+                numbers = new double[0];
+            }
+            this.numbers = numbers;
+            refresh();
+        }
+
+        @Override
+        protected int trackColor(double along) {
+            if (track == null || numbers.length < 2) {
+                return -1;
+            }
+            double at = along * (numbers.length - 1);
+            int i = Math.min((int) at, numbers.length - 2);
+            return track.color(along, numbers[i] + (numbers[i + 1] - numbers[i]) * (at - i));
+        }
+
+        @Override
+        protected double notch() {
+            int at = option.allowed().indexOf(option.defaultValue());
+            return at < 0 ? -1 : at / (double) (option.allowed().size() - 1);
+        }
+
+        void reset() {
+            edits.set(option, option.defaultValue());
             refresh();
         }
 
@@ -238,6 +306,7 @@ final class PackPagesScreen extends Screen {
             super(minecraft, PackPagesScreen.this.width, PackPagesScreen.this.height - 33 - FOOTER_HEIGHT, 33, 24);
             refreshers.clear();
             optionButtons.clear();
+            sliders.clear();
             comments.clear();
             List<AbstractWidget> cells = cells();
             int columns = columns();
@@ -259,6 +328,27 @@ final class PackPagesScreen extends Screen {
             return columns() * cellWidth() + (columns() - 1) * GAP + 8;
         }
 
+        @Override
+        protected void extractListBackground(GuiGraphicsExtractor graphics) {
+            if (peek == null) {
+                super.extractListBackground(graphics);
+            }
+        }
+
+        @Override
+        protected void extractListSeparators(GuiGraphicsExtractor graphics) {
+            if (peek == null) {
+                super.extractListSeparators(graphics);
+            }
+        }
+
+        @Override
+        protected void extractScrollbar(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+            if (peek == null) {
+                super.extractScrollbar(graphics, mouseX, mouseY);
+            }
+        }
+
         final class Row extends ContainerObjectSelectionList.Entry<Row> {
             private final List<AbstractWidget> cells;
             private final List<AbstractWidget> widgets;
@@ -277,6 +367,9 @@ final class PackPagesScreen extends Screen {
                         widget.setWidth(cell);
                         widget.setX(getContentX() + i * (cell + GAP));
                         widget.setY(getContentY() + (getContentHeight() - widget.getHeight()) / 2);
+                        if (peek != null && widget != peek) {
+                            continue;
+                        }
                         widget.extractRenderState(graphics, mouseX, mouseY, a);
                         Component[] comment = comments.get(widget);
                         if (comment != null && widget.isHovered()) {
@@ -289,6 +382,15 @@ final class PackPagesScreen extends Screen {
             @Override
             public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
                 if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+                    // The right button puts a slider back to the pack's default, and steps a button back.
+                    for (OptionSlider slider : sliders) {
+                        if (widgets.contains(slider) && slider.isMouseOver(event.x(), event.y())) {
+                            slider.playDownSound(Minecraft.getInstance().getSoundManager());
+                            slider.reset();
+                            refresh();
+                            return true;
+                        }
+                    }
                     for (OptionButton candidate : optionButtons) {
                         if (widgets.contains(candidate.button) && candidate.button.isMouseOver(event.x(), event.y())) {
                             candidate.button.playDownSound(Minecraft.getInstance().getSoundManager());

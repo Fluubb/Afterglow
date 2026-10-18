@@ -22,18 +22,20 @@ final class OptionEdits {
     final List<PackOptions.Option> options;
     final PackLabels labels;
     final PackScreens screens;
+    final dev.afterglow.core.SliderTracks tracks;
     private final PackManager packs;
     private final Map<String, PackOptions.Option> byName = new LinkedHashMap<>();
     private final Map<String, String> values = new LinkedHashMap<>();
 
     OptionEdits(PackManager packs, String packName, List<PackOptions.Option> options, Map<String, String> set,
-                PackLabels labels, PackScreens screens) {
+                PackLabels labels, PackScreens screens, dev.afterglow.core.SliderTracks tracks) {
         this.packs = packs;
         this.packName = packName;
         this.shownName = dev.afterglow.core.BuiltinPack.isBuiltin(packName) ? dev.afterglow.core.BuiltinPack.DISPLAY_NAME : packName;
         this.options = options;
         this.labels = labels;
         this.screens = screens;
+        this.tracks = tracks;
         for (PackOptions.Option option : options) {
             byName.put(option.name(), option);
             values.put(option.name(), set.getOrDefault(option.name(), option.defaultValue()));
@@ -47,6 +49,11 @@ final class OptionEdits {
 
     String value(PackOptions.Option option) {
         return values.get(option.name());
+    }
+
+    /** True when the option changes live: the world shows it while it is being changed. */
+    boolean live(PackOptions.Option option) {
+        return packs.isMood(option.name());
     }
 
     boolean changed(PackOptions.Option option) {

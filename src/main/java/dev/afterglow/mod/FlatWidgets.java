@@ -129,16 +129,58 @@ final class FlatWidgets {
         }
     }
 
-    /** A slider drawn as a flat panel with a light handle. */
+    /**
+     * A slider drawn as a flat panel with a light handle. It may show colours along its foot (trackColor) and a
+     * mark at its default (notch), which the handle covers when the slider is there.
+     */
     abstract static class FlatSlider extends AbstractSliderButton {
+        /** True from a click on the slider until the button is let go. */
+        boolean held;
+
         FlatSlider(int width, Component message, double value) {
             super(0, 0, width, 20, message, value);
+        }
+
+        /** The colour (0xRRGGBB) of the track at a place along it, 0 to 1; negative for a plain track. */
+        protected int trackColor(double along) {
+            return -1;
+        }
+
+        /** Where along the slider its default lies, 0 to 1; negative for no mark. */
+        protected double notch() {
+            return -1;
+        }
+
+        @Override
+        public void onClick(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+            held = true;
+            super.onClick(event, doubleClick);
+        }
+
+        @Override
+        public void onRelease(net.minecraft.client.input.MouseButtonEvent event) {
+            held = false;
+            super.onRelease(event);
         }
 
         @Override
         public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
             boolean lit = isHoveredOrFocused();
             panel(graphics, getX(), getY(), getWidth(), getHeight(), lit, !active);
+            if (trackColor(0) >= 0) {
+                int left = getX() + 4;
+                int right = getRight() - 4;
+                int alpha = active ? 0xE0000000 : 0x70000000;
+                for (int x = left; x < right; x += 2) {
+                    graphics.fill(x, getBottom() - 4, Math.min(x + 2, right), getBottom() - 2,
+                        alpha | trackColor((x - left + 1.0) / (right - left)));
+                }
+            }
+            double notch = notch();
+            if (notch >= 0) {
+                int x = getX() + 4 + (int) Math.round(notch * (getWidth() - 8));
+                graphics.fill(x, getY() + 1, x + 1, getY() + 4, 0xC0FFFFFF);
+            }
             int handle = getX() + (int) (value * (getWidth() - 8));
             graphics.fill(handle, getY(), handle + 8, getY() + getHeight(), lit ? 0xC0A0A0A0 : 0xC0707070);
             graphics.outline(handle, getY(), 8, getHeight(), lit ? 0xFFFFFFFF : 0xFFC0C0C0);

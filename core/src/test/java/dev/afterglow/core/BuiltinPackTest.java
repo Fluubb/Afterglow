@@ -153,7 +153,7 @@ class BuiltinPackTest {
     }
 
     static final java.util.List<String> PAGES = java.util.List.of("LIGHTING", "SUN_COLOR", "SHADOWS", "ATMOSPHERE",
-        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "WATER_COLOR", "CAMERA", "COLOR", "WORLD");
+        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "WATER_COLOR", "CAMERA", "COLOR", "EXPOSURE", "TONE", "SPLIT_TONE", "WORLD");
 
     @Test
     void hasFivePresetsAndAPageForEachPartOfThePicture() throws Exception {
@@ -214,7 +214,9 @@ class BuiltinPackTest {
         for (String option : java.util.List.of("BLOCK_LIGHT_STRENGTH", "MIN_LIGHT", "AO_STRENGTH", "EMISSION_STRENGTH",
                 "FOLIAGE_GLOW", "BIOME_MOOD", "LIGHT_SHAFT_STRENGTH", "CLOUD_COVERAGE", "RAIN_WETNESS", "REFLECTION_STRENGTH",
                 "CAUSTICS_STRENGTH", "WAVE_HEIGHT", "WAVE_SPEED", "UNDERWATER_SHAFTS", "UNDERWATER_MOTES",
-                "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R")) {
+                "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R", "LOOK",
+                "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
+                "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
