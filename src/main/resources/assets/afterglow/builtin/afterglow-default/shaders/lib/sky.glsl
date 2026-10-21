@@ -162,14 +162,14 @@ vec3 noonDirection(vec3 sunW) {
     return length(tilt) > 0.001 ? vec3(0.0, normalize(tilt)) : vec3(0.0, 1.0, 0.0);
 }
 
-// How much of the sun's disc covers viewDir (view space), darker toward its edge. Square (SUN_SHAPE 1), about four
-// degrees across with its sides along the sun's path and across it as the game's own sun has them; Vanilla+
-// (SUN_SHAPE 2), a smaller square inside wide soft square bands of glow, close to the game's own sun but drawn
-// rather than a texture; or round (SUN_SHAPE 0), about two degrees across. Edges are one pixel soft at any
-// resolution, so they stay still under TAAU's jitter.
+// How much of the sun's disc covers viewDir (view space). Square (SUN_SHAPE 1): a square core about three degrees
+// across, its sides along the sun's path and across it as the game's own sun has them, inside three square bands of
+// glow, each wider and fainter, with soft edges between them; or round (SUN_SHAPE 0), about two degrees across.
+// Edges are one pixel soft at any resolution, so they stay still under TAAU's jitter. Vanilla+ (SUN_SHAPE 2) is drawn
+// by gbuffers_skybasic from the game's own sun texture.
 float sunCover(vec3 viewDir) {
     float pixel = 2.0 / (gbufferProjection[1][1] * viewHeight);
-#if SUN_SHAPE >= 1
+#if SUN_SHAPE == 1
     vec3 w = mat3(gbufferModelViewInverse) * viewDir;
     vec3 sunW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
     vec3 across = cross(vec3(1.0, 0.0, 0.0), noonDirection(sunW));
@@ -181,13 +181,6 @@ float sunCover(vec3 viewDir) {
     // Where the view meets the plane facing the sun, in the square's own two directions: the "radius" of the square
     // through this point.
     float edge = max(abs(dot(w, along)), abs(dot(w, across))) / facing;
-#if SUN_SHAPE == 1
-    const float HALF = 0.036;
-    float cover = 1.0 - smoothstep(HALF - pixel * 0.5, HALF + pixel * 0.5, edge);
-    return cover * (0.7 + 0.3 * (1.0 - smoothstep(HALF * 0.55, HALF, edge)));
-#else
-    // A bright core, and round it three square bands, each wider and fainter, with soft edges between them, as the
-    // steps of glow round the game's sun look once smoothed.
     const float CORE = 0.028;
     float core = 1.0 - smoothstep(CORE - pixel * 0.5, CORE + pixel * 0.5, edge);
     core *= 0.8 + 0.2 * (1.0 - smoothstep(CORE * 0.5, CORE, edge));
@@ -196,7 +189,6 @@ float sunCover(vec3 viewDir) {
         + 0.006 * (1.0 - smoothstep(CORE * 3.8, CORE * 6.5, edge));
     // Stronger while the sun is low, where the golden hour's own glow round it would otherwise swallow them.
     return core + bands * (1.0 + 1.5 * goldenHour());
-#endif
 #else
     float angle = acos(clamp(dot(viewDir, normalize(sunPosition)), -1.0, 1.0));
     const float RADIUS = 0.0385;

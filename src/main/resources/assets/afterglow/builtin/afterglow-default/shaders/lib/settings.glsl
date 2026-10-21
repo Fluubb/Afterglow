@@ -25,7 +25,8 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define BLOOM_LEVELS 6 // [4 5 6]
 #define AUTO_EXPOSURE
 #define CLOUDS 2 // [0 1 2]
-// The sun's shape: 1 square, 2 vanilla+ (a square in soft square bands of glow, close to the game's), 0 round.
+// The sun's shape: 1 square (a square core in soft square bands of glow), 2 vanilla+ (the game's own sun texture,
+// upright, with very wide square bands and a glint), 0 round.
 #define SUN_SHAPE 1 // [1 2 0]
 #define AO_SAMPLES 8 // [0 4 8 12]
 #define VOLUMETRIC_LIGHT 6 // [0 6 12]
