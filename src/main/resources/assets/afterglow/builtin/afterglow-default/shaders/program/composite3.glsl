@@ -1,5 +1,6 @@
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
+#include "/lib/sky.glsl"
 uniform sampler2D colortex0;
 uniform sampler2D colortex4;
 const bool colortex0MipmapEnabled = true;
@@ -74,6 +75,11 @@ void main() {
     float most = agExposureMix.z;
 #endif
     float targetEv = clamp(agExposureMix.x * (log2(0.09) - scene), -agExposureDarken, most);
+#if !defined NETHER && !defined END
+    // A golden hour with the sun up is seen a little brighter than the meter would make it, as the eye takes it:
+    // the bright low sun and its glow in view would otherwise stop the warm land down into murk.
+    targetEv += 0.4 * goldenHour() * smoothstep(0.0, 0.05, sunHeight());
+#endif
     vec2 previous = texture2D(colortex4, vec2(EXPOSURE_CORNER * 0.4)).rg;
     float ev = targetEv;
     float adapted = scene;

@@ -82,11 +82,11 @@ vec4 cloudsTo(vec3 viewDir) {
     // (agTwilight.z) sets how strong it is.
     float sunSide = max(dot(viewDir, normalize(sunPosition)), 0.0);
     float depth = clamp(-h / 0.12, 0.0, 1.0);
-    vec3 afterglow = mix(vec3(1.0, 0.45, 0.32), vec3(0.85, 0.16, 0.22), depth) * agSunTint * agSunStrength;
-    // It is brief: gone by the time the sun is some five degrees down.
-    float afterglowTime = smoothstep(-0.15, -0.06, h) * (1.0 - smoothstep(-0.01, 0.03, h));
+    vec3 afterglow = mix(vec3(1.0, 0.5, 0.36), vec3(0.8, 0.24, 0.26), depth) * agSunTint * agSunStrength;
+    // It is brief: gone by the time the sun is some four degrees down.
+    float afterglowTime = smoothstep(-0.12, -0.04, h) * (1.0 - smoothstep(-0.01, 0.03, h));
     color += afterglow * afterglowTime * agTwilight.z * (0.3 + 0.7 * sunSide * sunSide) * (0.5 + 0.7 * density)
-        * 0.4 * (1.0 - rainStrength);
+        * 0.3 * (1.0 - rainStrength);
     // Far clouds sink into the haze at the horizon.
     float alpha = density * exp(-distance * 0.00045) * smoothstep(0.01, 0.08, dir.y);
     return vec4(color * alpha, alpha);

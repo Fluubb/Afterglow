@@ -24,15 +24,15 @@ float duskAmount() {
 #endif
 }
 
-// The golden hour: 1 from just before sunrise until the sun is about a degree up, fading out by the time it is some
-// twenty degrees up (and the same at sunset). Wider than duskAmount, which is the narrow band of red at the horizon.
+// The golden hour: 1 from just before sunrise until the sun is a few degrees up, fading out by the time it is some
+// thirty degrees up (and the same at sunset). Wider than duskAmount, which is the narrow band of red at the horizon.
 // The Golden Hour option (agTwilight.x) scales it: 0 takes the golden hour look away, above 1 it lasts longer.
 float goldenHour() {
 #if defined NETHER || defined END
     return 0.0;
 #else
     float h = sunHeight();
-    return min(smoothstep(-0.12, 0.0, h) * (1.0 - smoothstep(0.02, 0.4, h)) * agTwilight.x, 1.0);
+    return min(smoothstep(-0.12, 0.0, h) * (1.0 - smoothstep(0.05, 0.55, h)) * agTwilight.x, 1.0);
 #endif
 }
 
@@ -50,9 +50,13 @@ float twilightAmount() {
 // How much of the sun's light gets through the air to the ground, per colour, against the sun overhead: the lower
 // the sun, the more air its light crosses and the more blue, then green, is scattered out of it. Overhead it is
 // white; a few degrees up, amber. The Air Warmth option (agTwilight2.w) scales how much the air takes out.
+// Through the middle of the golden hour, with the sun some five to twenty degrees up, the air alone leaves it a pale
+// gold; a warm amber is laid over it there, so a late afternoon reads as golden and not merely low.
 vec3 sunTransmittance(float h) {
     float airMass = 1.0 / (max(h, 0.0) * 0.97 + 0.03);
-    return exp(-vec3(0.028, 0.1, 0.22) * agTwilight2.w * (airMass - 1.0));
+    vec3 through = exp(-vec3(0.028, 0.1, 0.22) * agTwilight2.w * (airMass - 1.0));
+    float warmth = goldenHour() * smoothstep(0.03, 0.15, h) * 0.7;
+    return through * mix(vec3(1.0), vec3(1.05, 0.84, 0.6), warmth);
 }
 
 // Henyey-Greenstein phase: how much light scattered by the air goes off at an angle whose cosine is c.
@@ -96,17 +100,16 @@ vec3 skyColor(vec3 viewDir) {
     // Linear light: final turns these into the colours shown.
     vec3 zenith = mix(vec3(0.0015, 0.0025, 0.008), vec3(0.05, 0.16, 0.55), day);
     vec3 horizon = mix(vec3(0.005, 0.007, 0.016), vec3(0.38, 0.54, 0.80), day);
-    // In the golden hour the high sky is a deep dusty slate blue with a hint of rose, the horizon a pale band that is
-    // warm peach on the sun's side and dusky rose opposite it (the "belt of Venus", the reddened light the air sends
-    // back from the far side of the sky): the low light has come a long way through the air and lost its blue, and the
-    // deep sky against it is what makes the warm side glow.
+    // In the golden hour the high sky is a soft dusty lavender-rose, the horizon a pale band that is warm peach on the
+    // sun's side and dusky rose opposite it (the "belt of Venus", the reddened light the air sends back from the far
+    // side of the sky): the low light has come a long way through the air and lost its blue.
     float gold = goldenHour();
     vec3 sunDir = normalize(sunPosition);
     float cosine = dot(viewDir, sunDir);
     float towardSun = max(cosine, 0.0);
-    vec3 goldHorizon = mix(vec3(0.25, 0.18, 0.20), vec3(0.42, 0.29, 0.20), smoothstep(-0.4, 0.9, cosine));
-    zenith = mix(zenith, vec3(0.034, 0.040, 0.068) * day, gold * 0.9);
-    horizon = mix(horizon, goldHorizon * day, gold * 0.85);
+    vec3 goldHorizon = mix(vec3(0.30, 0.22, 0.25), vec3(0.62, 0.38, 0.19), smoothstep(-0.4, 0.9, cosine));
+    zenith = mix(zenith, vec3(0.07, 0.064, 0.098) * day, gold * 0.9);
+    horizon = mix(horizon, goldHorizon * day, gold);
     vec3 sky = mix(horizon, zenith, pow(up, 0.45)) * agSkyTint;
     // After sunset (and before sunrise) the sky opposite the sun shows the earth's own shadow cast on the air: a
     // dark blue band along the horizon that rises as the sun sinks, with the belt of Venus lying on top of it as a
@@ -119,18 +122,30 @@ vec3 skyColor(vec3 viewDir) {
     sky *= mix(vec3(1.0), vec3(1.7, 1.12, 1.3), clamp(belt * bands, 0.0, 1.5));
     // Around sunrise and sunset the low sky's light crosses more air, which takes the blue out of it and leaves
     // orange. Taking blue away, instead of painting orange over the blue, keeps the band between them from turning
-    // purple.
+    // purple. Through the golden hour too, more gently, so the low sky (and the haze, which takes its colour) is
+    // warm rather than grey.
     float dusk = duskAmount();
     float low = 1.0 - up;
-    float path = dusk * low * low * (0.6 + 0.9 * towardSun * towardSun);
+    float path = max(dusk, 0.5 * gold) * low * low * (0.6 + 0.9 * towardSun * towardSun);
     sky *= exp(-vec3(0.0, 1.1, 3.0) * path);
     // Sunlight scattered forward by the air: a bright glow close round the sun and a wide warm one across that half
     // of the sky, both in the colour of the sun's light where it is. Low in the sky (the air is thicker toward the
     // horizon) and in the golden hour it is strong; round the high sun at noon it is a faint white haze.
     vec3 sunLight = sunTransmittance(h) * agSunTint * agSunStrength * smoothstep(-0.1, 0.02, h) * (1.0 - rainStrength);
     // The wide glow lies along the horizon and thins upward, so the deep sky overhead stays clear of it.
-    float glow = scatterPhase(cosine, 0.82) * 0.4 + scatterPhase(cosine, 0.5) * 0.45 * low * low;
+    float glow = scatterPhase(cosine, 0.82) * 0.55 + scatterPhase(cosine, 0.5) * 0.5 * low * low;
     sky += sunLight * vec3(1.0, 0.92, 0.88) * glow * (0.25 + 0.75 * gold) * (0.35 + 0.65 * low * low);
+    // The twilight arch: once the sun is down, the glow it leaves low along the horizon where it went, orange at the
+    // bottom fading up into the blue, narrowing and dimming as the sun sinks and gone some twelve degrees down (the
+    // same before sunrise). Part of the Twilight Bands option (agTwilight.y).
+    vec3 flatView = normalize(viewDir - normalize(upPosition) * dot(viewDir, normalize(upPosition)) + vec3(0.0001, 0.0, 0.0));
+    vec3 flatSun = normalize(sunDir - normalize(upPosition) * dot(sunDir, normalize(upPosition)) + vec3(0.0001, 0.0, 0.0));
+    float below = max(-h, 0.0);
+    float archTime = smoothstep(0.0, 0.03, below) * (1.0 - smoothstep(0.06, 0.21, below));
+    float spread = pow(max(dot(flatView, flatSun), 0.0), mix(2.0, 6.0, below / 0.2));
+    float archHeight = 0.05 + 0.1 * (1.0 - below / 0.2);
+    vec3 archColor = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.62, 0.32), clamp(up / archHeight, 0.0, 1.0));
+    sky += archColor * 0.16 * archTime * spread * exp(-up / archHeight) * agTwilight.y * (1.0 - rainStrength);
     // The glow around the sun's disc: a tight bright ring, reddened like the sun itself.
     sky += sunDiscColor() * (pow(towardSun, 400.0) * 0.012 + pow(towardSun, 16.0) * 0.0015);
     float grey = dot(sky, vec3(0.299, 0.587, 0.114));
@@ -144,7 +159,8 @@ vec3 skyColor(vec3 viewDir) {
 // whatever the resolution, fixed on the sky as it turns with the sun, most faint and a few bright, white with a
 // little blue or warmth. viewDir is in view space. 0 by day; they fade in as the sky darkens.
 vec3 starField(vec3 viewDir) {
-    float fade = 1.0 - smoothstep(-0.12, 0.2, sunHeight());
+    // They come out as the sky darkens, from the sun a couple of degrees down until it is some eleven down.
+    float fade = 1.0 - smoothstep(-0.2, -0.04, sunHeight());
     if (fade <= 0.0) {
         return vec3(0.0);
     }

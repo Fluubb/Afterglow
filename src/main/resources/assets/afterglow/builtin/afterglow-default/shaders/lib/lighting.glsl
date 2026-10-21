@@ -216,7 +216,7 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     // Half the sky's colour: shade is bluish, not blue.
     skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.5);
     // In the golden hour the air itself glows with scattered sunlight, and fills the shade with a little warmth.
-    skyLight += direct * vec3(1.0, 0.8, 0.6) * 0.08 * goldenHour();
+    skyLight += direct * vec3(1.0, 0.8, 0.6) * 0.18 * goldenHour();
     // Sky light falls off faster under cover than the light level does, so overhangs and tree shade read as shade.
     float open = light.y * light.y * light.y;
     vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open;
