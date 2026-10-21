@@ -169,6 +169,19 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theCloudsHaveAPageOfTheirOwn() throws Exception {
+        PackScreens screens = PackScreens.parse(properties());
+        java.util.List<PackScreens.Item> page = screens.page("CLOUD_SETTINGS").items();
+        for (String option : java.util.List.of("CLOUDS", "CLOUD_COVERAGE", "CLOUD_ALTITUDE", "CLOUD_SPEED", "WIND_DIRECTION")) {
+            assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Clouds page");
+        }
+        assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CLOUD_COLOR")), "the colour page is reached from it");
+        java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
+        assertTrue(atmosphere.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CLOUD_SETTINGS")), "reached from Atmosphere");
+        assertFalse(atmosphere.contains(new PackScreens.Item(PackScreens.Kind.OPTION, "CLOUDS")), "no longer on Atmosphere itself");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {
@@ -254,7 +267,8 @@ class BuiltinPackTest {
     }
 
     static final java.util.List<String> PAGES = java.util.List.of("LIGHTING", "SUN_COLOR", "SHADOWS", "ATMOSPHERE",
-        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "WATER_COLOR", "CAMERA", "COLOR", "EXPOSURE", "TONE", "SPLIT_TONE", "WORLD");
+        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "WATER_COLOR", "CAMERA", "COLOR", "EXPOSURE", "TONE", "SPLIT_TONE", "WORLD",
+        "CLOUD_SETTINGS", "CLOUD_COLOR");
 
     @Test
     void hasFivePresetsAndAPageForEachPartOfThePicture() throws Exception {
@@ -317,7 +331,8 @@ class BuiltinPackTest {
                 "CAUSTICS_STRENGTH", "WAVE_HEIGHT", "WAVE_SPEED", "UNDERWATER_SHAFTS", "UNDERWATER_MOTES",
                 "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R", "LOOK",
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
-                "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN")) {
+                "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
+                "WIND_DIRECTION", "CLOUD_R")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
