@@ -19,12 +19,13 @@ void main() {
     float disc = smoothstep(0.99925, 0.99945, toSun);
     float rim = 0.6 + 0.4 * smoothstep(0.99925, 0.9999, toSun);
     sky += sunDiscColor() * disc * rim;
-#endif
-    // Stars fade more slowly than the day comes: the last of them linger faintly into the golden hour.
-#if defined NETHER || defined END
-    float starFade = 1.0;
+    // The game's own stars are hidden: they show the sky, and Afterglow's star field is drawn over all of it. Only
+    // above the horizon: below it the land hides them.
+    if (dot(dir, normalize(upPosition)) > -0.05) {
+        sky += starField(dir);
+    }
+    gl_FragData[0] = vec4(sky, 1.0);
 #else
-    float starFade = 1.0 - smoothstep(-0.12, 0.2, sunHeight());
+    gl_FragData[0] = vec4(star ? tint.rgb : sky, 1.0);
 #endif
-    gl_FragData[0] = vec4(star ? tint.rgb * starFade : sky, 1.0);
 }

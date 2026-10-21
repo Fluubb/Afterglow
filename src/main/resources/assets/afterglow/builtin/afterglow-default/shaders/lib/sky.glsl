@@ -138,6 +138,55 @@ vec3 skyColor(vec3 viewDir) {
 #endif
 }
 
+#if !defined NETHER && !defined END
+// Afterglow's own stars, in place of the game's: those are quads smaller than a pixel, which the jittered frames of
+// TAAU catch in some frames and miss in others, so they blink. These are soft points about a pixel across
+// whatever the resolution, fixed on the sky as it turns with the sun, most faint and a few bright, white with a
+// little blue or warmth. viewDir is in view space. 0 by day; they fade in as the sky darkens.
+vec3 starField(vec3 viewDir) {
+    float fade = 1.0 - smoothstep(-0.12, 0.2, sunHeight());
+    if (fade <= 0.0) {
+        return vec3(0.0);
+    }
+    // The sky turns about the axis square to the sun's path, which runs from due east through noon to due west.
+    // e1 is east, e2 the sun at noon (found from the sun now: its height and tilt toward north or south).
+    vec3 w = mat3(gbufferModelViewInverse) * viewDir;
+    vec3 sunW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
+    vec2 tilt = sunW.yz * sign(sunW.y);
+    vec3 e1 = vec3(1.0, 0.0, 0.0);
+    vec3 e2 = length(tilt) > 0.001 ? vec3(0.0, normalize(tilt)) : vec3(0.0, 1.0, 0.0);
+    vec3 e3 = cross(e1, e2);
+    float c = dot(sunW, e1);
+    float s = dot(sunW, e2);
+    float a = dot(w, e1);
+    float b = dot(w, e2);
+    // The view direction on the turning sky: stars keep their places as it turns.
+    vec3 celestial = vec3(a * c + b * s, b * c - a * s, dot(w, e3));
+
+    const float CELLS = 70.0;
+    vec3 p = celestial * CELLS;
+    vec3 cell = floor(p);
+    vec3 seed = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
+        dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    if (seed.x > 0.022) {
+        return vec3(0.0);
+    }
+    // The star sits well inside its cell, on the sphere, so no cell needs its neighbours' stars.
+    vec3 centre = normalize(cell + 0.25 + 0.5 * seed) * CELLS;
+    // One pixel's width as an angle, then in cells: the star is a soft point that size, steady under jitter.
+    float pixel = 2.0 / (gbufferProjection[1][1] * viewHeight) * CELLS;
+    float sigma = 0.6 * pixel;
+    float d = length(p - centre);
+    float point = exp(-d * d / (2.0 * sigma * sigma));
+    float brightness = 0.06 + 0.94 * pow(seed.y, 9.0);
+    vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.72), seed.z);
+    tint = mix(vec3(1.0), tint, 0.6);
+    // A slow, gentle shimmer, the air above, never a blink.
+    float shimmer = 0.9 + 0.1 * sin(frameTimeCounter * (0.7 + 1.3 * seed.z) + seed.y * 40.0);
+    return tint * point * brightness * shimmer * 0.9 * fade * (1.0 - rainStrength);
+}
+#endif
+
 // The light the open sky sheds on a surface. By day the colour straight up; in the golden hour the whole dome, since
 // then the bright warm sky sits low round the horizon while the top is dim.
 vec3 skyAmbient() {

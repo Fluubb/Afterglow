@@ -76,16 +76,32 @@ public final class TaauShader {
             vec4 history = texture(HistorySampler, clamp(historyUv, 0.0, 1.0));
             // previous is reprojected from NDC, which is divided by this view depth: its w is last depth over this one.
             float previousDepth = previous.w * viewDepth;
+            // How much the depth changes over one pixel here. On ground or water seen at a grazing angle near the
+            // horizon each pixel row is far nearer than the one above it, so the jitter alone moves the depth by more
+            // than the fixed tolerance below: without this, the history there was thrown away every frame and the far
+            // edge of water flickered.
+            float slope = 0.0;
+            for (int i = 0; i < 4; i++) {
+                vec2 offset = vec2(i == 0 ? 1.0 : i == 1 ? -1.0 : 0.0, i == 2 ? 1.0 : i == 3 ? -1.0 : 0.0);
+                vec2 nuv = uv + offset * RenderSize.zw;
+                vec4 nview = ProjectionInverse * vec4(nuv * 2.0 - 1.0, texture(DepthSampler, nuv).r * 2.0 - 1.0, 1.0);
+                slope = max(slope, abs(-nview.z / nview.w - viewDepth));
+            }
             // The depth of the four texels around the history position, unfiltered: a filtered read would blend
             // foreground and sky at every edge once the camera moves. The history is kept if any of them matches.
             ivec2 size = ivec2(OutputSize.xy);
             ivec2 base = clamp(ivec2(floor(historyUv * OutputSize.xy - 0.5)), ivec2(0), size - 2);
             bool matched = false;
+            float tolerance = 0.05 * previousDepth + 0.1 + min(slope, 0.5 * viewDepth) * previous.w;
             for (int i = 0; i < 4; i++) {
                 float last = texelFetch(HistorySampler, base + ivec2(i & 1, i >> 1), 0).a;
-                matched = matched || abs(last - previousDepth) <= 0.05 * previousDepth + 0.1;
+                matched = matched || abs(last - previousDepth) <= tolerance;
             }
-            if (!matched) {
+            // Where the picture has not moved nothing can have come into view, and the test means nothing: at the far
+            // edge of land against the sky the jitter alone flips a pixel between land and the sky's endless depth.
+            // The colour clipping below still keeps things that move (a mob, a door) from leaving ghosts.
+            float motion = length((historyUv - texCoord) * OutputSize.xy);
+            if (!matched && motion > 0.05) {
                 weight = 0.0;
             }
 
@@ -99,8 +115,13 @@ public final class TaauShader {
                 }
             }
             vec3 mean = m1 / 9.0;
-            vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0)));
-            // Variance clipping: towards the mean until the history is inside mean +- sigma.
+            // Variance clipping: towards the mean until the history is inside mean +- sigma times gamma. Where the
+            // picture is still, the box is wider: a feature about a pixel thin (the far edge of water, a distant
+            // fence) falls in or out of the jittered neighbourhood from frame to frame, and a tight box would throw
+            // its history away each time and leave it blinking. Where the picture moves, the box is tight so
+            // nothing trails.
+            float gamma = mix(1.0, 1.75, 1.0 - smoothstep(0.05, 0.5, motion));
+            vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3(0.0))) * gamma;
             vec3 h = toYCoCg(max(history.rgb, vec3(0.0)));
             vec3 d = h - mean;
             vec3 t = abs(d) / max(sigma, vec3(0.00001));
