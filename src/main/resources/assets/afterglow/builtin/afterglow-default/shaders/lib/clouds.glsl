@@ -70,7 +70,7 @@ vec4 cloudsTo(vec3 viewDir) {
     vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
     // A rose tint in the light on them at the golden hour, so they read warmer than the ground's gold.
     sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), gold);
-    vec3 sun = sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.0, 0.05, -h);
+    vec3 sun = sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -h);
     // Grey most of the blue out of the sky's light on them: blue under an orange-lit cloud reads as purple.
     vec3 skyLight = skyAmbient() * agSkyStrength;
     skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.4 + 0.5 * gold);

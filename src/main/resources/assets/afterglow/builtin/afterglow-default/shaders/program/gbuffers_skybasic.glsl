@@ -7,8 +7,11 @@ varying vec4 tint;
 /* DRAWBUFFERS:0 */
 void main() {
     // Stars are drawn by this program too, as small bright quads with an alpha above zero and a grey tint.
-    bool star = tint.r == tint.g && tint.g == tint.b && tint.a > 0.0 && tint.r > 0.25;
+    // The game's dark sheet below the horizon, seen from high up, is grey too; but no star is ever below the
+    // horizon, so a grey there is that sheet, and shows the sky like the rest.
     vec3 dir = normalize(viewPos);
+    bool star = tint.r == tint.g && tint.g == tint.b && tint.a > 0.0 && tint.r > 0.25
+        && dot(dir, normalize(upPosition)) > 0.0;
     vec3 sky = skyColor(dir) * agSkyStrength;
 #if !defined NETHER && !defined END
     // A round sun about two degrees across, in place of the game's square one, a little darker at its rim.

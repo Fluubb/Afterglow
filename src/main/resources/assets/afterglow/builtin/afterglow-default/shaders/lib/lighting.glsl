@@ -129,12 +129,14 @@ vec3 directLight() {
 #if defined NETHER || defined END
     return vec3(0.0);
 #else
-    // Each fades out at its own horizon, where the shadows switch from one to the other. The sun's colour is what
-    // the air lets through, so it turns gold and then amber as it sinks.
+    // The sun fades out at the horizon, where the shadows switch to the moon. The moon's light comes in only as the
+    // twilight deepens: in the bright sky just after sunset it casts nothing to see (and its beams, low across the
+    // land, lit the air above every ridge's shadow as a hard flat sheet). The sun's colour is what the air lets
+    // through, so it turns gold and then amber as it sinks.
     float h = sunHeight();
     vec3 sun = vec3(1.0, 0.92, 0.82) * agSunTint * agSunStrength * 3.0 * sunTransmittance(h);
     vec3 moon = vec3(0.12, 0.15, 0.24) * agMoonStrength;
-    return (sun * smoothstep(0.0, 0.05, h) + moon * smoothstep(0.0, 0.05, -h)) * (1.0 - rainStrength * 0.85);
+    return (sun * smoothstep(0.0, 0.05, h) + moon * smoothstep(0.04, 0.16, -h)) * (1.0 - rainStrength * 0.85);
 #endif
 }
 

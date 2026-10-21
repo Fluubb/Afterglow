@@ -100,12 +100,19 @@ void main() {
         }
         color = applyFog(color, viewPos);
     }
-#if CLOUDS == 2
     else if (depth >= 1.0) {
-        vec4 clouds = cloudsTo(normalize(viewPosition(texcoord, 1.0)));
+        vec3 dir = normalize(viewPosition(texcoord, 1.0));
+        // The game's sky is a flat disc that ends a little above the horizon: from high up the sky just below the
+        // horizon is never drawn and keeps the colour the picture was cleared to, the game's own pale fog colour.
+        // Show the sky there instead.
+        if (dot(dir, normalize(upPosition)) < 0.1 && all(lessThan(abs(color - fogColor), vec3(0.002)))) {
+            color = skyColor(dir) * agSkyStrength;
+        }
+#if CLOUDS == 2
+        vec4 clouds = cloudsTo(dir);
         color = color * (1.0 - clouds.a) + clouds.rgb;
-    }
 #endif
+    }
     gl_FragData[0] = vec4(color, 1.0);
     gl_FragData[1] = vec4(color, 1.0);
 }
