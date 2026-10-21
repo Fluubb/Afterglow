@@ -141,7 +141,9 @@ void main() {
         float seed = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
         float flash = 0.5 + 0.5 * sin(frameTimeCounter * (1.2 + 2.4 * seed) + seed * 40.0);
         float facet = smoothstep(0.55, 1.0, flash) * step(0.55, fract(seed * 7.13));
+        // The Water Glitter option (agTwilight2.y) sets how bright it is.
         premultiplied += sunOnWater * sunGlint(viewNormal, -v, l, 0.55) * facet * 18.0 * (0.35 + 0.65 * goldenHour())
+            * agTwilight2.y
             * (1.0 - smoothstep(32.0, 72.0, distance));
         color = premultiplied / alpha;
     } else if (top) {

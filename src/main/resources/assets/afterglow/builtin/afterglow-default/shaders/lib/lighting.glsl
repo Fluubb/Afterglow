@@ -198,6 +198,17 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8 * agAirMix.w;
     float skyAccess = smoothstep(0.05, 0.35, light.y);
     vec3 lit = direct * (diffuse + through) * shadowAt(viewPos, normal, light.y) * skyAccess;
+    // Alpenglow: high ground sees the sun a little longer than the valleys, so for a few minutes around sunset (and
+    // sunrise) peaks and high slopes facing the sun glow rose-pink while the land below is in shade. Snow, being
+    // white, shows it most. The Alpenglow option (agTwilight.w) sets how strong it is.
+    float hs = sunHeight();
+    float alpenTime = smoothstep(-0.09, -0.03, hs) * (1.0 - smoothstep(0.0, 0.06, hs));
+    if (alpenTime > 0.0) {
+        float worldY = (mat3(gbufferModelViewInverse) * viewPos).y + cameraPosition.y;
+        float facingSun = clamp((dot(normal, normalize(sunPosition)) + 0.3) / 1.3, 0.0, 1.0);
+        lit += vec3(1.0, 0.42, 0.45) * agSunTint * agSunStrength * 1.3 * alpenTime * agTwilight.w
+            * smoothstep(66.0, 120.0, worldY) * facingSun * skyAccess * (1.0 - rainStrength);
+    }
 
     vec3 skyLight = skyAmbient();
     // Half the sky's colour: shade is bluish, not blue.

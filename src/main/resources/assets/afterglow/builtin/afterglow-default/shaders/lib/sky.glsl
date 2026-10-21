@@ -26,21 +26,33 @@ float duskAmount() {
 
 // The golden hour: 1 from just before sunrise until the sun is about a degree up, fading out by the time it is some
 // twenty degrees up (and the same at sunset). Wider than duskAmount, which is the narrow band of red at the horizon.
+// The Golden Hour option (agTwilight.x) scales it: 0 takes the golden hour look away, above 1 it lasts longer.
 float goldenHour() {
 #if defined NETHER || defined END
     return 0.0;
 #else
     float h = sunHeight();
-    return smoothstep(-0.12, 0.0, h) * (1.0 - smoothstep(0.02, 0.4, h));
+    return min(smoothstep(-0.12, 0.0, h) * (1.0 - smoothstep(0.02, 0.4, h)) * agTwilight.x, 1.0);
+#endif
+}
+
+// Twilight proper: from the sun just setting until it is some ten degrees down (and the same before sunrise), when
+// the sky opposite it shows the earth's shadow and the afterglow lights clouds from below.
+float twilightAmount() {
+#if defined NETHER || defined END
+    return 0.0;
+#else
+    float h = sunHeight();
+    return smoothstep(-0.2, -0.1, h) * (1.0 - smoothstep(-0.01, 0.03, h));
 #endif
 }
 
 // How much of the sun's light gets through the air to the ground, per colour, against the sun overhead: the lower
 // the sun, the more air its light crosses and the more blue, then green, is scattered out of it. Overhead it is
-// white; a few degrees up, amber.
+// white; a few degrees up, amber. The Air Warmth option (agTwilight2.w) scales how much the air takes out.
 vec3 sunTransmittance(float h) {
     float airMass = 1.0 / (max(h, 0.0) * 0.97 + 0.03);
-    return exp(-vec3(0.028, 0.1, 0.22) * (airMass - 1.0));
+    return exp(-vec3(0.028, 0.1, 0.22) * agTwilight2.w * (airMass - 1.0));
 }
 
 // Henyey-Greenstein phase: how much light scattered by the air goes off at an angle whose cosine is c.
@@ -96,6 +108,15 @@ vec3 skyColor(vec3 viewDir) {
     zenith = mix(zenith, vec3(0.034, 0.040, 0.068) * day, gold * 0.9);
     horizon = mix(horizon, goldHorizon * day, gold * 0.85);
     vec3 sky = mix(horizon, zenith, pow(up, 0.45)) * agSkyTint;
+    // After sunset (and before sunrise) the sky opposite the sun shows the earth's own shadow cast on the air: a
+    // dark blue band along the horizon that rises as the sun sinks, with the belt of Venus lying on top of it as a
+    // band of rose. The Twilight Bands option (agTwilight.y) sets how strong both are.
+    float bands = twilightAmount() * agTwilight.y * smoothstep(0.0, 0.7, -cosine);
+    float shadowTop = 0.02 + max(-h, 0.0) * 1.3;
+    float earthShadow = 1.0 - smoothstep(shadowTop - 0.04, shadowTop + 0.01, up);
+    float belt = smoothstep(shadowTop - 0.02, shadowTop + 0.02, up) * (1.0 - smoothstep(shadowTop + 0.05, shadowTop + 0.2, up));
+    sky *= mix(vec3(1.0), vec3(0.34, 0.43, 0.74), clamp(earthShadow * bands, 0.0, 1.0));
+    sky *= mix(vec3(1.0), vec3(1.7, 1.12, 1.3), clamp(belt * bands, 0.0, 1.5));
     // Around sunrise and sunset the low sky's light crosses more air, which takes the blue out of it and leaves
     // orange. Taking blue away, instead of painting orange over the blue, keeps the band between them from turning
     // purple.

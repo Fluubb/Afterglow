@@ -65,6 +65,9 @@ uniform vec4 agLightMix;
 uniform vec4 agAirMix;
 uniform vec4 agWaterMix;
 uniform float agPlantSway;
+// Sunrise and sunset: golden hour, twilight bands, afterglow, alpenglow; dawn mist, water glitter, haze clearing, air warmth.
+uniform vec4 agTwilight;
+uniform vec4 agTwilight2;
 // The water's surface style, its preset folded in: x how much of the game's water texture shows, y how clear the
 // water is, z how wide its waves are, w how high; and x the style (0 pillow, 1 glass, 2 vivid), y foam, z how
 // mirror-like it may get at a slant, w how much fine detail the waves carry.

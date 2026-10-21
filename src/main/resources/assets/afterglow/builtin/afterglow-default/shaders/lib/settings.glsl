@@ -105,6 +105,15 @@ const int colortex0Format = R11F_G11F_B10F;
 #define LIGHT_SHAFT_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define CLOUD_COVERAGE 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
 #define RAIN_WETNESS 1.0 // [0.0 0.25 0.5 0.75 1.0]
+// Sunrise and sunset.
+#define GOLDEN_HOUR 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
+#define AIR_WARMTH 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define TWILIGHT_BANDS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
+#define AFTERGLOW 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
+#define ALPENGLOW 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
+#define DAWN_MIST 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
+#define HAZE_CLEARING 0.5 // [0.0 0.25 0.5 0.75]
+#define WATER_GLITTER 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
 // Water.
 #define REFLECTION_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
 #define CAUSTICS_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
