@@ -182,6 +182,17 @@ class BuiltinPackTest {
     }
 
     @Test
+    void shipsItsCloudNoise() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of());
+        assertNotNull(compiled.textures().noise(), "texture.noise");
+        assertEquals("shaders/textures/cloud_noise.png", compiled.textures().noise().path());
+        var image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(compiled.textures().noise().png()));
+        assertEquals(256, image.getWidth());
+        assertEquals(256, image.getHeight());
+        assertTrue(image.getColorModel().hasAlpha(), "four channels");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {
