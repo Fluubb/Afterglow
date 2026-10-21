@@ -14,11 +14,8 @@ void main() {
         && dot(dir, normalize(upPosition)) > 0.0;
     vec3 sky = skyColor(dir) * agSkyStrength;
 #if !defined NETHER && !defined END
-    // A round sun about two degrees across, in place of the game's square one, a little darker at its rim.
-    float toSun = dot(dir, normalize(sunPosition));
-    float disc = smoothstep(0.99925, 0.99945, toSun);
-    float rim = 0.6 + 0.4 * smoothstep(0.99925, 0.9999, toSun);
-    sky += sunDiscColor() * disc * rim;
+    // Afterglow's sun, in place of the game's (which the tilted path leaves in the wrong place): square or round.
+    sky += sunDiscColor() * sunCover(dir);
     // The game's own stars are hidden: they show the sky, and Afterglow's star field is drawn over all of it. Only
     // above the horizon: below it the land hides them.
     if (dot(dir, normalize(upPosition)) > -0.05) {

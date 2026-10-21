@@ -154,6 +154,42 @@ vec3 skyColor(vec3 viewDir) {
 }
 
 #if !defined NETHER && !defined END
+// The sky turns about the axis square to the sun's path, which runs from due east (world x) through where the sun
+// stands at noon to due west. This is that noon direction in world space, found from the sun now (sunW, world
+// space): its height and its tilt toward north or south.
+vec3 noonDirection(vec3 sunW) {
+    vec2 tilt = sunW.yz * sign(sunW.y);
+    return length(tilt) > 0.001 ? vec3(0.0, normalize(tilt)) : vec3(0.0, 1.0, 0.0);
+}
+
+// How much of the sun's disc covers viewDir (view space), darker toward its edge. Square (SUN_SHAPE 1), about four
+// degrees across with its sides along the sun's path and across it as the game's own sun has them, or round
+// (SUN_SHAPE 0), about two degrees across. Edges are one pixel soft at any resolution, so they stay still under
+// TAAU's jitter.
+float sunCover(vec3 viewDir) {
+    float pixel = 2.0 / (gbufferProjection[1][1] * viewHeight);
+#if SUN_SHAPE == 1
+    vec3 w = mat3(gbufferModelViewInverse) * viewDir;
+    vec3 sunW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
+    vec3 across = cross(vec3(1.0, 0.0, 0.0), noonDirection(sunW));
+    vec3 along = cross(across, sunW);
+    float facing = dot(w, sunW);
+    if (facing <= 0.0) {
+        return 0.0;
+    }
+    // Where the view meets the plane facing the sun, in the square's own two directions.
+    float edge = max(abs(dot(w, along)), abs(dot(w, across))) / facing;
+    const float HALF = 0.036;
+    float cover = 1.0 - smoothstep(HALF - pixel * 0.5, HALF + pixel * 0.5, edge);
+    return cover * (0.7 + 0.3 * (1.0 - smoothstep(HALF * 0.55, HALF, edge)));
+#else
+    float angle = acos(clamp(dot(viewDir, normalize(sunPosition)), -1.0, 1.0));
+    const float RADIUS = 0.0385;
+    float cover = 1.0 - smoothstep(RADIUS - pixel * 0.5, RADIUS + pixel * 0.5, angle);
+    return cover * (0.6 + 0.4 * (1.0 - smoothstep(RADIUS * 0.3, RADIUS, angle)));
+#endif
+}
+
 // Afterglow's own stars, in place of the game's: those are quads smaller than a pixel, which the jittered frames of
 // TAAU catch in some frames and miss in others, so they blink. These are soft points about a pixel across
 // whatever the resolution, fixed on the sky as it turns with the sun, most faint and a few bright, white with a
@@ -164,13 +200,11 @@ vec3 starField(vec3 viewDir) {
     if (fade <= 0.0) {
         return vec3(0.0);
     }
-    // The sky turns about the axis square to the sun's path, which runs from due east through noon to due west.
-    // e1 is east, e2 the sun at noon (found from the sun now: its height and tilt toward north or south).
+    // e1 is east, e2 the sun at noon, e3 the axis the sky turns about.
     vec3 w = mat3(gbufferModelViewInverse) * viewDir;
     vec3 sunW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
-    vec2 tilt = sunW.yz * sign(sunW.y);
     vec3 e1 = vec3(1.0, 0.0, 0.0);
-    vec3 e2 = length(tilt) > 0.001 ? vec3(0.0, normalize(tilt)) : vec3(0.0, 1.0, 0.0);
+    vec3 e2 = noonDirection(sunW);
     vec3 e3 = cross(e1, e2);
     float c = dot(sunW, e1);
     float s = dot(sunW, e2);
