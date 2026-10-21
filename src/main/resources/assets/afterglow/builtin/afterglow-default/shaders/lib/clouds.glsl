@@ -63,14 +63,19 @@ vec4 cloudsTo(vec3 viewDir) {
     // Brighter edges when looking toward the sun: thin cloud lets light through.
     float forward = pow(max(dot(viewDir, normalize(shadowLightPosition)), 0.0), 8.0) * (1.0 - density) * 2.0;
 
-    float day = dayAmount();
-    // Clouds sit high, where the sunset light has crossed less air than the light at the ground: less reddened.
-    vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * exp(-vec3(0.0, 0.7, 1.9) * duskAmount());
-    vec3 sun = mix(vec3(0.05, 0.06, 0.09) * agMoonStrength, sunLight, day);
+    // Clouds sit high, where the sunset light has crossed less air than the light at the ground: less reddened, and
+    // still lit for a while after the sun has left the ground, glowing peach over a land already in shade.
+    float h = sunHeight();
+    float gold = goldenHour();
+    vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
+    // A rose tint in the light on them at the golden hour, so they read warmer than the ground's gold.
+    sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), gold);
+    vec3 sun = sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.0, 0.05, -h);
     // Grey most of the blue out of the sky's light on them: blue under an orange-lit cloud reads as purple.
-    vec3 skyLight = skyColor(normalize(upPosition)) * agSkyStrength;
-    skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.4 + 0.5 * duskAmount());
-    vec3 color = sun * (shade + forward) * (1.0 - rainStrength * 0.7) + skyLight * (0.6 + 0.3 * shade);
+    vec3 skyLight = skyAmbient() * agSkyStrength;
+    skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.4 + 0.5 * gold);
+    // Thick cloud's shaded side goes darker in the golden hour, so the lit edges stand out.
+    vec3 color = sun * (shade + forward) * (1.0 - rainStrength * 0.7) + skyLight * (0.6 + 0.3 * shade) * (1.0 - 0.3 * gold);
     // Far clouds sink into the haze at the horizon.
     float alpha = density * exp(-distance * 0.00045) * smoothstep(0.01, 0.08, dir.y);
     return vec4(color * alpha, alpha);

@@ -127,9 +127,22 @@ void main() {
         float fresnel = waterFresnel(v, calm);
         vec3 premultiplied = color * alpha * (1.0 - fresnel) + reflectedSky(reflect(v, calm), light.y) * fresnel;
         alpha = alpha * (1.0 - fresnel) + fresnel;
-        // The glint follows the full waves, so the sun's path on the water sparkles.
-        premultiplied += directLight() * sunGlint(viewNormal, -v, normalize(shadowLightPosition), 0.18) * 0.35
-            * shadowAt(viewPos, viewNormal, light.y) * smoothstep(0.3, 0.8, light.y);
+        // The glint follows the full waves, so the sun's path on the water sparkles. Far off, where the waves have
+        // calmed to a mirror, the many small waves too fine to draw still scatter it: a rougher glint there spreads
+        // the sun into a wide path of light across the water instead of one thin line.
+        float glintRoughness = mix(0.18, 0.38, smoothstep(16.0, 160.0, length(viewPos)));
+        vec3 l = normalize(shadowLightPosition);
+        vec3 sunOnWater = directLight() * shadowAt(viewPos, viewNormal, light.y) * smoothstep(0.3, 0.8, light.y);
+        premultiplied += sunOnWater * sunGlint(viewNormal, -v, l, glintRoughness) * 0.35;
+        // Glitter: each texel of the surface (sixteen to a block) is a tiny facet tipped its own way, now and then
+        // turning to flash the sun at the eye. Seen as a wide fan of twinkling points on the water toward the sun,
+        // strongest when the sun is low; too fine to see far off, where the rough glint above stands in for it.
+        vec2 cell = floor(worldPos.xz * 16.0);
+        float seed = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float flash = 0.5 + 0.5 * sin(frameTimeCounter * (1.2 + 2.4 * seed) + seed * 40.0);
+        float facet = smoothstep(0.55, 1.0, flash) * step(0.55, fract(seed * 7.13));
+        premultiplied += sunOnWater * sunGlint(viewNormal, -v, l, 0.55) * facet * 18.0 * (0.35 + 0.65 * goldenHour())
+            * (1.0 - smoothstep(32.0, 72.0, distance));
         color = premultiplied / alpha;
     } else if (top) {
         // From inside the water, the surface is a window onto the world above only within about 49 degrees of

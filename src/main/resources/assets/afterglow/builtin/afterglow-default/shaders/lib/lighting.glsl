@@ -129,10 +129,12 @@ vec3 directLight() {
 #if defined NETHER || defined END
     return vec3(0.0);
 #else
-    vec3 sun = vec3(1.0, 0.92, 0.82) * agSunTint * agSunStrength * 3.0;
-    sun = mix(sun, vec3(1.0, 0.55, 0.3) * agSunTint * agSunStrength * 2.0, duskAmount());
+    // Each fades out at its own horizon, where the shadows switch from one to the other. The sun's colour is what
+    // the air lets through, so it turns gold and then amber as it sinks.
+    float h = sunHeight();
+    vec3 sun = vec3(1.0, 0.92, 0.82) * agSunTint * agSunStrength * 3.0 * sunTransmittance(h);
     vec3 moon = vec3(0.12, 0.15, 0.24) * agMoonStrength;
-    return mix(moon, sun, dayAmount()) * (1.0 - rainStrength * 0.85);
+    return (sun * smoothstep(0.0, 0.05, h) + moon * smoothstep(0.0, 0.05, -h)) * (1.0 - rainStrength * 0.85);
 #endif
 }
 
@@ -189,16 +191,19 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     float nlUp = max(dot(normalize(upPosition), l), 0.0);
     float tuft = mix(0.82, 0.6, smoothstep(24.0, 96.0, length(viewPos)));
     float wrapped = clamp((nl + 0.4) / 1.4, 0.0, 1.0);
-    float diffuse = sss > 0.75 ? mix(nlUp, 0.35 + 0.65 * abs(nl), 0.3) * tuft
+    // A low sun, though, lights a tuft's blades from the side: in the golden hour grass and flowers catch it.
+    float diffuse = sss > 0.75 ? mix(nlUp, 0.35 + 0.65 * abs(nl), 0.3 + 0.35 * goldenHour()) * tuft
         : mix(wrapped, 0.35 + 0.65 * abs(nl), sss * 0.7);
     // Leaves and grass let light through: seen against the sun they glow.
     float through = sss * pow(max(dot(normalize(viewPos), l), 0.0), 6.0) * 0.8 * agAirMix.w;
     float skyAccess = smoothstep(0.05, 0.35, light.y);
     vec3 lit = direct * (diffuse + through) * shadowAt(viewPos, normal, light.y) * skyAccess;
 
-    vec3 skyLight = skyColor(normalize(upPosition));
+    vec3 skyLight = skyAmbient();
     // Half the sky's colour: shade is bluish, not blue.
     skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.5);
+    // In the golden hour the air itself glows with scattered sunlight, and fills the shade with a little warmth.
+    skyLight += direct * vec3(1.0, 0.8, 0.6) * 0.08 * goldenHour();
     // Sky light falls off faster under cover than the light level does, so overhangs and tree shade read as shade.
     float open = light.y * light.y * light.y;
     vec3 ambient = skyLight * agSkyStrength * (0.3 + 0.7 * up) * open;
