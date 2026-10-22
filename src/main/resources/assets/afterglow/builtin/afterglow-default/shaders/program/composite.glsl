@@ -187,10 +187,13 @@ vec4 overReflection(vec4 front, vec4 back) {
 }
 
 // What a reflected ray meets, as the Reflections option chooses: on screen, in the copy of the world, or both. With
-// both, the screen goes first and the copy fills the share the screen cannot show (a miss, or a hit fading at the
-// screen's edge); where the screen was unsure of its hit (see screenReflection), whichever of the two meets
-// something nearer along the ray is in front, so a block hidden from the camera, or the underside of a pier seen
-// from above, comes from the copy. Alpha 0 where nothing is met: the caller shows the sky there.
+// both, the copy says where the ray truly meets a block, and the screen is trusted only as far as it agrees: the
+// screen cannot see behind what it shows, so a ray that slips under a pier is taken by it for a hit on whatever
+// shows beyond the pier on the screen (the blocks standing on it, its lit top). Where the copy meets a block clearly
+// nearer than the screen's hit, or about as near where the screen was unsure of its hit (see screenReflection), the
+// copy is in front. Where they meet the same place, the screen's own picture is used, lit exactly as the scene is,
+// and the copy fills the share it cannot show (a miss, or a hit fading at the screen's edge); a screen hit nearer
+// than any block of the copy (a mob, the player) stays. Alpha 0 where nothing is met: the caller shows the sky there.
 vec4 reflectionHit(vec3 viewPos, vec3 dir) {
     float hitDistance;
     bool unsure;
@@ -198,11 +201,9 @@ vec4 reflectionHit(vec3 viewPos, vec3 dir) {
     return worldReflection(viewPos, dir);
 #elif defined WORLD_REFLECTIONS
     vec4 screen = screenReflection(viewPos, dir, hitDistance, unsure);
-    if (screen.a >= 1.0 && !unsure) {
-        return screen;
-    }
     vec4 world = worldReflection(viewPos, dir);
-    if (unsure && world.a > 0.0 && worldReflectionDistance < hitDistance + 1.0) {
+    float lead = hitDistance - worldReflectionDistance;
+    if (world.a > 0.0 && (screen.a <= 0.0 || lead > 0.75 || (unsure && lead > -1.0))) {
         return overReflection(world, screen);
     }
     return overReflection(screen, world);
