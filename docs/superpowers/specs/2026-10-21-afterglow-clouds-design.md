@@ -211,8 +211,24 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
 
 1. **C1 Foundation:** the folder, shell, texture noise, wind and altitude options, Clouds page, clouds over terrain
    and from above or inside, haze on clouds; Soft rebuilt on it. Removes the streaks. (Done 2026-10-22. The
-   `colortex7` cloud distance moved to C2, where the march first needs it.)
-2. **C2 Blocky:** the march, the lighting, quality levels; Blocky becomes the default.
+   `colortex7` cloud distance moved on to C4, if light shafts need it: the haze gets each cloud's distance inside
+   `cloudsTo`.)
+2. **C2 Blocky:** the march, the lighting, quality levels; Blocky becomes the default. (Done 2026-10-22.
+   - Steps / light reads are Low 8/2, Medium 16/3, High 24/4, Ultra 40/6, capped at twice the steps for grazing rays.
+   - Steps longer than half a cell blend to filtered cover.
+   - Samples are measured above the curved ground.
+   - Water reads the clouds once (`cloudsInReflection`); C4's cheap-reflection item is done.
+   - Clouds move with a new smooth mod uniform, `afterglowWorldSeconds`.
+   - Cost at 1080p over no clouds, savanna lake looking up 15 degrees:
+
+     | Style and quality | Cost |
+     |---|---|
+     | Soft | 0.03 ms |
+     | Blocky Low | 0.25 ms |
+     | Blocky Medium (High profile) | 0.48 ms (budget 0.5) |
+     | Blocky High | 0.68 ms |
+
+   - No empty-space skipping was needed.)
 3. **C3 Cumulus:** the 3D noise image baked by compute and its fallback; thunder towers and flashes.
 4. **C4 World effects:** cloud shadows, shafts through gaps, cheap reflections.
 5. **C5 High clouds and weather:** the cirrus shell, Layered, eased biome and weather coverage.
