@@ -327,7 +327,8 @@ void main() {
             vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
             vec2 ripple = rippleSlope(worldPos, length(viewPos));
             slope = waterSlope(worldPos, length(viewPos), surface.gb * 2.0 - 1.0, waveRoom(waterDepth));
-            n = mat3(gbufferModelView) * reflectionNormal(slope, ripple, length(viewPos));
+            vec2 swell = crestSlope(worldPos, length(viewPos), surface.gb * 2.0 - 1.0, waveRoom(waterDepth));
+            n = mat3(gbufferModelView) * reflectionNormal(slope, ripple + swell * 0.9, length(viewPos));
             slope += ripple;
         }
         vec2 bent = texcoord;

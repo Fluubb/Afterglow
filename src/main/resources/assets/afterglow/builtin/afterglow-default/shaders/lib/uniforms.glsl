@@ -80,4 +80,6 @@ uniform vec3 agCloudTint;
 // mirror-like it may get at a slant, w how much fine detail the waves carry.
 uniform vec4 agWaterStyle;
 uniform vec4 agWaterLook;
+// x how much the crests show (0 with Crests off or on the glass style), y 1 for pixelated foam, 0 for smooth.
+uniform vec4 agWaterFoam;
 #endif

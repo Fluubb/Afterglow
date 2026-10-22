@@ -384,7 +384,7 @@ class BuiltinPackTest {
                 "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R", "LOOK",
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
-                "WIND_DIRECTION", "CLOUD_R")) {
+                "WIND_DIRECTION", "CLOUD_R", "FOAM_STYLE", "WATER_CRESTS")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
