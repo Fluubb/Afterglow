@@ -98,7 +98,7 @@ void main() {
             vec3 sky = skyColor(reflect(v, n)) * agSkyStrength + sunSeen(reflect(v, n));
             color = mix(color, sky, fresnel * (wet * 0.3 + puddle * 0.7));
         }
-        color = applyFog(color, viewPos);
+        color = applyFog(color, viewPos, data.a);
 #if CLOUDS >= 2
         // Clouds nearer than the land (far hills under a low layer, everything below when flying above it) cover it.
         vec4 clouds = cloudsTo(normalize(viewPos), length(viewPos));

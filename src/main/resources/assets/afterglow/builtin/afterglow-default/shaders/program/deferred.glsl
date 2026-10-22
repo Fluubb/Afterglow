@@ -89,7 +89,7 @@ float waterLightAlongRay(vec3 viewPos, float noise) {
         vec3 v = dir * t;
         vec3 world = (gbufferModelViewInverse * vec4(v, 1.0)).xyz + cameraPosition;
         float w = exp(-t * 0.04 * agWaterMood.x);
-        sum += sunVisible(v) * mix(1.0, causticGlow(causticEntry(world, toLight)), glimmer) * w;
+        sum += sunVisible(v) * mix(1.0, causticGlow(causticEntry(world, toLight, waterSurfaceGuess())), glimmer) * w;
         weights += w;
     }
     return sum / weights / 2.5;

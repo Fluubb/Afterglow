@@ -38,18 +38,18 @@ float moteHash(vec3 p) {
 // the floor would be bright. None at night or in the rain, when there is no sun to focus.
 float waterGlimmer(vec3 world, float amount) {
     vec3 toLight = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    return mix(1.0, causticGlow(causticEntry(world, toLight)), amount * dayAmount() * (1.0 - rainStrength));
+    return mix(1.0, causticGlow(causticEntry(world, toLight, waterSurfaceGuess())), amount * dayAmount() * (1.0 - rainStrength));
 }
 
 // The shafts: a few square columns of light, half a block to two blocks across and lined up with the half-block grid
-// where they enter the water, standing still along the light. Each 3x3-block patch of the surface (taken at sea
-// level, so the columns stay put however the camera moves) runs on its own slow cycle of half a minute or so; in each
+// where they enter the water, standing still along the light. Each 3x3-block patch of the surface (taken at the
+// surface's height, so the columns stay put however the camera moves) runs on its own slow cycle of half a minute or so; in each
 // cycle it may hold one shaft, placed afresh, which fades in over a good ten seconds, holds, and fades out again.
 const float SHAFT_CELL = 3.0;
 
-// Where a point's light came in: the point carried back up along the light to sea level (world xz).
+// Where a point's light came in: the point carried back up along the light to the surface (world xz).
 vec2 shaftEntry(vec3 p, vec3 down) {
-    return p.xz + down.xz / min(down.y, -0.25) * (64.0 - p.y);
+    return p.xz + down.xz / min(down.y, -0.25) * (waterSurfaceGuess() - p.y);
 }
 
 // The column in a patch, as its square (min xy, max xy) where it enters, and its brightness; 0 for none.
@@ -74,10 +74,9 @@ vec4 shaftInCell(vec2 cell, out float strength) {
     return vec4(corner, corner + size);
 }
 
-// The water's surface, judged from the light at the eye (water takes the sky light down a level a block), and never
-// below sea level, so in the sea it does not move while the player swims about.
+// The water's surface (lib/water.glsl).
 float surfaceHeight() {
-    return max(63.9, cameraPosition.y + (1.0 - float(eyeBrightnessSmooth.y) / 240.0) * 15.0);
+    return waterSurfaceGuess();
 }
 
 // How much of a shaft's light is left at a point at a depth: dimmer the deeper it is, gone by about twenty blocks

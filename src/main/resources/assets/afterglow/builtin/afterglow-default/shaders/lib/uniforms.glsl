@@ -59,6 +59,8 @@ uniform float agExposureDarken;
 uniform vec3 agWaterTint;
 uniform float agHot;
 uniform float agCold;
+// The air of the biome the camera is in: x how thick the haze is against the usual, yzw its tint.
+uniform vec4 agFogMood;
 // The water the camera is in, by biome: x thickness, y light shafts, z how deep they reach, w motes; and its colour.
 uniform vec4 agWaterMood;
 uniform vec3 agWaterColor;
@@ -81,4 +83,6 @@ uniform float agCloudWrap;
 // mirror-like it may get at a slant, w how much fine detail the waves carry.
 uniform vec4 agWaterStyle;
 uniform vec4 agWaterLook;
+// x how much the crests show (0 with Crests off or on the glass style), y 1 for pixelated foam, 0 for smooth.
+uniform vec4 agWaterFoam;
 #endif
