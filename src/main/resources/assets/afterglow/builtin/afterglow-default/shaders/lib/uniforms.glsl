@@ -74,6 +74,8 @@ uniform vec4 agTwilight2;
 // The clouds: altitude offset (blocks), speed, wind direction (degrees from east toward south); and their tint.
 uniform vec4 agClouds;
 uniform vec3 agCloudTint;
+uniform vec4 agCumulus;
+uniform float agCloudWrap;
 // The water's surface style, its preset folded in: x how much of the game's water texture shows, y how clear the
 // water is, z how wide its waves are, w how high; and x the style (0 pillow, 1 glass, 2 vivid), y foam, z how
 // mirror-like it may get at a slant, w how much fine detail the waves carry.

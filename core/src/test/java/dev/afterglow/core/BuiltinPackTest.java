@@ -177,6 +177,12 @@ class BuiltinPackTest {
             assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Clouds page");
         }
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CLOUD_COLOR")), "the colour page is reached from it");
+        assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CUMULUS_SETTINGS")), "the Cumulus page is reached from it");
+        java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
+        for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
+            "CUMULUS_DISTANCE")) {
+            assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
+        }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
         assertTrue(atmosphere.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CLOUD_SETTINGS")), "reached from Atmosphere");
         assertFalse(atmosphere.contains(new PackScreens.Item(PackScreens.Kind.OPTION, "CLOUDS")), "no longer on Atmosphere itself");
@@ -239,6 +245,54 @@ class BuiltinPackTest {
         String deferred1 = deferred1Source(Map.of());
         assertTrue(deferred1.contains("afterglowWorldSeconds"), "smooth seconds, not whole ticks");
         assertFalse(deferred1.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
+    }
+
+    @Test
+    void cumulusIsAStyleOfItsOwn() throws Exception {
+        String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
+        assertTrue(cumulus.contains("cumulusDensity("), "Cumulus shapes");
+        assertTrue(cumulus.contains("marchClouds("), "marched like Blocky");
+        assertTrue(cumulus.contains("CUMULUS_FAR"), "drawn as far as Cumulus Distance");
+        assertTrue(deferred1Source(Map.of()).contains("blockyDensity("), "Blocky is still the default");
+    }
+
+    @Test
+    void theCumulusControlsChangeLiveButItsDistanceReloads() throws Exception {
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP")) {
+            assertTrue(kinds.isMood(option), option + " changes live");
+        }
+        assertFalse(kinds.isMood("CUMULUS_DISTANCE"), "the distance reloads the pack");
+    }
+
+    @Test
+    void cumulusWorksWithoutTheShadowPass() throws Exception {
+        String noShadows = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(noShadows.contains("cumulusNoise2D("), "2D noise without the baked volume");
+        assertFalse(noShadows.contains("cloud_noise_sampler"), "no image without the shadow pass");
+    }
+
+    @Test
+    void waterReadsCumulusOnce() throws Exception {
+        String water = compile(Map.of("CLOUDS", "4")).gbufferPrograms().stream()
+            .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
+        assertTrue(water.contains("cumulusDensity("));
+        assertFalse(water.contains("marchClouds("), "no march per water pixel");
+    }
+
+    @Test
+    void everyCloudQualityCompilesForCumulus() throws Exception {
+        for (String q : java.util.List.of("1", "2", "3", "4")) {
+            compile(Map.of("CLOUDS", "4", "CLOUD_QUALITY", q));
+        }
+    }
+
+    @Test
+    void cumulusDetailGivesWayToWideSteps() throws Exception {
+        // Reads spaced wider than a feature average it instead of hitting or missing it (no banding when turning).
+        String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
+        assertTrue(cumulus.contains("float cumulusDensity(vec3 worldPos, float detail, float stepSize)"), "takes the spacing");
+        assertTrue(cumulus.contains("cumulusDensity(p, detail, stepSize)"), "the march passes it through CLOUD_DENSITY");
     }
 
     @Test
@@ -462,7 +516,8 @@ class BuiltinPackTest {
                 "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R", "LOOK",
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
-                "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS")) {
+                "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS", "CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT",
+                "CLOUD_TURBULENCE", "CLOUD_WRAP")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {

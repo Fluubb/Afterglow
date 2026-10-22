@@ -12,18 +12,36 @@
 #ifndef CLOUDS_NO_MARCH
 #include "/lib/clouds/march.glsl"
 #endif
+#elif CLOUDS == 4
+#include "/lib/clouds/cumulus.glsl"
+#define CLOUD_DENSITY(p, detail, stepSize) cumulusDensity(p, detail, stepSize)
+#define CLOUD_HEIGHT_IN(p) cumulusHeightIn(p)
+#define CLOUD_STYLE_SIGMA 0.07
+#define CLOUD_LIGHT_REACH 2.2
+#define CLOUD_FAR_FADE
+#define CLOUD_FAR CUMULUS_FAR
+#ifndef CLOUDS_NO_MARCH
+#include "/lib/clouds/march.glsl"
+#endif
 #endif
 
 // The clouds seen in a direction (view space) that lie nearer than sceneDistance: their colour, already multiplied by
 // how much they cover and with the haze between them and the eye laid over it, and that cover in alpha. Blend as
 // scene * (1 - alpha) + rgb.
 vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
-#if defined NETHER || defined END || (CLOUDS != 2 && CLOUDS != 3)
+#if defined NETHER || defined END || (CLOUDS != 2 && CLOUDS != 3 && CLOUDS != 4)
     return vec4(0.0);
 #else
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
-#if CLOUDS == 3 && defined CLOUDS_NO_MARCH
+#if CLOUDS >= 3 && defined CLOUDS_NO_MARCH
     return vec4(0.0);
+#elif CLOUDS == 4
+    // Cumulus: a layer from the bases up to the tallest tower, marched as Blocky is, as far as Cumulus Distance.
+    vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
+    if (span.x < 0.0 || span.x > min(sceneDistance, CUMULUS_FAR)) {
+        return vec4(0.0);
+    }
+    return marchClouds(viewDir, dir, vec2(span.x, min(span.y, CUMULUS_FAR)), sceneDistance);
 #elif CLOUDS == 3
     // Blocky: a layer with depth, marched from where the ray enters it (the eye itself when inside) to where it leaves.
     float bottom = cloudAltitude();
@@ -62,13 +80,18 @@ vec4 cloudsTo(vec3 viewDir) {
     return cloudsTo(viewDir, 1e9);
 }
 
-// The clouds as water and puddles show them: cheaply. Soft clouds are drawn as usual; clouds with depth are read once
+// The clouds as water and puddles show them: cheaply. Soft clouds are drawn as usual; clouds with depth (Blocky,
+// Cumulus) are read once
 // where the ray meets the middle of their layer, as how much of the sky round that point they cover, lit by the sun
 // and the sky without a march through them.
 vec4 cloudsInReflection(vec3 viewDir) {
-#if CLOUDS == 3 && !defined NETHER && !defined END
+#if CLOUDS >= 3 && !defined NETHER && !defined END
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
+#if CLOUDS == 4
+    float middle = cloudAltitude() + 20.0;
+#else
     float middle = cloudAltitude() + cloudDepth() * 0.5;
+#endif
     if (cameraPosition.y < middle && dir.y <= 0.0) {
         return vec4(0.0);
     }
@@ -77,7 +100,11 @@ vec4 cloudsInReflection(vec3 viewDir) {
         return vec4(0.0);
     }
     // Read as coverage (a step far larger than a cell), so the reflection is soft, as the water's ripples blur it.
+#if CLOUDS == 4
+    float density = cumulusDensity(onCurvedSky(cameraPosition + dir * t), 0.0, 1e3);
+#else
     float density = blockyDensity(onCurvedSky(cameraPosition + dir * t), 0.0, 1e3);
+#endif
     if (density <= 0.0) {
         return vec4(0.0);
     }
