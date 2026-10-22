@@ -23,6 +23,12 @@ final class AutoScreenshot {
      */
     private static final int DOWNSCALE = Math.max(1, (int) parse(System.getProperty("afterglow.screenshotDownscale", "4")));
 
+    /**
+     * -Dafterglow.screenshotLater="cmd;cmd" runs commands -Dafterglow.screenshotLaterSeconds (default 1) before the
+     * picture, once the level has long been drawn: for checking how soon a change shows, such as a light placed.
+     */
+    private static final double LATER_SECONDS = parse(System.getProperty("afterglow.screenshotLaterSeconds", "1"));
+    private boolean laterRun;
     private long firstFrameNanos;
     private long firstShotNanos;
     private int taken;
@@ -76,7 +82,12 @@ final class AutoScreenshot {
         }
         String name = System.getProperty("afterglow.screenshotName", "shot");
         if (taken == 0) {
-            if ((now - firstFrameNanos) / 1.0e9 < AFTER_SECONDS) {
+            double since = (now - firstFrameNanos) / 1.0e9;
+            if (!laterRun && since >= AFTER_SECONDS - LATER_SECONDS) {
+                laterRun = true;
+                run(System.getProperty("afterglow.screenshotLater"));
+            }
+            if (since < AFTER_SECONDS) {
                 return false;
             }
             taken = 1;
