@@ -229,7 +229,25 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
      | Blocky High | 0.68 ms |
 
    - No empty-space skipping was needed.)
-3. **C3 Cumulus:** the 3D noise image baked by compute and its fallback; thunder towers and flashes.
+3. **C3 Cumulus:** the 3D noise image baked by compute and its fallback; thunder towers and flashes. (Built
+   2026-10-22 on `clouds-c3`, design in `2026-10-22-afterglow-clouds-c3-cumulus-design.md`.
+   - Puffs near and towers far, from a world-fixed tower field.
+   - Billows 96 blocks wide; puffs 40 deep; towers up to 150, built from a column with billows of their own.
+   - The dome is fitted to the noise's range.
+   - Tower tops see the sun higher (alpenglow); the afterglow dims through the cloud.
+   - Far clouds go to the sky's colour.
+   - Lightning; wrapping round terrain from a ground map scattered from the shadow map; Turbulence.
+   - The 3D image stays: it is one read where the 2D fallback is six.
+   - Cost at 1080p over no clouds, same view as C2:
+
+     | Style and quality | Cost |
+     |---|---|
+     | Blocky Medium | 0.42 ms |
+     | Cumulus Medium | 0.55 ms |
+     | Cumulus High | 0.71 ms (budget 1.0) |
+     | Cumulus High at distance 8000 | 0.71 ms |
+
+     These include 0.07 ms of `shadowcomp` for the ground map.)
 4. **C4 World effects:** cloud shadows, shafts through gaps, cheap reflections.
 5. **C5 High clouds and weather:** the cirrus shell, Layered, eased biome and weather coverage.
 6. **C6 Tuning:** cost measurement against the budgets, profile defaults, comparison shots with the user.

@@ -10,7 +10,8 @@
 //   CLOUD_LIGHT_REACH    how far the reads toward the sun reach, as a multiple of Blocky's (default 1);
 //   CLOUD_FAR_FADE       fade the clouds out over the last part of the distance CLOUD_FAR, and toward the sky's own
 //                        colour further out (none by default);
-//   CLOUD_LIGHTNING      add cloudLightning(p), light from flashes inside the clouds.
+//   CLOUD_LIGHTNING      add cloudLightning(p), light from flashes inside the clouds;
+//   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -83,7 +84,12 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
         // Light bounced up from the sunlit ground.
         + sun * 0.06 * (1.0 - v)
         // The afterglow burns on the bases.
+#ifdef CLOUD_AFTERGLOW_SHADED
+        // The afterglow comes from the sun's side too: it reaches what faces it, not the heart of a big cloud.
+        + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2 * (exp(-tau * 0.6) + 0.12)
+#else
         + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2
+#endif
 #ifdef CLOUD_LIGHTNING
         + cloudLightning(worldPos)
 #endif

@@ -28,8 +28,8 @@ float cloudGroundAt(vec2 xz) {
 
 // How much of the cloud at a world point is left by the ground round it: 1 in open air, falling to 0 against slopes
 // and peaks that rise into the cloud. The gap reaches 4 to 20 blocks out from the ground (Cloud Wrap, agCloudWrap)
-// and softens upward, so the cloud hugs the slopes and closes again over the summit. It fades out toward the edge of
-// the map rather than stopping at it.
+// and softens upward over 8 to 24 blocks, so the cloud hugs the slopes and closes again over the summit. It fades out
+// toward the edge of the map rather than stopping at it.
 float cloudWrap(vec3 worldPos) {
     if (agCloudWrap <= 0.0) {
         return 1.0;
@@ -43,7 +43,7 @@ float cloudWrap(vec3 worldPos) {
     vec2 xz = worldPos.xz;
     float h = max(max(cloudGroundAt(xz), cloudGroundAt(xz + vec2(r, 0.0))),
               max(max(cloudGroundAt(xz - vec2(r, 0.0)), cloudGroundAt(xz + vec2(0.0, r))), cloudGroundAt(xz - vec2(0.0, r))));
-    float keep = smoothstep(0.0, 4.0 + 4.0 * agCloudWrap, worldPos.y - h);
+    float keep = smoothstep(-2.0, 8.0 + 8.0 * agCloudWrap, worldPos.y - h);
     return mix(1.0, keep, 1.0 - smoothstep(CLOUD_GROUND_REACH - 20.0, CLOUD_GROUND_REACH, out_));
 }
 #endif
