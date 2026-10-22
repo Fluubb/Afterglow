@@ -115,7 +115,7 @@ vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
     if (p.z - bias > texture2D(shadowtex0, p.xy).r && p.z - bias <= texture2D(shadowtex1, p.xy).r) {
         vec4 glass = texture2D(shadowcolor0, p.xy);
         if (glass.a < 0.9) {
-            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), glass.a);
+            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), glass.a * agGlassTint);
         }
     }
     return mix(sun, vec3(shadowFromSkyLight(skyLight)), distanceFade);

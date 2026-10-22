@@ -62,6 +62,8 @@ uniform vec3 agWaterColor;
 // The finer controls (see shaders.properties): block light, darkest light, ambient occlusion, emission; light shafts,
 // cloud cover, rain wetness, foliage glow; water reflections, caustics, wave height, wave speed; plant sway.
 uniform vec4 agLightMix;
+// How strongly stained glass colours light through it (Glass Tint).
+uniform float agGlassTint;
 uniform vec4 agAirMix;
 uniform vec4 agWaterMix;
 uniform float agPlantSway;

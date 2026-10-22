@@ -1,5 +1,6 @@
 #version 430 compatibility
 #include "/lib/settings.glsl"
+#include "/lib/materials.glsl"
 #include "/lib/distort.glsl"
 #define VOXEL_WRITER
 #include "/lib/voxels.glsl"
@@ -23,7 +24,7 @@ void storeVoxel(int material) {
             && renderStage != MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED) {
         return;
     }
-    if (material == MAT_PLANT || material == MAT_WATER || material == MAT_PLANT_UPPER || material == MAT_GLASS) {
+    if (material == MAT_PLANT || material == MAT_WATER || material == MAT_PLANT_UPPER || isGlassId(material)) {
         return;
     }
     // Terrain is drawn with its axes along the world's: the model normal is the world normal.

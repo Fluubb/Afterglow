@@ -1,0 +1,119 @@
+#ifndef BLOCKLIGHT_GLSL
+#define BLOCKLIGHT_GLSL
+// Coloured block light. The mod keeps a copy of the blocks around the camera (afterglow.blockVolume in
+// shaders.properties), filled from the level itself, so caves and the Nether are in it as well as what the sun sees:
+//   blocks_img    one cell per block: bits 0-7 the block's material id (lib/materials.glsl), 8-11 the light it gives
+//                 (0-15), bit 12 set where it stops light;
+//   sections_img  one texel per 16x16x16 section: the stamp of the section held there now (blockStamp), 0 if none.
+// Both are a window of whole sections around the camera's section, kept toroidally: a world cell lives at its
+// coordinates modulo the size, so as the camera moves only the sections coming in are written, over those that left.
+// The window starts LIGHT_SIZE / 32 sections before the camera's section on each axis, as the mod's BlockVolume.
+// begin spreads light through it, one step a frame, into light_a_img on odd frames and light_b_img on even ones;
+// lightAt reads the one written this frame. Needs GLSL 430; defined only with COLORED_LIGHTING (lib/settings.glsl).
+#ifdef COLORED_LIGHTING
+#include "/lib/materials.glsl"
+
+#if LIGHT_RANGE == 64
+const ivec3 LIGHT_SIZE = ivec3(64, 64, 64);
+#elif LIGHT_RANGE == 96
+const ivec3 LIGHT_SIZE = ivec3(96, 64, 96);
+#elif LIGHT_RANGE == 192
+const ivec3 LIGHT_SIZE = ivec3(192, 96, 192);
+#else
+const ivec3 LIGHT_SIZE = ivec3(128, 96, 128);
+#endif
+// The light a level-15 source puts into its own cell; begin's spreading carries it outward from there.
+const float LIGHT_SOURCE = 1.0;
+// What one step of spreading keeps: with the average of the open neighbours, light reaches about 15 blocks.
+const float LIGHT_SPREAD = 0.94;
+
+uniform usampler3D blocks_sampler;
+uniform usampler3D sections_sampler;
+uniform ivec3 cameraPositionInt;
+uniform ivec3 previousCameraPositionInt;
+
+// Modulo that stays positive for negative coordinates (GLSL's % is undefined for them).
+ivec3 positiveMod(ivec3 a, ivec3 b) {
+    return a - b * ivec3(floor(vec3(a) / vec3(b)));
+}
+
+// The first world cell of the window, for a camera standing in the given block.
+ivec3 windowStart(ivec3 cameraBlock) {
+    ivec3 sections = LIGHT_SIZE / 16;
+    return ((cameraBlock >> 4) - sections / 2) * 16;
+}
+
+bool inWindow(ivec3 cell, ivec3 start) {
+    return all(greaterThanEqual(cell, start)) && all(lessThan(cell, start + LIGHT_SIZE));
+}
+
+ivec3 texelOf(ivec3 cell) {
+    return positiveMod(cell, LIGHT_SIZE);
+}
+
+// The world cell a texel holds while the window starts at start.
+ivec3 cellOf(ivec3 texel, ivec3 start) {
+    return start + positiveMod(texel - start, LIGHT_SIZE);
+}
+
+uint blockStamp(ivec3 section) {
+    return 0x80000000u | uint(section.x & 0x7FF) | (uint(section.z & 0x7FF) << 11) | (uint(section.y & 0x1FF) << 22);
+}
+
+// True when the mod has written the section this cell is in: until then its texels may hold another section.
+bool cellKnown(ivec3 cell) {
+    ivec3 section = cell >> 4;
+    return texelFetch(sections_sampler, positiveMod(section, LIGHT_SIZE / 16), 0).r == blockStamp(section);
+}
+
+uint blockAt(ivec3 cell) {
+    return texelFetch(blocks_sampler, texelOf(cell), 0).r;
+}
+
+bool stopsLight(uint block) {
+    return (block & 0x1000u) != 0u;
+}
+
+#ifdef LIGHT_WRITER
+layout(rgba16f) uniform image3D light_a_img;
+layout(rgba16f) uniform image3D light_b_img;
+#else
+uniform sampler3D light_a_sampler;
+uniform sampler3D light_b_sampler;
+
+vec3 lightTexel(ivec3 texel) {
+    return (frameCounter % 2 == 0 ? texelFetch(light_b_sampler, texel, 0) : texelFetch(light_a_sampler, texel, 0)).rgb;
+}
+
+// The spread light at a surface, linear: read half a block in front of it along its normal (worldNormal, unit, in
+// world axes), blended between the eight nearest cells that are open and known, so no block edges show. weight is
+// how far the answer holds: 1 well inside the window, falling to 0 over its last 8 cells and where nothing is known.
+vec3 lightAt(vec3 playerPos, vec3 worldNormal, out float weight) {
+    vec3 cameraFract = cameraPosition - vec3(cameraPositionInt);
+    // In cell-centre units: cell c's centre is at c + 0.5.
+    vec3 p = playerPos + cameraFract + worldNormal * 0.5 - 0.5;
+    ivec3 base = ivec3(floor(p)) + cameraPositionInt;
+    vec3 f = fract(p);
+    ivec3 start = windowStart(cameraPositionInt);
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 8; i++) {
+        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+        ivec3 cell = base + corner;
+        vec3 w3 = mix(1.0 - f, f, vec3(corner));
+        float w = w3.x * w3.y * w3.z;
+        if (w <= 0.0 || !inWindow(cell, start) || !cellKnown(cell) || stopsLight(blockAt(cell))) {
+            continue;
+        }
+        sum += lightTexel(texelOf(cell)) * w;
+        total += w;
+    }
+    vec3 centre = p + vec3(cameraPositionInt) + 0.5;
+    vec3 fromEdge = min(centre - vec3(start), vec3(start + LIGHT_SIZE) - centre);
+    float edge = smoothstep(0.0, 8.0, min(fromEdge.x, min(fromEdge.y, fromEdge.z)));
+    weight = clamp(total * 2.0, 0.0, 1.0) * edge;
+    return total > 0.0 ? sum / total : vec3(0.0);
+}
+#endif
+#endif
+#endif
