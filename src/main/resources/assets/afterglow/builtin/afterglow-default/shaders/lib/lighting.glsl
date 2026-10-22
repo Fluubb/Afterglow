@@ -2,6 +2,9 @@
 #define LIGHTING_GLSL
 #include "/lib/distort.glsl"
 #include "/lib/sky.glsl"
+#if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
+#include "/lib/blocklight.glsl"
+#endif
 #ifdef SHADOWS
 // Everything that casts (shadowtex0), opaque blocks only (shadowtex1), and the colour of the nearest caster.
 uniform sampler2D shadowtex0;
@@ -161,9 +164,14 @@ float ambientOcclusion = 1.0;
 vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float emission) {
     // A light the player holds lights what is around them, losing a level a block as placed light does.
     float held = float(max(heldBlockLightValue, heldBlockLightValue2));
-    light.x = max(light.x, clamp((held - length(viewPos)) / 15.0, 0.0, 1.0));
+    float placed = light.x;
+    float heldLevel = clamp((held - length(viewPos)) / 15.0, 0.0, 1.0);
+    light.x = max(light.x, heldLevel);
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
+#if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
+    warm = blockLightTint(viewPos, normal, warm, placed, heldLevel);
+#endif
     vec3 block = warm * pow(light.x, 2.6) * 1.6 * agLightMix.x;
     // The least light anything gets, so the darkest caves are not quite black.
     vec3 floorLight = vec3(0.004 * agLightMix.y) + vec3(nightVision * 0.4);

@@ -98,6 +98,26 @@ class UniformLayoutTest {
     }
 
     @Test
+    void declaresTheHeldBlockIds() {
+        UniformLayout l = UniformLayout.STANDARD;
+        assertEquals(1176, l.offsetOf("afterglowHeldBlockId"), "in the gap before the custom pool");
+        assertEquals(1180, l.offsetOf("afterglowHeldBlockId2"));
+        assertEquals(1184, l.offsetOf("afterglowCustom0"), "the pool does not move");
+        assertTrue(l.readAsGlobal("afterglowHeldBlockId"));
+        assertTrue(l.readAsGlobal("afterglowHeldBlockId2"));
+        Vector3f v = new Vector3f(1, 2, 3);
+        Matrix4f m = new Matrix4f();
+        FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
+            64f, 0.25f, v, v, v, v, v, v, v, v, m, m, m, m, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
+            new GameValues(0f, 0f, 0f, 0, 0, 0f, 0, 0, 0, 14, 15, 21, 0));
+        ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
+        l.write(s, buf);
+        assertEquals(21, buf.getInt(l.offsetOf("afterglowHeldBlockId")), "a soul torch in the main hand");
+        assertEquals(0, buf.getInt(l.offsetOf("afterglowHeldBlockId2")));
+    }
+
+    @Test
     void writesValuesAtTheirOffsets() {
         ByteBuffer buf = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
         UniformLayout.STANDARD.write(sample(), buf);

@@ -132,6 +132,9 @@ public final class UniformLayout {
         // The light of what the player holds in each hand, as Iris gives it.
         addGlobal("heldBlockLightValue", Type.INT, state -> state.game().heldLight());
         addGlobal("heldBlockLightValue2", Type.INT, state -> state.game().heldLight2());
+        // Which block the player holds in each hand, as the pack's block id: the built-in pack colours held light by it.
+        addGlobal("afterglowHeldBlockId", Type.INT, state -> state.game().heldBlockId());
+        addGlobal("afterglowHeldBlockId2", Type.INT, state -> state.game().heldBlockId2());
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);

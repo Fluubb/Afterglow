@@ -131,13 +131,19 @@ public final class BlockVolumeFiller implements AutoCloseable {
             for (int y = 0; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
                     BlockState state = section.getBlockState(x, y, z);
-                    int cell = state.isAir() ? 0 : BlockVolume.cell(BlockIds.idFor(state), state.getLightEmission(),
+                    int cell = state.isAir() ? 0 : BlockVolume.cell(packId(state), state.getLightEmission(),
                         state.getLightDampening() >= 15);
                     cells.putShort(base + i * 2, (short) cell);
                     i++;
                 }
             }
         }
+    }
+
+    /** The block's material id as the pack's shaders see it: its block.properties id less 10000, 0 for none. */
+    private static int packId(BlockState state) {
+        int id = BlockIds.idFor(state);
+        return id >= 10000 ? id - 10000 : 0;
     }
 
     private void stats(long spent, int count) {

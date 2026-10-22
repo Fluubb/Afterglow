@@ -472,6 +472,27 @@ class BuiltinPackTest {
         }
     }
 
+    @Test
+    void theShadeHookIsTodaysLightWithoutColouredLight() throws Exception {
+        for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+            PackCompiler.CompiledPack on = compile(dimension, Map.of());
+            String deferred1 = on.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+                .orElseThrow().fragmentSource();
+            assertTrue(deferred1.contains("blocks_sampler"), "deferred1 reads the coloured light in " + dimension);
+            for (String forward : java.util.List.of("gbuffers_textured", "gbuffers_water", "gbuffers_entities_translucent")) {
+                assertTrue(on.gbufferPrograms().stream().filter(p -> p.programName().equals(forward))
+                    .anyMatch(p -> p.fragmentSource().contains("blocks_sampler")), forward + " in " + dimension);
+            }
+        }
+        PackCompiler.CompiledPack off = compile(Map.of("COLORED_LIGHT", "0"));
+        for (PackCompiler.CompiledProgram p : off.deferredPrograms()) {
+            assertFalse(p.fragmentSource().contains("blocks_sampler"), p.name());
+        }
+        for (PackCompiler.GbufferProgram p : off.gbufferPrograms()) {
+            assertFalse(p.fragmentSource().contains("blocks_sampler"), p.programName());
+        }
+    }
+
     static int id(BlockProperties table, String block, Map<String, String> state) {
         return table.idFor("minecraft", block, state) - 10000;
     }

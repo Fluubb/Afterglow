@@ -114,6 +114,43 @@ vec3 lightAt(vec3 playerPos, vec3 worldNormal, out float weight) {
     weight = clamp(total * 2.0, 0.0, 1.0) * edge;
     return total > 0.0 ? sum / total : vec3(0.0);
 }
+
+uniform int afterglowHeldBlockId;
+uniform int afterglowHeldBlockId2;
+
+float lightLuma(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// The torch's colour in lightColor: Torch Warmth turns it into the warm light the pack had before coloured light, and
+// every other colour the same way, so the option still means "more or less firelight".
+const vec3 TORCH_LIGHT = vec3(1.0, 0.62, 0.3);
+
+// A light's colour as the shading uses it: shifted by Torch Warmth as the torch's is, as bright as warm.
+vec3 shadingColor(vec3 color, vec3 warm) {
+    vec3 shifted = color * warm / TORCH_LIGHT;
+    return shifted * lightLuma(warm) / max(lightLuma(shifted), 1e-5);
+}
+
+// The colour block light has at a surface (viewPos, normal in view space), as bright as warm, today's colour: how
+// bright it is stays the game's own light level, placed for the light placed around, held for what the player holds.
+// The spread light gives the mix of colours of the sources that reach the point; near the window's edge, where no
+// spread light arrives, and where nothing is known yet, it is warm as before.
+vec3 blockLightTint(vec3 viewPos, vec3 normal, vec3 warm, float placed, float held) {
+    vec3 playerPos = mat3(gbufferModelViewInverse) * viewPos + gbufferModelViewInverse[3].xyz;
+    vec3 worldNormal = normalize(mat3(gbufferModelViewInverse) * normal);
+    float weight;
+    vec3 spread = lightAt(playerPos, worldNormal, weight);
+    float luma = lightLuma(spread);
+    weight *= smoothstep(0.0, 1e-4, luma);
+    vec3 tint = mix(warm, shadingColor(spread / max(luma, 1e-6), warm), weight);
+    if (held > placed) {
+        int id = isLightId(afterglowHeldBlockId) ? afterglowHeldBlockId : afterglowHeldBlockId2;
+        vec3 heldTint = isLightId(id) ? shadingColor(lightColor(id), warm) : warm;
+        tint = mix(tint, heldTint, clamp((held - placed) * 4.0 + 0.5, 0.0, 1.0));
+    }
+    return tint;
+}
 #endif
 #endif
 #endif
