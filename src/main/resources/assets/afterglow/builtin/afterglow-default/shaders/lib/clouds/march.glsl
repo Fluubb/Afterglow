@@ -42,9 +42,21 @@ const int CLOUD_LIGHT_READS = 3;
 const float CLOUD_DETAIL = 1.0;
 #endif
 
+// The pixel the march is for: the fragment's own, unless the program including this defines another first (a compute
+// program has no fragment; deferred1_a marches a different pixel of each block every frame).
+#ifndef CLOUD_PIXEL
+#define CLOUD_PIXEL ivec2(gl_FragCoord.xy)
+#endif
+
+#ifdef CLOUD_MARCHER
+// How far away the clouds the march found are, in blocks, each bit weighted by how much of it shows; 1e6 when it found
+// none. Kept with the march's colour for the history (lib/clouds/temporal.glsl).
+float cloudMarchDistance = 1e6;
+#endif
+
 // Interleaved gradient noise, moved on every frame so TAAU blends the march's steps together.
 float cloudDither() {
-    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float n = fract(52.9829189 * fract(dot(vec2(CLOUD_PIXEL) + 0.5, vec2(0.06711056, 0.00583715))));
     return fract(n + mod(float(frameCounter), 1024.0) * 0.618034);
 }
 
@@ -145,6 +157,9 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         return vec4(0.0);
     }
     float d = distSum / max(alpha, 1e-4);
+#ifdef CLOUD_MARCHER
+    cloudMarchDistance = d;
+#endif
 #ifdef CLOUD_FAR_FADE
     // Thinned away over the last part of the distance they are drawn to, so they end in the haze, not at a ring.
     float keep = 1.0 - smoothstep(0.85 * CLOUD_FAR, CLOUD_FAR, d);

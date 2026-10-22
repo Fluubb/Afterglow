@@ -44,6 +44,7 @@ class BuiltinPackTest {
             assertNull(compiled.shadowError(), compiled.shadowError());
             assertNull(compiled.computeError(), compiled.computeError());
             assertNull(compiled.beginError(), compiled.beginError());
+            assertNull(compiled.passComputeError(), compiled.passComputeError());
             return compiled;
         }
     }
@@ -181,7 +182,7 @@ class BuiltinPackTest {
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CUMULUS_SETTINGS")), "the Cumulus page is reached from it");
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
-            "CUMULUS_DISTANCE")) {
+            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -248,9 +249,16 @@ class BuiltinPackTest {
         assertFalse(deferred1.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
     }
 
+    /** The program that marches Cumulus where it is marched at low resolution. */
+    static String cumulusMarchSource(Map<String, String> options) throws Exception {
+        Map<String, String> withCumulus = new java.util.HashMap<>(options);
+        withCumulus.put("CLOUDS", "4");
+        return compile(withCumulus).passComputePrograms().get("deferred1").get(0).source();
+    }
+
     @Test
     void cumulusTopsKeepTheSunLongestAndThunderFlashes() throws Exception {
-        String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
+        String cumulus = cumulusMarchSource(Map.of());
         assertTrue(cumulus.contains("cloudSunLightAt("), "light by height in the cloud");
         assertTrue(cumulus.contains("cloudLightning("), "lightning inside the clouds");
         assertTrue(cumulus.contains("thunderStrength"));
@@ -263,7 +271,7 @@ class BuiltinPackTest {
         assertTrue(pack.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp1")), "the bake");
         assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_noise_img") && !i.clear()),
             "kept, not cleared");
-        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("cloud_noise_sampler"));
+        assertTrue(cumulusMarchSource(Map.of()).contains("cloud_noise_sampler"));
         assertEquals(java.util.List.of("shadowcomp"),
             compile(Map.of()).computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
             "Blocky bakes nothing");
@@ -276,7 +284,7 @@ class BuiltinPackTest {
             pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
         assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_ground_img") && i.clear()),
             "found again every frame");
-        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("cloudWrap("));
+        assertTrue(cumulusMarchSource(Map.of()).contains("cloudWrap("));
         assertFalse(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudWrap("), "no map, no wrap");
     }
 
@@ -284,7 +292,7 @@ class BuiltinPackTest {
     void cumulusWrapReadsOnlyColumnsTheGroundMapHolds() throws Exception {
         // The map repeats every 256 blocks: a read further than 128 - r out, plus its taps r round it, would find a
         // column on the far side of the camera and cut a gap where no ground is.
-        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("CLOUD_GROUND_HALF - r - 2.0"), "reach shrinks with the taps");
+        assertTrue(cumulusMarchSource(Map.of()).contains("CLOUD_GROUND_HALF - r - 2.0"), "reach shrinks with the taps");
     }
 
     @Test
@@ -293,12 +301,12 @@ class BuiltinPackTest {
         String blocky = deferred1Source(Map.of());
         assertTrue(blocky.contains("vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);"), "Blocky keeps the sun at its base");
         assertFalse(blocky.contains("vec3 sun = cloudSunLightAt("), "and not by height");
-        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("vec3 sun = cloudSunLightAt("), "Cumulus sees it by height");
+        assertTrue(cumulusMarchSource(Map.of()).contains("vec3 sun = cloudSunLightAt("), "Cumulus sees it by height");
     }
 
     @Test
     void cumulusIsAStyleOfItsOwn() throws Exception {
-        String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
+        String cumulus = cumulusMarchSource(Map.of());
         assertTrue(cumulus.contains("cumulusDensity("), "Cumulus shapes");
         assertTrue(cumulus.contains("marchClouds("), "marched like Blocky");
         assertTrue(cumulus.contains("CUMULUS_FAR"), "drawn as far as Cumulus Distance");
@@ -312,6 +320,7 @@ class BuiltinPackTest {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         assertFalse(kinds.isMood("CUMULUS_DISTANCE"), "the distance reloads the pack");
+        assertFalse(kinds.isMood("CLOUD_RESOLUTION"), "so does the resolution they are marched at");
     }
 
     @Test
@@ -319,6 +328,59 @@ class BuiltinPackTest {
         String noShadows = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
         assertTrue(noShadows.contains("cumulusNoise2D("), "2D noise without the baked volume");
         assertFalse(noShadows.contains("cloud_noise_sampler"), "no image without the shadow pass");
+    }
+
+    @Test
+    void cumulusIsMarchedAtLowResolutionWhereImagesAllowIt() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),
+            pack.passComputePrograms().get("deferred1").stream().map(PackCompiler.ComputeProgram::name).toList());
+        String deferred1 = deferred1Source(Map.of("CLOUDS", "4"));
+        assertTrue(deferred1.contains("cloudsUpsampled("), "deferred1 lays the history over the scene");
+        assertFalse(deferred1.contains("marchClouds("), "and no longer marches per pixel");
+        assertTrue(pack.images().images().stream().filter(i -> i.name().startsWith("cloud_hist"))
+            .allMatch(i -> !i.clear() && i.relative()), "history is kept and follows the screen");
+        assertEquals(4, pack.images().images().stream().filter(i -> i.name().startsWith("cloud_hist")).count());
+        assertFalse(compositeSource(Map.of("CLOUDS", "4")).contains("marchClouds("), "water and glass read the history too");
+    }
+
+    @Test
+    void blockyAndTheFallbackStillMarchPerPixel() throws Exception {
+        assertTrue(deferred1Source(Map.of()).contains("marchClouds("), "Blocky");
+        assertTrue(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "no shadows");
+        assertNull(compile(Map.of()).passComputePrograms().get("deferred1"), "Blocky has no cloud passes");
+    }
+
+    @Test
+    void withoutImagesCumulusIsMarchedPerPixel() throws Exception {
+        Map<String, String> macros = macros();
+        IrisFeatures.macros(true).keySet().forEach(macros::remove);
+        macros.putAll(IrisFeatures.macros(false));
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                new LoadContext("minecraft:overworld", Map.of("CLOUDS", "4"), macros));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack plain = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(plain.gbufferError(), plain.gbufferError());
+            assertTrue(plain.passComputePrograms().isEmpty());
+            assertTrue(plain.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+                .orElseThrow().fragmentSource().contains("marchClouds("));
+        }
+    }
+
+    @Test
+    void everyCloudResolutionCompiles() throws Exception {
+        for (String r : java.util.List.of("1", "2", "3")) {
+            compile(Map.of("CLOUDS", "4", "CLOUD_RESOLUTION", r));
+        }
+    }
+
+    @Test
+    void theNetherAndTheEndMarchNoCumulus() throws Exception {
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            PackCompiler.CompiledPack pack = compile(dimension, Map.of("CLOUDS", "4"));
+            assertNull(pack.passComputePrograms().get("deferred1"), dimension);
+        }
     }
 
     @Test

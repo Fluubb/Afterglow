@@ -143,6 +143,25 @@ const int colortex0Format = R11F_G11F_B10F;
 #if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4
 #define CUMULUS_NOISE_3D
 #endif
+// How finely Cumulus is marched where it has its noise volume (Cloud Resolution): 1 one pixel in every 4 x 4 block of
+// the screen each frame, 2 one in every 2 x 2, 3 every pixel. The march is built up over frames into a history
+// (lib/clouds/temporal.glsl), so even Full keeps one, moved a quarter pixel each frame. Elsewhere (no images or no
+// shadows) Cumulus is marched for every pixel in deferred1 with no history, as Blocky is.
+#define CLOUD_RESOLUTION 2 // [1 2 3]
+#ifdef CUMULUS_NOISE_3D
+#define CLOUD_LOWRES
+#endif
+// The share of the screen the low-resolution images hold each way, and the block of pixels one of their texels covers.
+#if CLOUD_RESOLUTION == 1
+#define CLOUD_SCALE 0.25
+#define CLOUD_STEP 4
+#elif CLOUD_RESOLUTION == 3
+#define CLOUD_SCALE 1.0
+#define CLOUD_STEP 1
+#else
+#define CLOUD_SCALE 0.5
+#define CLOUD_STEP 2
+#endif
 // They part round the ground near the player (lib/clouds/ground.glsl), which shadowcomp2 finds from the shadow map,
 // in the overworld's programs that march them (GLSL 430; water reads the clouds without a march).
 #if defined CUMULUS_NOISE_3D && !defined NETHER && !defined END && !defined CLOUDS_NO_MARCH
