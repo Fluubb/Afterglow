@@ -13,7 +13,7 @@ const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
 // The width of a puff's billows, in blocks (the noise's largest cell), scaled by Cumulus Size (agCumulus.x); the
 // towers' are four times as wide.
 float cumulusFeature() {
-    return 48.0 * agCumulus.x;
+    return 96.0 * agCumulus.x;
 }
 
 // Time for the shapes' boiling: game seconds sped up by Turbulence (agCumulus.w), and more in rain and thunder.
@@ -34,15 +34,15 @@ float cumulusTowers(vec2 xz) {
     return cumulusField(xz).x;
 }
 
-// The local cloud top above the base, in blocks: puffs 25 deep (Cloud Thickness, agClouds.w), towers up to 150
+// The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
 // (Tower Height, agCumulus.z), half as tall again in a thunderstorm.
 float cumulusTop(float towers) {
-    return mix(25.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
+    return mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
 }
 
 // The top of the tallest tower there can be, for the layer the march goes through.
 float cumulusLayerTop() {
-    return cloudAltitude() + max(25.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
+    return cloudAltitude() + max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
 }
 
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
@@ -137,12 +137,14 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
-    // Flat bases, heads drawn in toward the top: only the densest billows reach it, so the tops come out rounded.
-    float profile = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.45, 1.0, h));
+    // Flat bases, and the cloud drawn in as it rises: only the densest billows reach high, so the heads come out
+    // rounded. Puffs are domed hard; towers keep their width far up and round off only near the top.
+    // The billows above the threshold span about 0.15 of the noise's range, so the dome climbs about that far.
+    float dome = mix(0.05 * h + 0.13 * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
-    float cover = clamp(0.42 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength
-        + 0.08 * towers + 0.3 * field.y, 0.02, 0.95);
-    float threshold = 1.0 - cover + 0.3 * (1.0 - profile);
+    float cover = clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength
+        + 0.12 * towers + 0.3 * field.y, 0.02, 0.95);
+    float threshold = 1.0 - cover + dome;
 
     float feature = cumulusFeature();
     vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
@@ -151,15 +153,18 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     p.xz += warp * 30.0;
     float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
     float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
-    float base = 0.0;
-    if (towers < 0.999) {
-        base += mix(cumulusBase(p / feature), 0.5, puffFade) * (1.0 - towers);
-    }
+    // The billows change over the cloud's height two and a half times faster than across it, so the shapes swell and
+    // pull in as they rise instead of standing as one outline drawn upward.
+    // Puff-sized billows everywhere; where towers grow, a column four times as wide carries them, so a tower's sides
+    // bulge with billows of their own instead of rising as smooth walls.
+    float billows = mix(cumulusBase(p / feature), 0.5, puffFade);
+    float base = billows;
     if (towers > 0.001) {
-        base += mix(cumulusBase(p / (4.0 * feature)), 0.5, towerFade) * towers;
+        float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature)), 0.5, towerFade);
+        base = mix(billows, 0.6 * column + 0.4 * billows, towers);
     }
     // Reads further apart than the billows see the share of the sky they cover, not single billows.
-    float spread = 0.06 + 0.15 * mix(puffFade, towerFade, towers);
+    float spread = 0.1 + 0.12 * mix(puffFade, towerFade, towers);
     float density = smoothstep(threshold - spread, threshold + spread, base);
     if (density <= 0.0) {
         return 0.0;
@@ -174,9 +179,9 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // the cloud with the boiling. Each octave gives way when the reads spread past half its size.
     vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
     vec4 n = cumulusNoise(q);
-    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature))
-            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.06, 0.12, stepSize / feature));
-    float wear = w * 0.35 * detail * mix(1.0, 0.6, h);
+    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
+            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
+    float wear = w * 0.85 * detail * mix(1.0, 0.7, h);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 #endif
