@@ -8,7 +8,8 @@
 //               of the clouds there);
 //   deferred1_b blends that into the history kept from last frame, taken to where it is on screen now, into
 //               cloud_hist0_img and cloud_histd0_img on even frames and cloud_hist1_img and cloud_histd1_img on odd
-//               ones (colour and distance as in the raw images, 1e6 for none);
+//               ones (colour and distance as in the raw images: 1e6 for none, -1 where land covers the block, whose
+//               colour is kept only to take up again when the land moves off and is never shown);
 //   deferred1 and composite lay the history over the scene, leaving out cloud farther away than what a pixel shows.
 // None of the images is cleared, and they follow the level's size (Render Scale), not the window's.
 
@@ -91,8 +92,8 @@ uniform sampler2D cloud_histd1_sampler;
 
 // The clouds at a screen position (0 to 1) nearer than sceneDistance, from this frame's history: premultiplied colour,
 // cover in alpha, as cloudsTo gives them. The four texels round it are blended as a bilinear read would, leaving out
-// any whose cloud lies farther than what the pixel shows (a texel by a hill's edge holds the clouds behind it). A
-// texel with no cloud holds nothing that could lie in front, so it counts wherever it is. If every texel is left out
+// any whose cloud lies farther than what the pixel shows (a texel by a hill's edge holds the clouds behind it) and any
+// the land covers. A texel with no cloud holds nothing that could lie in front, so it counts wherever it is. If every texel is left out
 // there is no cloud in front of the pixel.
 vec4 cloudsUpsampled(vec2 uv, float sceneDistance) {
     bool even = cloudHistoryIndex() == 0;
@@ -106,7 +107,7 @@ vec4 cloudsUpsampled(vec2 uv, float sceneDistance) {
         ivec2 o = ivec2(k & 1, k >> 1);
         ivec2 t = clamp(base + o, ivec2(0), size - 1);
         float d = even ? texelFetch(cloud_histd0_sampler, t, 0).r : texelFetch(cloud_histd1_sampler, t, 0).r;
-        if (cloudHasDistance(d) && d > sceneDistance + 2.0) {
+        if (d < 0.0 || (cloudHasDistance(d) && d > sceneDistance + 2.0)) {
             continue;
         }
         float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);

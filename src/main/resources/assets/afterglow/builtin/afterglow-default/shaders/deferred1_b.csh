@@ -80,10 +80,11 @@ void main() {
     vec4 result;
     float resultD;
     if (currentD < 0.0) {
-        // Land covers the block: nothing new of the clouds here. Keep what the history holds, to show again when the
-        // land moves off it.
+        // Land covers the block: nothing new of the clouds here. Keep what the history holds, to take up again when
+        // the land moves off it, but marked covered (-1), so deferred1 never lays it over a pixel: it may be stale, or
+        // cloud spread into it from beside by the read between texels.
         result = reset ? vec4(0.0) : history;
-        resultD = !reset && cloudHasDistance(historyD) ? historyD : 1e6;
+        resultD = -1.0;
     } else {
         float w = reset ? 1.0 : CLOUD_HISTORY_WEIGHT;
         history = clamp(history, lo, hi);
@@ -100,6 +101,11 @@ void main() {
             resultD = (ha * hd + ca * cd) / (ha + ca);
         } else {
             resultD = nearest;
+        }
+        // Cloud with no distance would pass for none over every pixel, near land too: none is kept.
+        if (!cloudHasDistance(resultD)) {
+            result = vec4(0.0);
+            resultD = 1e6;
         }
     }
     if (even) {
