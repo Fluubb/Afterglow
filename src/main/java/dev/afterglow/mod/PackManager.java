@@ -832,6 +832,9 @@ public final class PackManager {
         if (loadedCompiled.beginError() != null) {
             return loadedCompiled.beginError();
         }
+        if (loadedCompiled.passComputeError() != null) {
+            return loadedCompiled.passComputeError();
+        }
         if (loadedCompiled.gbufferError() != null) {
             return loadedCompiled.gbufferError();
         }

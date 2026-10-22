@@ -39,4 +39,10 @@ class ImageSizeTest {
         String reason = complementary(1024).tooLarge(1920, 1080, 16384, 512, Long.MAX_VALUE, 64L << 30).orElseThrow();
         assertTrue(reason.contains("voxel_img") && reason.contains("1024x256x1024"), reason);
     }
+
+    @Test
+    void cloudImagesFollowTheLevelSize() throws Exception {
+        ImageDirectives d = ImageDirectives.parse("image.clouds_img = clouds_sampler rgba rgba16f half_float false true 0.5 0.5\n");
+        assertArrayEquals(new int[] {640, 360, 1}, d.images().get(0).size(1280, 720));
+    }
 }

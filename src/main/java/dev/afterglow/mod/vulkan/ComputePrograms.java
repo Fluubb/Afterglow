@@ -155,12 +155,23 @@ public final class ComputePrograms implements AutoCloseable {
 
     /** Runs every program once, in order, each followed by the game's barrier. Outside any render pass. */
     public void dispatch(GpuBuffer uniforms, Textures textures, int screenWidth, int screenHeight) {
+        dispatch(uniforms, textures, screenWidth, screenHeight, null);
+    }
+
+    /**
+     * The same, with each program timed under its own name when timer is not null. The barrier after each program
+     * makes what it wrote visible to the next program and to the passes that follow.
+     */
+    public void dispatch(GpuBuffer uniforms, Textures textures, int screenWidth, int screenHeight, GpuTimer timer) {
         if (programs.isEmpty() || images.set() == 0) {
             return;
         }
         VkCommandBuffer commands = VulkanExtras.commandBuffer();
         long uniformBuffer = ((VulkanGpuBuffer) uniforms).vkBuffer();
         for (Program program : programs) {
+            if (timer != null) {
+                timer.begin(program.name());
+            }
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(1 + program.samplers().size(), stack);
                 writes.get(0).sType$Default().dstBinding(0).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
@@ -182,6 +193,9 @@ public final class ComputePrograms implements AutoCloseable {
                 vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
             }
             VulkanExtras.barrier(commands);
+            if (timer != null) {
+                timer.end(program.name());
+            }
         }
     }
 

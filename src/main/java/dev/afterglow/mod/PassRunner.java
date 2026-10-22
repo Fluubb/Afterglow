@@ -175,6 +175,8 @@ public final class PassRunner implements AutoCloseable {
     private dev.afterglow.mod.vulkan.ComputePrograms compute;
     /** The pack's begin programs on Vulkan, run at the start of every frame, shadow pass or not; or null. */
     private dev.afterglow.mod.vulkan.ComputePrograms beginCompute;
+    /** The compute programs run just before a deferred or composite pass, by that pass's name; empty without images. */
+    private final Map<String, dev.afterglow.mod.vulkan.ComputePrograms> passCompute = new HashMap<>();
     /** Fills the pack's block volume from the level, when it asks for one and its images run; or null. */
     private BlockVolumeFiller blockVolume;
     private String shadowFailure;
@@ -391,6 +393,12 @@ public final class PassRunner implements AutoCloseable {
         }
         if (images != null && !pack.beginPrograms().isEmpty()) {
             beginCompute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.beginPrograms(), images);
+        }
+        if (images != null) {
+            for (Map.Entry<String, List<dev.afterglow.core.PackCompiler.ComputeProgram>> pass
+                    : pack.passComputePrograms().entrySet()) {
+                passCompute.put(pass.getKey(), dev.afterglow.mod.vulkan.ComputePrograms.create(pass.getValue(), images));
+            }
         }
         if (images != null && pack.nativePasses().blockVolume().isPresent()) {
             dev.afterglow.core.NativePasses.BlockVolumeRequest request = pack.nativePasses().blockVolume().get();
@@ -1290,6 +1298,18 @@ public final class PassRunner implements AutoCloseable {
                     targetScratch.add(buffer == 0 && buffer0IsMain ? frontView[0] : backView[buffer]);
                 }
             }
+            dev.afterglow.mod.vulkan.ComputePrograms attached = passCompute.isEmpty() ? null : passCompute.get(program.name());
+            if (attached != null) {
+                // The pass's own compute programs first, reading what its fragment program would read. Each is
+                // followed by a barrier, so what they write is visible to the next and to the pass.
+                if (timer != null && !levelTimed) {
+                    timer.end("level");
+                    levelTimed = true;
+                }
+                passComputeOverrides = overrides;
+                passComputeDeferred = deferred;
+                attached.dispatch(uniforms, passComputeTextures, width, height, timer);
+            }
             currentMips = programMips.getOrDefault(program, NO_MIPS);
             for (int buffer : currentMips) {
                 if (!mipValid[buffer] && mipChain[buffer] != null && !overrides.containsKey(buffer)
@@ -1375,16 +1395,9 @@ public final class PassRunner implements AutoCloseable {
                 } else {
                     pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
                 }
-            } else if (buffer == SamplerNames.DEPTH) {
-                // In the deferred stage, the depth captured for it; a late deferred stage has none of its own.
-                // For the composites, with the hand once it has been drawn.
-                pass.setUniform(sampler, deferred ? (depthPreValid ? depthPreView : depthCopyView)
-                    : handDepthValid ? depthWithHandView : depthCopyView, nearest);
-            } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS) {
-                pass.setUniform(sampler, !deferred && handDepthValid ? depthPreWithHandView
-                    : depthPreValid ? depthPreView : depthCopyView, nearest);
-            } else if (buffer == SamplerNames.DEPTH_NO_HAND) {
-                pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
+            } else if (buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
+                    || buffer == SamplerNames.DEPTH_NO_HAND) {
+                pass.setUniform(sampler, sceneDepth(buffer, deferred), nearest);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
             } else if (SamplerNames.isShadow(buffer)) {
@@ -1395,6 +1408,58 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, blackView, nearest);
             }
         }
+    }
+
+    /**
+     * What depthtex0, depthtex1 or depthtex2 (DEPTH, DEPTH_NO_TRANSLUCENTS, DEPTH_NO_HAND) reads in a deferred or
+     * composite pass. depthtex0: in the deferred stage, the depth captured for it, as a late deferred stage has none
+     * of its own; for the composites, with the hand once it has been drawn. depthtex1: before translucents, with the
+     * hand for the composites. depthtex2: before translucents, without the hand.
+     */
+    private GpuTextureView sceneDepth(int buffer, boolean deferred) {
+        if (buffer == SamplerNames.DEPTH) {
+            return deferred ? (depthPreValid ? depthPreView : depthCopyView)
+                : handDepthValid ? depthWithHandView : depthCopyView;
+        }
+        if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS && !deferred && handDepthValid) {
+            return depthPreWithHandView;
+        }
+        return depthPreValid ? depthPreView : depthCopyView;
+    }
+
+    /** The pass that compute programs about to run are attached to: its stage's texture overrides, and its stage. */
+    private Map<Integer, GpuTextureView> passComputeOverrides = Map.of();
+    private boolean passComputeDeferred;
+    /** Made once: passComputeTexture for the compute programs of a deferred or composite pass. */
+    private final dev.afterglow.mod.vulkan.ComputePrograms.Textures passComputeTextures = this::passComputeTexture;
+
+    /**
+     * What a compute program attached to a deferred or composite pass reads under a sampler name: what that pass's
+     * fragment program reads, without mipmaps. Anything else reads as black.
+     */
+    private dev.afterglow.mod.vulkan.ComputePrograms.Texture passComputeTexture(String sampler) {
+        dev.afterglow.mod.vulkan.ComputePrograms.Texture custom = customTexture(sampler);
+        if (custom != null) {
+            return custom;
+        }
+        GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+        GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
+        int buffer = SamplerNames.resolve(sampler);
+        if (buffer >= 0) {
+            GpuTextureView override = passComputeOverrides.get(buffer);
+            if (override != null) {
+                return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(override, repeat);
+            }
+            GpuTextureView view = buffer == 0 ? colortex0() : frontView[buffer];
+            if (view != null) {
+                return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(view, linear);
+            }
+        } else if (buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
+                || buffer == SamplerNames.DEPTH_NO_HAND) {
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(sceneDepth(buffer, passComputeDeferred), nearest);
+        }
+        return computeTexture(sampler);
     }
 
     /**
@@ -1495,6 +1560,10 @@ public final class PassRunner implements AutoCloseable {
             beginCompute.close();
             beginCompute = null;
         }
+        for (dev.afterglow.mod.vulkan.ComputePrograms programs : passCompute.values()) {
+            programs.close();
+        }
+        passCompute.clear();
         if (blockVolume != null) {
             blockVolume.close();
             blockVolume = null;
