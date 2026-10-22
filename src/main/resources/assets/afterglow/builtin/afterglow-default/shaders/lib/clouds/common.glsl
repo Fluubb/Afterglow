@@ -17,10 +17,10 @@ float cloudAltitude() {
     return game + agClouds.x;
 }
 
-// Seconds of game time, so the clouds move with the game's clock (and stand still when it does) and never jump as a
-// counter wraps. It repeats every hundred days.
+// Seconds of game time, so the clouds move with the game's clock: smoothly from frame to frame, standing still when
+// the clock does and jumping with it when the time is set. It repeats every hundred days, when they jump once.
 float cloudTime() {
-    return float(worldDay % 100) * 1200.0 + float(worldTime) / 20.0;
+    return afterglowWorldSeconds;
 }
 
 // How far the wind has carried the clouds, in blocks: toward the Wind Direction option (agClouds.z, degrees from east

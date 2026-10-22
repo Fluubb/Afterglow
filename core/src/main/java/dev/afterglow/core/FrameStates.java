@@ -71,12 +71,35 @@ public final class FrameStates {
             shadowMatrices.modelView(), shadowMatrices.modelViewInverse(),
             shadowMatrices.projection(), shadowMatrices.projectionInverse(),
             convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset(),
-            viewBob, viewBob.invert(new Matrix4f()), new Vector2f(jitterPixels), unjittered, in.game());
+            viewBob, viewBob.invert(new Matrix4f()), new Vector2f(jitterPixels), unjittered,
+            smoothWorldSeconds(previous == null ? null : previous.afterglowWorldSeconds(), in.dayTime(), in.frameTime()),
+            in.game());
     }
 
     /** Moves previous towards target with time constant up (when rising) or down (when falling); never past it. */
     static final float WET_TIME = 30f / (float) Math.log(2);
     static final float DRY_TIME = 10f / (float) Math.log(2);
+
+    /** How long the game's clock repeats over, in ticks: a hundred days, so the seconds stay precise as a float. */
+    static final long WORLD_SECONDS_PERIOD = 100L * 24000L;
+
+    /**
+     * The game's clock in seconds, smooth from frame to frame: it runs on with the frame time but stays within one tick
+     * after the clock's own reading, so it never runs ahead while the clock stands still (the daylight cycle off, the
+     * game paused) and jumps to it when a command sets the time. It repeats every hundred days.
+     */
+    public static float smoothWorldSeconds(Float previous, long dayTime, float frameSeconds) {
+        float tick = Math.floorMod(dayTime, WORLD_SECONDS_PERIOD) / 20f;
+        if (previous == null) {
+            return tick;
+        }
+        float next = previous + frameSeconds;
+        // More than a second off the clock: the time was set. Go to it.
+        if (Math.abs(next - tick) > 1f) {
+            return tick;
+        }
+        return Math.clamp(next, tick, tick + 0.05f);
+    }
 
     static float ease(float previous, float target, float dt, float up, float down) {
         float tau = target > previous ? up : down;

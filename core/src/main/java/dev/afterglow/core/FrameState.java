@@ -16,7 +16,8 @@ import org.joml.Vector3fc;
  * frameTimeSmooth are custom uniforms of Complementary Reimagined, provided by name (see FrameStates).
  * game is what the mod read about the player and the place they are in.
  * afterglowJitter is TAAU's offset this frame in render pixels; gbufferProjection includes it and
- * afterglowUnjitteredProjection does not.
+ * afterglowUnjitteredProjection does not. afterglowWorldSeconds is the game's clock in seconds, smooth from frame
+ * to frame (see FrameStates.smoothWorldSeconds).
  */
 public record FrameState(
     float viewWidth, float viewHeight, float aspectRatio, float near, float far,
@@ -34,7 +35,8 @@ public record FrameState(
     Matrix4fc shadowModelView, Matrix4fc shadowModelViewInverse, Matrix4fc shadowProjection, Matrix4fc shadowProjectionInverse,
     float afterglowDepthScale, float afterglowDepthOffset, float afterglowClipScale, float afterglowClipOffset,
     Matrix4fc afterglowViewBob, Matrix4fc afterglowViewBobInverse,
-    Vector2fc afterglowJitter, Matrix4fc afterglowUnjitteredProjection, GameValues game) {
+    Vector2fc afterglowJitter, Matrix4fc afterglowUnjitteredProjection, float afterglowWorldSeconds,
+    GameValues game) {
 
     /** gl_Fog.scale: 1 / (end - start), and 0 when there is no distance between them. */
     public float fogScale() {

@@ -132,6 +132,8 @@ public final class UniformLayout {
         // The light of what the player holds in each hand, as Iris gives it.
         addGlobal("heldBlockLightValue", Type.INT, state -> state.game().heldLight());
         addGlobal("heldBlockLightValue2", Type.INT, state -> state.game().heldLight2());
+        // The game's clock in smooth seconds, for clouds and anything else that moves with the world's time.
+        add("afterglowWorldSeconds", Type.FLOAT, FrameState::afterglowWorldSeconds);
         // The pack's custom uniforms, one vec4 each: written by writeCustom, not from the frame state.
         for (int slot = 0; slot < CustomUniforms.SLOTS; slot++) {
             add(CustomUniforms.MEMBER + slot, Type.VEC4, state -> null);

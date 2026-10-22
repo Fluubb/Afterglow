@@ -272,4 +272,26 @@ class FrameStatesTest {
         FrameState second = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 8), first, new org.joml.Vector2f(-0.25f, 0.1f));
         assertMatrixEquals(new Matrix4f(first.gbufferProjection()), new Matrix4f(second.gbufferPreviousProjection()));
     }
+
+    @Test
+    void worldSecondsRunSmoothlyWithinATick() {
+        assertEquals(300.016f, FrameStates.smoothWorldSeconds(300.0f, 6000L, 0.016f), 1e-4f);
+    }
+
+    @Test
+    void worldSecondsHoldWhenTheClockStops() {
+        // doDaylightCycle off: the tick never moves, so the clouds stay at most one tick ahead and then hold.
+        assertEquals(300.05f, FrameStates.smoothWorldSeconds(300.04f, 6000L, 0.016f), 1e-4f);
+    }
+
+    @Test
+    void worldSecondsJumpWithATimeCommand() {
+        assertEquals(900.0f, FrameStates.smoothWorldSeconds(300.0f, 18000L, 0.016f), 1e-4f);
+        assertEquals(150.0f, FrameStates.smoothWorldSeconds(300.0f, 3000L, 0.016f), 1e-4f);
+    }
+
+    @Test
+    void worldSecondsRepeatEveryHundredDays() {
+        assertEquals(300.0f, FrameStates.smoothWorldSeconds(null, 100L * 24000L + 6000L, 0.016f), 1e-4f);
+    }
 }

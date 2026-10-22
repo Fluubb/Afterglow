@@ -234,6 +234,13 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theCloudsMoveWithTheSmoothWorldClock() throws Exception {
+        String deferred1 = deferred1Source(Map.of());
+        assertTrue(deferred1.contains("afterglowWorldSeconds"), "smooth seconds, not whole ticks");
+        assertFalse(deferred1.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {

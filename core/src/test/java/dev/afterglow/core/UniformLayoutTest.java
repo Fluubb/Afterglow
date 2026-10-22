@@ -16,8 +16,17 @@ class UniformLayoutTest {
         Matrix4f m = new Matrix4f().translation(7, 8, 9);
         return new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
             64f, 0.25f, new Vector3f(10, 20, 30), v, v, v, v, v, v, v, m, m, m, m, m, m,
-            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m, 1234.5f,
             new GameValues(0.5f, 0.25f, 0f, 3, 7, 0.7f, 1, 1024, 512));
+    }
+
+    @Test
+    void smoothWorldSecondsForTheClouds() {
+        UniformLayout l = UniformLayout.STANDARD;
+        ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
+        l.write(sample(), buf);
+        assertEquals(1234.5f, buf.getFloat(l.offsetOf("afterglowWorldSeconds")));
+        assertTrue(l.offsetOf("afterglowWorldSeconds") > l.offsetOf("cameraPositionInt"), "appended: no earlier member moves");
     }
 
     @Test
@@ -26,7 +35,7 @@ class UniformLayoutTest {
         Matrix4f m = new Matrix4f();
         FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
             64f, 0.25f, new Vector3f(-54.25f, 65.5f, -88.75f), new Vector3f(-54.5f, 65.5f, -88f), v, v, v, v, v, v, m, m, m, m, m, m,
-            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m, 1234.5f,
             new GameValues(0.5f, 0.25f, 0f, 3, 7, 0.7f, 1, 1024, 512));
         UniformLayout l = UniformLayout.STANDARD;
         ByteBuffer buf = ByteBuffer.allocate(l.size()).order(ByteOrder.LITTLE_ENDIAN);
@@ -89,7 +98,7 @@ class UniformLayoutTest {
         Matrix4f m = new Matrix4f();
         FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
             64f, 0.25f, v, v, v, v, v, v, v, v, m, m, m, m, m, m,
-            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m, 1234.5f,
             new GameValues(0f, 0f, 0f, 0, 0, 0f, 0, 0, 0, 14, 15));
         ByteBuffer buf = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
         UniformLayout.STANDARD.write(s, buf);
