@@ -2,7 +2,7 @@
 // Spreads coloured block light one step through the copy of the blocks around the camera (lib/blocklight.glsl), at
 // the start of every frame, from last frame's light into this frame's. Each open cell takes the average of its open
 // neighbours' light, a little less, plus the light it gives itself in its colour; stained glass lets through only its
-// colour; a block that stops light holds none, though one that glows still gives its own. Light from several sources
+// colour; a block that stops light holds none, though one that glows holds and gives its own. Light from several sources
 // adds up, so colours mix where they meet. A cell the window has only just taken in, or whose section the mod has not
 // written yet, starts dark. Runs in every dimension, shadow pass or not; see shaders.properties.
 #define LIGHT_WRITER
@@ -44,9 +44,15 @@ void main() {
             float open = 0.0;
             for (int i = 0; i < 6; i++) {
                 ivec3 next = cell + SIDES[i];
-                if (!inWindow(next, start) || !cellKnown(next) || stopsLight(blockAt(next))) {
-                    // Past the window's edge light leaves for good; a wall sends none back.
+                if (!inWindow(next, start) || !cellKnown(next)) {
+                    // Past the window's edge light leaves for good.
                     open += inWindow(next, start) ? 0.0 : 1.0;
+                    continue;
+                }
+                uint nextBlock = blockAt(next);
+                if (stopsLight(nextBlock) && ((nextBlock >> 8) & 0xFu) == 0u) {
+                    // A wall sends none back. One that glows (glowstone, a sea lantern) holds just its own light and
+                    // gives it to the cells beside it like any other source.
                     continue;
                 }
                 open += 1.0;
