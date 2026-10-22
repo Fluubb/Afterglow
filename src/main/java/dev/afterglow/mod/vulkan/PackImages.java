@@ -303,6 +303,16 @@ public final class PackImages implements AutoCloseable {
     }
 
     /** Clears the images the pack asked to have cleared each frame. Outside any render pass. */
+    /** The Vulkan image the pack declared under this name, in the general layout; 0 when there is none yet. */
+    public long vkImage(String name) {
+        for (ImageDirectives.Image image : directives.images()) {
+            if (image.name().equals(name) && image.index() < images.size()) {
+                return images.get(image.index())[0];
+            }
+        }
+        return 0;
+    }
+
     public void clearForFrame() {
         if (set == 0 || directives.images().stream().noneMatch(ImageDirectives.Image::clear)) {
             return;

@@ -91,6 +91,16 @@ class BlockVolumeTest {
     }
 
     @Test
+    void aResetVolumeIsWrittenAgainInFull() {
+        BlockVolume volume = new BlockVolume(128, 64, 128);
+        volume.moveTo(0, 0, 0);
+        volume.nextSections(10_000);
+        volume.reset();
+        volume.moveTo(0, 0, 0);
+        assertEquals(8 * 4 * 8, volume.queued(), "new images hold nothing");
+    }
+
+    @Test
     void sectionsThatLeftTheWindowAreNotHandedOut() {
         BlockVolume volume = new BlockVolume(128, 64, 128);
         volume.moveTo(0, 0, 0);

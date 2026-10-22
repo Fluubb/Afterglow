@@ -83,6 +83,12 @@ public final class BlockVolume {
         centreZ = cz;
     }
 
+    /** The images were made again and hold nothing: the next moveTo queues the whole window. */
+    public void reset() {
+        placed = false;
+        queue.clear();
+    }
+
     /** A block in this section changed, or the section came in from the server. */
     public void sectionChanged(int sx, int sy, int sz) {
         if (placed && inside(sx, sy, sz)) {
