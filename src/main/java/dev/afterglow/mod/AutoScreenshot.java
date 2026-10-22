@@ -28,6 +28,11 @@ final class AutoScreenshot {
      * picture, once the level has long been drawn: for checking how soon a change shows, such as a light placed.
      */
     private static final double LATER_SECONDS = parse(System.getProperty("afterglow.screenshotLaterSeconds", "1"));
+    /**
+     * -Dafterglow.screenshotBurst=N saves N pictures on N frames in a row (the first as usual, the rest as
+     * afterglow-auto-NAME-bK.png), for judging flicker and crawl where a window capture sees nothing. Not with compare.
+     */
+    private static final int BURST = COMPARE ? 1 : Math.max(1, Integer.getInteger("afterglow.screenshotBurst", 1));
     private boolean laterRun;
     private long firstFrameNanos;
     private long firstShotNanos;
@@ -50,7 +55,7 @@ final class AutoScreenshot {
         if (SPIN != 0f && Minecraft.getInstance().player != null) {
             Minecraft.getInstance().player.setYRot(Minecraft.getInstance().player.getYRot() + SPIN);
         }
-        if (taken == 2 || (taken == 1 && !COMPARE)) {
+        if (taken == 2 && COMPARE || !COMPARE && taken >= BURST) {
             return false;
         }
         long now = System.nanoTime();
@@ -93,10 +98,17 @@ final class AutoScreenshot {
             taken = 1;
             firstShotNanos = now;
             grab(gameDir, "afterglow-auto-" + name + ".png");
-            if (!COMPARE) {
+            if (!COMPARE && BURST == 1) {
                 run(System.getProperty("afterglow.screenshotCleanup"));
             }
             return COMPARE;
+        }
+        if (!COMPARE) {
+            grab(gameDir, "afterglow-auto-" + name + "-b" + taken + ".png");
+            if (++taken == BURST) {
+                run(System.getProperty("afterglow.screenshotCleanup"));
+            }
+            return false;
         }
         if ((now - firstShotNanos) / 1.0e9 >= COMPARE_DELAY_SECONDS) {
             taken = 2;
