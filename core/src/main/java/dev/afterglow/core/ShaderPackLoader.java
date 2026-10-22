@@ -62,7 +62,6 @@ public final class ShaderPackLoader {
         warnings.addAll(kinds.warnings());
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros, kinds.mood());
         NativePasses nativePasses = NativePasses.parse(processedProperties, allMacros);
-        warnings.addAll(nativePasses.warnings());
         warnings.addAll(customUniforms.warnings());
         IrisFeatures features = IrisFeatures.parse(processedProperties);
         List<String> missing = features.missing(context.macros().keySet());
@@ -90,6 +89,8 @@ public final class ShaderPackLoader {
                 warnings.add(e.getMessage() + "; the pack's images are ignored here");
             }
         }
+        nativePasses = nativePasses.checkedAgainst(images);
+        warnings.addAll(nativePasses.warnings());
 
         // 3. Programs, each from the dimension folder when it has that file. Every program file that will be
         // wanted is read first, side by side: expanding its includes and evaluating its conditionals is most of
