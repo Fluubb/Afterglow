@@ -248,6 +248,15 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusTopsKeepTheSunLongestAndThunderFlashes() throws Exception {
+        String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
+        assertTrue(cumulus.contains("cloudSunLightAt("), "light by height in the cloud");
+        assertTrue(cumulus.contains("cloudLightning("), "lightning inside the clouds");
+        assertTrue(cumulus.contains("thunderStrength"));
+        assertFalse(deferred1Source(Map.of()).contains("vec3 cloudLightning("), "Blocky has none");
+    }
+
+    @Test
     void cumulusIsAStyleOfItsOwn() throws Exception {
         String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
         assertTrue(cumulus.contains("cumulusDensity("), "Cumulus shapes");

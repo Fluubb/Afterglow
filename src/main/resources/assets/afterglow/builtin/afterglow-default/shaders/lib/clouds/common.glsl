@@ -98,11 +98,17 @@ vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
 // The light of the sun (or the moon) on the clouds. They sit high, where the sunset light has crossed less air than
 // the light at the ground: less reddened, and still lit for a while after the sun has left the ground, glowing peach
 // over a land already in shade. A rose tint is in it at the golden hour, so they read warmer than the ground's gold.
-vec3 cloudSunLight() {
-    float h = sunHeight();
+// above is how many blocks over the cloud base the light lands: the higher, the more of the sun is still above the
+// horizon there, so the heads of tall clouds keep the sunset's light longest (alpenglow).
+vec3 cloudSunLightAt(float above) {
+    float h = sunHeight() + above * 0.00025;
     vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
     sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), goldenHour());
-    return sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -h);
+    return sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -sunHeight());
+}
+
+vec3 cloudSunLight() {
+    return cloudSunLightAt(0.0);
 }
 
 // The light of the open sky on the clouds, with most of its blue greyed out: blue under an orange-lit cloud reads as

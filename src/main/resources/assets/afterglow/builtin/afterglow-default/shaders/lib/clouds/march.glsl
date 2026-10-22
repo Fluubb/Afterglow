@@ -8,7 +8,9 @@
 //   CLOUD_HEIGHT_IN(p)   how far up its cloud a point is, 0 at the base and 1 at the top (default: Blocky's layer);
 //   CLOUD_STYLE_SIGMA    how much light a block of the thickest cloud takes out (default 0.12);
 //   CLOUD_LIGHT_REACH    how far the reads toward the sun reach, as a multiple of Blocky's (default 1);
-//   CLOUD_FAR_FADE       fade the clouds out over the last part of the distance CLOUD_FAR (none by default).
+//   CLOUD_FAR_FADE       fade the clouds out over the last part of the distance CLOUD_FAR, and toward the sky's own
+//                        colour further out (none by default);
+//   CLOUD_LIGHTNING      add cloudLightning(p), light from flashes inside the clouds.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -74,14 +76,18 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
     }
     // Dark just inside the sunlit edges, as real cumulus is (the powder effect).
     float powder = 1.0 - exp(-2.0 * density * 6.0);
-    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+    vec3 sun = cloudSunLightAt(max(worldPos.y - cloudAltitude(), 0.0)) * (1.0 - 0.7 * rainStrength);
     return sun * energy * mix(1.0, powder, 0.6) * 0.9
         // The sky lights the tops more than the bases.
         + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)
         // Light bounced up from the sunlit ground.
         + sun * 0.06 * (1.0 - v)
         // The afterglow burns on the bases.
-        + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2;
+        + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2
+#ifdef CLOUD_LIGHTNING
+        + cloudLightning(worldPos)
+#endif
+        ;
 }
 
 // How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the
@@ -137,6 +143,11 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         return vec4(0.0);
     }
 #endif
-    return vec4(cloudHaze(color * agCloudTint, alpha, viewDir, d), alpha);
+    vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
+#ifdef CLOUD_FAR_FADE
+    // Far clouds take on the colour of the sky behind them, so the horizon reads as deep air.
+    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.7 * smoothstep(0.35 * CLOUD_FAR, CLOUD_FAR, d));
+#endif
+    return vec4(seen, alpha);
 }
 #endif

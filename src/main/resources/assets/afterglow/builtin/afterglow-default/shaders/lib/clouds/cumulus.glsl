@@ -81,6 +81,33 @@ vec4 cumulusNoise(vec3 c) {
     return cumulusNoise2D(c);
 }
 
+// A hash of a number, 0..1.
+float cumulusHash(float n) {
+    return fract(sin(n * 12.9898 + 4.1414) * 43758.5453);
+}
+
+// Lightning in a thunderstorm: now and then a flash deep in the clouds somewhere round the player lights them from
+// inside, white-blue, flickering twice in a third of a second. Time is cut into six-second slots; each slot has a
+// flash as surely as the storm is strong. It runs on the frame clock, so it flashes even when the day stands still.
+vec3 cloudLightning(vec3 worldPos) {
+    if (thunderStrength <= 0.0) {
+        return vec3(0.0);
+    }
+    float slot = floor(frameTimeCounter / 6.0);
+    if (cumulusHash(slot) >= thunderStrength) {
+        return vec3(0.0);
+    }
+    float s = frameTimeCounter - slot * 6.0 - cumulusHash(slot + 0.31) * 5.0;
+    if (s < 0.0 || s > 0.3) {
+        return vec3(0.0);
+    }
+    float envelope = exp(-s * 20.0) + 0.7 * step(0.12, s) * exp(-(s - 0.12) * 25.0);
+    float angle = cumulusHash(slot + 0.57) * 6.2832;
+    vec2 at = cameraPosition.xz + vec2(cos(angle), sin(angle)) * (200.0 + 1300.0 * cumulusHash(slot + 0.73));
+    vec3 flash = vec3(at.x, cloudAltitude() + 30.0 + 50.0 * cumulusHash(slot + 0.91), at.y);
+    return vec3(0.75, 0.82, 1.0) * 6.0 * envelope * exp(-length(worldPos - flash) / 70.0);
+}
+
 // How much cloud there is at a point of the world: 0 in clear air, 1 deep in a cloud. detail (0..1) wears the edges
 // into billows. stepSize is how far apart the reads round this one are, in blocks: noise finer than that would be
 // hit or missed from one read to the next (bands when turning), so each part of the shape gives way to its average

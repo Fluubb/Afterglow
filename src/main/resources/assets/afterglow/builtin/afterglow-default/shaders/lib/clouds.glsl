@@ -20,6 +20,7 @@
 #define CLOUD_LIGHT_REACH 2.2
 #define CLOUD_FAR_FADE
 #define CLOUD_FAR CUMULUS_FAR
+#define CLOUD_LIGHTNING
 #ifndef CLOUDS_NO_MARCH
 #include "/lib/clouds/march.glsl"
 #endif
