@@ -257,6 +257,18 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusBakesItsNoiseOnceWhereImagesAllowIt() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        assertTrue(pack.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp1")), "the bake");
+        assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_noise_img") && !i.clear()),
+            "kept, not cleared");
+        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("cloud_noise_sampler"));
+        assertEquals(java.util.List.of("shadowcomp"),
+            compile(Map.of()).computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
+            "Blocky bakes nothing");
+    }
+
+    @Test
     void cumulusIsAStyleOfItsOwn() throws Exception {
         String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
         assertTrue(cumulus.contains("cumulusDensity("), "Cumulus shapes");

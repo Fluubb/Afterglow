@@ -68,6 +68,22 @@ vec4 cumulusNoise2D(vec3 c) {
     return vec4(n.r, w1, w2, n.g);
 }
 
+#if defined CUMULUS_NOISE_3D && !defined CLOUDS_NO_MARCH
+// The volume shadowcomp1 bakes: 4 billow cells to a 64-texel tile, stored 65 wide so a clamped read still repeats.
+uniform sampler3D cloud_noise_sampler;
+
+vec3 cumulusVolumeAt(vec3 c) {
+    return (0.5 + fract(c / 4.0) * 64.0) / 65.0;
+}
+
+float cumulusBase(vec3 c) {
+    return texture3D(cloud_noise_sampler, cumulusVolumeAt(c)).r;
+}
+
+vec4 cumulusNoise(vec3 c) {
+    return texture3D(cloud_noise_sampler, cumulusVolumeAt(c));
+}
+#else
 // The billows alone, for the light's reads toward the sun and wide steps.
 float cumulusBase(vec3 c) {
     float z = c.y * 4.0;
@@ -80,6 +96,7 @@ float cumulusBase(vec3 c) {
 vec4 cumulusNoise(vec3 c) {
     return cumulusNoise2D(c);
 }
+#endif
 
 // A hash of a number, 0..1.
 float cumulusHash(float n) {

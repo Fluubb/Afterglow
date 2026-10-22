@@ -124,6 +124,11 @@ const int colortex0Format = R11F_G11F_B10F;
 #define TOWER_HEIGHT 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define CLOUD_TURBULENCE 1.0 // [0.0 0.25 0.5 1.0 1.5 2.0]
 #define CLOUD_WRAP 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// Cumulus shapes come from a 3D noise volume shadowcomp1 bakes, where the pack's images and the shadow pass (which
+// runs the bake) are there; elsewhere from the 2D noise, at a lower quality.
+#if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4
+#define CUMULUS_NOISE_3D
+#endif
 #define CLOUD_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
