@@ -190,7 +190,7 @@ float causticLight(vec3 groundView, vec3 normal, float below, float skyLight) {
     vec3 ground = (gbufferModelViewInverse * vec4(groundView, 1.0)).xyz + cameraPosition;
     // The pattern is cast along the light from a fixed height, so it stays put on the world wherever the camera is
     // and lies the same way on the floor and up the faces it reaches.
-    vec2 entry = causticEntry(ground, mat3(gbufferModelViewInverse) * normalize(shadowLightPosition));
+    vec2 entry = causticEntry(ground, mat3(gbufferModelViewInverse) * normalize(shadowLightPosition), ground.y + below);
 #ifdef SHADOWS
     // Read from just off the surface with a bias, as its shadow is: read at the surface itself, the floor would
     // shade itself in bands that sweep about as the camera moves.
@@ -231,7 +231,13 @@ vec3 volumetricLight(vec3 viewPos) {
     const float G = 0.65;
     float cosine = dot(dir, normalize(shadowLightPosition));
     float phase = (1.0 - G * G) / (12.566 * pow(1.0 + G * G - 2.0 * G * cosine, 1.5));
-    float density = isEyeInWater == 1 ? 0.04 : 0.002 * (1.0 + 1.5 * duskAmount()) * (1.0 - 0.8 * rainStrength);
+    // The same air as the haze (lib/fog.glsl): thicker low down and in hot, dusty places, clearer in the cold. Rain
+    // thickens it while its clouds take most of the sunlight away (directLight).
+    float density = isEyeInWater == 1 ? 0.04 : 0.002 * (1.0 + 1.5 * duskAmount()) * (1.0 - 0.4 * rainStrength)
+        * (1.0 + 0.4 * agHot - 0.3 * agCold);
+#if !defined NETHER && !defined END
+    density *= isEyeInWater == 1 ? 1.0 : hazeHeightShare(mat3(gbufferModelViewInverse) * dir * distance);
+#endif
     vec3 tint = isEyeInWater == 1 ? vec3(0.2, 0.6, 0.7) * agWaterTint : vec3(1.0);
     // None from a light right on the horizon: the shadow map then turns each ridge's shadow into a flat sheet
     // through the air, and the lit air above it shows as a hard line across the land.
@@ -279,13 +285,18 @@ void main() {
         vec4 surface = texture2D(colortex2, texcoord);
         vec2 slope = vec2(0.0);
         vec3 up = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
+        // The ground under the water, as gbuffers_water found it: how far the view travels through the water, and how
+        // deep it is straight down.
+        vec3 groundBelow = viewPosition(texcoord, depth1);
+        float waterDepth = max((gbufferModelViewInverse * vec4(viewPos - groundBelow, 0.0)).y, 0.0);
         if (dot(n, up) > 0.5) {
             vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
             vec2 ripple = rippleSlope(worldPos, length(viewPos));
-            slope = waterSlope(worldPos, length(viewPos), surface.gb * 2.0 - 1.0);
+            slope = waterSlope(worldPos, length(viewPos), surface.gb * 2.0 - 1.0, waveRoom(waterDepth));
             n = mat3(gbufferModelView) * reflectionNormal(slope, ripple, length(viewPos));
             slope += ripple;
         }
+        vec2 bent = texcoord;
 #ifdef WATER_REFRACTION
         // What shows through is shifted by the waves alone (flat water shifts nothing), by as much as light bends
         // through the water between the surface and the ground, seen from this far away. gbuffers_water blended
@@ -295,12 +306,19 @@ void main() {
         float thickness = clamp(length(viewPosition(texcoord, depth1)) - length(viewPos), 0.0, 4.0);
         vec2 shift = vec2(tilt.x * gbufferProjection[0][0], tilt.y * gbufferProjection[1][1])
             * thickness * 0.125 / max(-viewPos.z, 0.5);
-        vec2 bent = clamp(texcoord + shift, 0.0, 1.0);
+        bent = clamp(texcoord + shift, 0.0, 1.0);
         if (texture2D(depthtex1, bent).r < depth0) {
             bent = texcoord;
         }
         color += (texture2D(colortex5, bent).rgb - texture2D(colortex5, texcoord).rgb) * (1.0 - surface.a);
 #endif
+        // Water takes red out of the light first, then green, as it does seen from inside: what shows through it
+        // turns blue-green the further the light travels in it. gbuffers_water blended it in with one alpha for all
+        // three colours; the hue is turned here, keeping its brightness.
+        float path = clamp(length(groundBelow) - length(viewPos), 0.0, min(waterDepth * 3.0 + 0.5, 24.0));
+        vec3 kept = exp(-path * vec3(0.07, 0.022, 0.018) * agWaterMood.x);
+        kept = min(kept / max(dot(kept, vec3(0.2126, 0.7152, 0.0722)), 0.001), vec3(1.6));
+        color += texture2D(colortex5, bent).rgb * (1.0 - surface.a) * (kept - 1.0);
 #if !defined NETHER && !defined END
         // Light focused by the waves on the ground seen through the water: what shows through is the 1 - alpha share.
         if (dot(n, up) > 0.5 && depth1 < 1.0) {
@@ -353,12 +371,15 @@ void main() {
         float lit = 0.0;
 #endif
         vec3 haze = underwaterColor(eyeSky) * mix(0.18, 1.0, lit);
+        // Deeper than the sky light can tell (it is gone fifteen blocks down), the water keeps darkening toward the
+        // deep sea floor.
+        haze *= exp(-max(waterSurfaceGuess() - cameraPosition.y - 12.0, 0.0) * 0.035);
         if (water) {
             // The surface from below: its window onto the world above, and the mirror around it.
             vec3 up = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
             if (abs(dot(decodeNormal(texture2D(colortex1, texcoord).rg), up)) > 0.5) {
                 vec3 worldPos = (gbufferModelViewInverse * vec4(seen, 1.0)).xyz + cameraPosition;
-                vec2 slope = waterSlope(worldPos, d, texture2D(colortex2, texcoord).gb * 2.0 - 1.0);
+                vec2 slope = waterSlope(worldPos, d, texture2D(colortex2, texcoord).gb * 2.0 - 1.0, 1.0);
                 color = surfaceFromBelow(seen, mat3(gbufferModelView) * waterNormal(slope), colortex5, haze);
 #if !defined NETHER && !defined END && VOLUMETRIC_LIGHT > 0
                 // Where a shaft comes in, the surface is lit from above: a brighter square, shaded as the shaft is.

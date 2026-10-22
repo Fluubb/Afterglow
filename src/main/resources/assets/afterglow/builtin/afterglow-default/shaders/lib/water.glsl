@@ -1,8 +1,9 @@
 #ifndef WATER_GLSL
 #define WATER_GLSL
-// Moving waves: three layers of smooth noise drifting in different directions at different scales, so no pattern
-// repeats. waterSlope gives the surface's world-space slope (dh/dx, dh/dz). The waves calm with distance, where they
-// would only shimmer, and grow in the rain.
+// Moving waves: three layers of smooth noise at different scales, so no pattern repeats. The widest runs before the
+// wind the clouds move with (the Wind Direction option), its crests drawn out across it; the smaller ones drift
+// their own ways as well as with it. waterSlope gives the surface's world-space slope (dh/dx, dh/dz). The waves calm
+// with distance, where they would only shimmer, grow in the rain, and are smaller on shallow water.
 
 float waveHash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -51,31 +52,50 @@ vec2 rainRipples(vec2 p) {
     return slope * 0.25;
 }
 
+// The way the wind blows, world xz: toward the Wind Direction option (agClouds.z, degrees from east toward south).
+vec2 windDirection() {
+    float a = radians(agClouds.z);
+    return vec2(cos(a), sin(a));
+}
+
 vec2 waveSlopeAt(vec2 p, float t, float distance) {
+    // The wide waves: noise read along the wind at their frequency and across it at under half that, so each crest
+    // stretches out across the wind, sliding downwind.
+    vec2 w = windDirection();
+    vec2 across = vec2(-w.y, w.x);
+    vec2 along = w * 0.34;
+    across *= 0.15;
+    mat2 windFrame = mat2(along.x, across.x, along.y, across.y);
+    vec2 slope = waveLayer(p - w * 0.55 * t, windFrame, 1.0, 0.20, vec2(0.0));
     // The smaller the waves, the nearer they fade out: far away they are smaller than a pixel and would only
     // shimmer, and far water reads as a calm mirror.
-    vec2 slope = waveLayer(p, mat2(0.8, 0.6, -0.6, 0.8), 0.32, 0.20, vec2(0.21, 0.13) * t);
     // The surface style sets how much the smaller layers add.
     float middle = (1.0 - smoothstep(48.0, 128.0, distance)) * agWaterLook.w;
     if (middle > 0.0) {
-        slope += waveLayer(p, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
+        slope += waveLayer(p - w * 0.3 * t, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
     }
     float small = (1.0 - smoothstep(16.0, 48.0, distance)) * agWaterLook.w;
     if (small > 0.0) {
-        slope += waveLayer(p, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t) * small;
+        slope += waveLayer(p - w * 0.2 * t, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t) * small;
     }
     return slope * (1.0 + rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
 }
 
+// How much room the water's depth (blocks, straight down to the ground) gives the waves: a pond a block deep holds
+// only ripples, open water a few blocks deep the full waves.
+float waveRoom(float depth) {
+    return mix(0.3, 1.0, smoothstep(0.5, 5.0, depth));
+}
+
 // flow is the way the water runs (world xz, length up to 1; zero for still water). Running water carries its waves
 // along: two copies of them slide with it, each starting over while the other is fully shown, so neither jump is
-// seen.
-vec2 waterSlope(vec3 worldPos, float distance, vec2 flow) {
+// seen. room is waveRoom of the depth there.
+vec2 waterSlope(vec3 worldPos, float distance, vec2 flow, float room) {
 #ifdef WAVING_WATER
     float t = frameTimeCounter * agWaterMix.w;
     // Wider waves are the same waves stretched: their slope falls by as much as they widen, and rises with height.
     vec2 p = worldPos.xz / agWaterStyle.z;
-    float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z;
+    float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z * room;
     if (dot(flow, flow) < 0.0001) {
         return waveSlopeAt(p, t, distance) * height;
     }
@@ -130,10 +150,23 @@ float causticGlow(vec2 p) {
     return 0.55 + 1.5 * pow(causticRidges(p), 1.5);
 }
 
+// The height of the water's surface over the camera's water, judged from the light at the eye (water takes the sky
+// light down a level a block), and never below sea level, so in the sea it does not move while the player swims
+// about. A lake in the hills has its surface above sea level, where this finds it.
+float waterSurfaceGuess() {
+    return max(63.9, cameraPosition.y + (1.0 - float(eyeBrightnessSmooth.y) / 240.0) * 15.0);
+}
+
 // Where the light reaching a point in the water came through the surface (world xz): the point carried back up along
-// the light (world space, pointing at the sun) to sea level, so the pattern stays put on the world.
+// the light (world space, pointing at the sun) to the surface at height surfaceY, so the pattern stays put on the
+// world.
+vec2 causticEntry(vec3 world, vec3 toLight, float surfaceY) {
+    return world.xz + toLight.xz / max(toLight.y, 0.25) * (surfaceY - world.y);
+}
+
+// The same, through the surface at sea level: the fixed grid lib/eased.glsl keeps its floor heights on.
 vec2 causticEntry(vec3 world, vec3 toLight) {
-    return world.xz + toLight.xz / max(toLight.y, 0.25) * (64.0 - world.y);
+    return causticEntry(world, toLight, 64.0);
 }
 
 // The world-space normal of the water's top from its slope.

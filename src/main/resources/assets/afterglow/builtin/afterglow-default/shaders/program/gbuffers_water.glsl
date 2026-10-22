@@ -33,9 +33,16 @@ void main() {
     vec2 ripple = vec2(0.0);
     vec2 flow = vec2(0.0);
     bool top = water && abs(n.y) > 0.5;
+    // The ground under the water, from the depth without translucent geometry: how far the view ray travels through
+    // the water to it, and how deep the water is straight down from the top.
+    vec2 screen = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
+    vec4 ground = gbufferProjectionInverse * vec4(vec3(screen, texture2D(depthtex1, screen).r) * 2.0 - 1.0, 1.0);
+    vec3 groundView = ground.xyz / ground.w;
+    float pathThrough = max(length(groundView) - distance, 0.0);
+    float depth = max(worldPos.y - ((gbufferModelViewInverse * vec4(groundView, 1.0)).y + cameraPosition.y), 0.0);
     if (top) {
         flow = waterFlow(n);
-        slope = waterSlope(worldPos, distance, flow);
+        slope = waterSlope(worldPos, distance, flow, waveRoom(depth));
         ripple = rippleSlope(worldPos, distance);
         n = waterNormal(slope + ripple) * sign(n.y);
     }
@@ -71,12 +78,14 @@ void main() {
     }
 
     // How far the view ray travels through the water before it meets the ground: thin water is clear, deep water
-    // shows only its own colour.
-    vec2 screen = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
-    vec4 ground = gbufferProjectionInverse * vec4(vec3(screen, texture2D(depthtex1, screen).r) * 2.0 - 1.0, 1.0);
-    float thickness = below ? 0.0 : max(length(ground.xyz / ground.w) - distance, 0.0);
-    // Clearer water (agWaterStyle.y) lets more through and closes up further down.
-    float opacity = mix(0.12 / agWaterStyle.y, 1.0, 1.0 - exp(-thickness * 0.32 / agWaterStyle.y));
+    // shows only its own colour. On the top, no more than a few times the depth: a shallow beach seen at a slant is
+    // still a shallow beach. vertical is how deep it is, for its colour and its foam.
+    float thickness = below ? 0.0 : (top ? min(pathThrough, depth * 3.0 + 0.5) : pathThrough);
+    float vertical = below ? 0.0 : (top ? depth : pathThrough);
+    // Clearer water (agWaterStyle.y) lets more through and closes up further down; the water of the biome the camera
+    // is in (agWaterMood.x) is clearer or murkier, as it is under water.
+    float murk = mix(1.0, agWaterMood.x, 0.6);
+    float opacity = mix(0.12 / agWaterStyle.y, 1.0, 1.0 - exp(-thickness * 0.32 * murk / agWaterStyle.y));
 
     // Its colour by surface style. Pillow: the game's texture showing faintly through the deep colour. Glass: the
     // deep colour lightly, with the texture's bright streaks drawn on the surface below. Vivid: no texture, turquoise
@@ -92,9 +101,10 @@ void main() {
         float texel = dot(pow(texture2D(gtexture, texcoord).rgb, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
         streaks = smoothstep(0.42, 0.8, texel) * agWaterStyle.x * (1.0 - smoothstep(16.0, 64.0, distance));
     } else {
-        body = mix(hue * vec3(0.05, 0.16, 0.17), DEEP_WATER, 1.0 - exp(-thickness * 0.3));
+        body = mix(hue * vec3(0.05, 0.16, 0.17), DEEP_WATER, 1.0 - exp(-vertical * 0.3 * murk));
     }
-    body *= agWaterTint;
+    // Tinted by the biome's water as well: turquoise in warm seas, deep blue in cold ones, green-brown in a swamp.
+    body *= agWaterTint * mix(vec3(1.0), agWaterColor, 0.6);
     vec3 color = shade(body, viewPos, viewNormal, light, 0.0, 0.0);
     float alpha = below ? 0.55 : opacity;
     vec3 v = normalize(viewPos);
@@ -102,13 +112,13 @@ void main() {
     if (!below) {
         // Foam where the water meets a shore or a block, broken up by the waves.
         float ripple = sin(worldPos.x * 3.1 + frameTimeCounter * 1.3) * sin(worldPos.z * 2.7 - frameTimeCounter * 1.1);
-        float edge = 1.0 - smoothstep(0.0, 0.25 + 0.1 * ripple, thickness);
+        float edge = 1.0 - smoothstep(0.0, 0.25 + 0.1 * ripple, vertical);
         // Lines of foam washing in toward the shore: crests of a wave whose phase runs with the water's thickness, so
         // they move to where it thins, broken up along their length by noise.
-        float crest = fract(thickness * 1.6 + frameTimeCounter * 0.3 + waveNoise(worldPos.xz * 0.35).x * 0.6);
+        float crest = fract(vertical * 1.6 + frameTimeCounter * 0.3 + waveNoise(worldPos.xz * 0.35).x * 0.6);
         float lines = smoothstep(0.82, 0.95, crest) * (1.0 - smoothstep(0.92, 1.0, crest))
             * smoothstep(0.35, 0.65, waveNoise(worldPos.xz * 0.8 + frameTimeCounter * 0.1).x)
-            * (1.0 - smoothstep(0.3, 1.4, thickness));
+            * (1.0 - smoothstep(0.3, 1.4, vertical));
         float foam = max(edge, lines * 0.7) * smoothstep(0.5, 0.9, abs(n.y)) * (1.0 - smoothstep(24.0, 48.0, distance))
             * agWaterLook.y;
         vec3 foamColor = shade(vec3(0.8), viewPos, mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0), light, 0.0, 0.0);
@@ -134,6 +144,19 @@ void main() {
         vec3 l = normalize(shadowLightPosition);
         vec3 sunOnWater = directLight() * shadowAt(viewPos, viewNormal, light.y) * smoothstep(0.3, 0.8, light.y);
         premultiplied += sunOnWater * sunGlint(viewNormal, -v, l, glintRoughness) * 0.35;
+        // Light through the waves: looking across the water toward a low sun, the sides of the waves facing the eye
+        // are thin enough near their crests for its light to pass through, and glow green-blue.
+        if (top) {
+            vec3 vWorld = mat3(gbufferModelViewInverse) * v;
+            vec3 lWorld = mat3(gbufferModelViewInverse) * l;
+            vec2 viewFlat = normalize(vWorld.xz + vec2(0.0001, 0.0));
+            float against = pow(max(dot(viewFlat, normalize(lWorld.xz + vec2(0.0001, 0.0))), 0.0), 3.0)
+                * (1.0 - smoothstep(0.15, 0.6, lWorld.y));
+            float facing = clamp(dot(slope, viewFlat) * 5.0, 0.0, 1.0);
+            vec3 through = vec3(0.12, 0.55, 0.45) * agWaterTint * mix(vec3(1.0), agWaterColor, 0.6);
+            premultiplied += sunOnWater * through * against * facing * 0.18 * (1.0 - fresnel)
+                * (1.0 - smoothstep(24.0, 96.0, distance));
+        }
         // Glitter: each texel of the surface (sixteen to a block) is a tiny facet tipped its own way, now and then
         // turning to flash the sun at the eye. Seen as a wide fan of twinkling points on the water toward the sun,
         // strongest when the sun is low; too fine to see far off, where the rough glint above stands in for it.
