@@ -58,7 +58,7 @@ vec2 windDirection() {
     return vec2(cos(a), sin(a));
 }
 
-vec2 waveSlopeAt(vec2 p, float t, float distance) {
+vec2 waveSlopeAt(vec2 p, float t, float distance, float detail) {
     // The wide waves: noise read along the wind at their frequency and across it at under half that, so each crest
     // stretches out across the wind, sliding downwind.
     vec2 w = windDirection();
@@ -69,12 +69,13 @@ vec2 waveSlopeAt(vec2 p, float t, float distance) {
     vec2 slope = waveLayer(p - w * 0.55 * t, windFrame, 1.0, 0.20, vec2(0.0));
     // The smaller the waves, the nearer they fade out: far away they are smaller than a pixel and would only
     // shimmer, and far water reads as a calm mirror.
-    // The surface style sets how much the smaller layers add.
-    float middle = (1.0 - smoothstep(48.0, 128.0, distance)) * agWaterLook.w;
+    // The surface style sets how much the smaller layers add, and detail (under 1 where the crests carry the shape of
+    // the water) turns them down further.
+    float middle = (1.0 - smoothstep(48.0, 128.0, distance)) * agWaterLook.w * detail;
     if (middle > 0.0) {
         slope += waveLayer(p - w * 0.3 * t, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
     }
-    float small = (1.0 - smoothstep(16.0, 48.0, distance)) * agWaterLook.w;
+    float small = (1.0 - smoothstep(16.0, 48.0, distance)) * agWaterLook.w * detail;
     if (small > 0.0) {
         slope += waveLayer(p - w * 0.2 * t, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t) * small;
     }
@@ -83,29 +84,56 @@ vec2 waveSlopeAt(vec2 p, float t, float distance) {
 
 // One swell running toward heading (radians, world xz from east toward south), a sine pushed through exp so its tops
 // are narrow and pointed and its troughs wide and flat, as real swells are. It runs at the speed deep water gives a
-// wave of its length: one of wavenumber k turns at sqrt(g k) radians a second, so the longer, the faster. Adds its
-// slope to slope and its height (0 to amplitude) to crest.
-void addSwell(vec2 p, float t, float heading, float frequency, float amplitude, float offset,
+// wave of its length: one of wavenumber k turns at sqrt(g k) radians a second, so the longer, the faster. bend shifts
+// its phase (radians), so its crests are not ruler-straight. Adds its slope to slope and its height (0 to amplitude) to
+// crest.
+void addSwell(vec2 p, float t, float heading, float frequency, float amplitude, float offset, float bend,
         inout vec2 slope, inout float crest) {
     vec2 d = vec2(cos(heading), sin(heading));
-    float x = dot(d, p) * frequency - t * sqrt(9.8 * frequency) * 0.6 + offset;
+    float x = dot(d, p) * frequency - t * sqrt(9.8 * frequency) * 0.6 + offset + bend;
     float e = exp(1.6 * (sin(x) - 1.0));
     slope += d * (1.6 * cos(x) * e * frequency * amplitude);
     crest += e * amplitude;
 }
 
-// Crests: four swells before the wind, a little either side of it, each shorter and lower than the last. xy is their
-// slope, z how near the top of a crest the point is (0 in a trough, 1 where all four meet at their tops).
+// How big the swells are by the water the camera is by (agWaterFoam.w): long on the sea, short on a lake or river. The
+// height the waves are given is scaled by crestHeight.
+float crestSize() {
+    return mix(0.6, 1.35, agWaterFoam.w);
+}
+
+float crestHeight() {
+    return mix(0.5, 1.7, agWaterFoam.w);
+}
+
+// Crests: seven swells before the wind, fanned either side of it, each shorter and lower than the last, their lengths
+// in no simple ratio to each other so the sum never visibly repeats. They come in sets: a slow, wide pattern drifting
+// downwind raises them in some stretches of water and lays them nearly flat in others, the longer and the shorter
+// swells each by their own, and bends their crests a little along their length. xy is their slope, z how near the top
+// of a crest the point is (0 in a trough, 1 where all of them meet at their tops in the tallest of a set).
 vec3 crestWaves(vec2 p, float t) {
     vec2 w = windDirection();
     float heading = atan(w.y, w.x);
-    vec2 slope = vec2(0.0);
-    float crest = 0.0;
-    addSwell(p, t, heading, 0.55, 0.16, 0.0, slope, crest);
-    addSwell(p, t, heading + 0.45, 0.85, 0.088, 1.7, slope, crest);
-    addSwell(p, t, heading - 0.6, 1.32, 0.048, 3.4, slope, crest);
-    addSwell(p, t, heading + 0.25, 2.05, 0.027, 5.1, slope, crest);
-    return vec3(slope * 1.4, crest / 0.323);
+    // The sets, and the bend: changing slowly enough over the water that their own slope is left out.
+    vec2 drift = w * t * 0.06;
+    float longSet = mix(0.45, 1.0, smoothstep(0.2, 0.75, waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.045 - drift).x));
+    float shortSet = mix(0.5, 1.0, smoothstep(0.2, 0.75, waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 0.08
+        + vec2(5.2, 1.3) - drift).x));
+    float bend = (waveNoise(p * 0.07 + vec2(11.7, 3.9)).x - 0.5) * 3.0;
+    vec2 longSlope = vec2(0.0);
+    float longCrest = 0.0;
+    addSwell(p, t, heading, 0.5, 0.12, 0.0, bend, longSlope, longCrest);
+    addSwell(p, t, heading + 0.5, 0.71, 0.085, 1.7, -bend * 0.7, longSlope, longCrest);
+    addSwell(p, t, heading - 0.4, 0.97, 0.06, 3.4, bend * 0.5, longSlope, longCrest);
+    vec2 shortSlope = vec2(0.0);
+    float shortCrest = 0.0;
+    addSwell(p, t, heading + 0.8, 1.37, 0.042, 5.1, -bend * 0.4, shortSlope, shortCrest);
+    addSwell(p, t, heading - 0.75, 1.9, 0.03, 0.9, bend * 0.3, shortSlope, shortCrest);
+    addSwell(p, t, heading + 0.3, 2.63, 0.021, 2.6, -bend * 0.25, shortSlope, shortCrest);
+    addSwell(p, t, heading - 0.2, 3.55, 0.014, 4.4, bend * 0.2, shortSlope, shortCrest);
+    vec2 slope = longSlope * longSet + shortSlope * shortSet;
+    float crest = longCrest * longSet + shortCrest * shortSet;
+    return vec3(slope * 1.4, crest / 0.372);
 }
 
 // How much the crests show (agWaterFoam.x: the Crests option, off for the glass style): on still water, fading far
@@ -120,7 +148,7 @@ float crestAmount(float distance, vec2 flow) {
 
 // How near the top of a crest the water at a point is, 0 to 1.
 float waterCrest(vec2 xz) {
-    return crestWaves(xz / agWaterStyle.z, frameTimeCounter * agWaterMix.w).z;
+    return crestWaves(xz / (agWaterStyle.z * crestSize()), frameTimeCounter * agWaterMix.w).z;
 }
 
 // How much room the water's depth (blocks, straight down to the ground) gives the waves: a pond a block deep holds
@@ -138,8 +166,10 @@ vec2 crestSlope(vec3 worldPos, float distance, vec2 flow, float room) {
     if (crests <= 0.0) {
         return vec2(0.0);
     }
-    float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z * room;
-    return crestWaves(worldPos.xz / agWaterStyle.z, frameTimeCounter * agWaterMix.w).xy * crests * height
+    // Wider swells are the same swells stretched: their slope falls by as much as they widen.
+    float size = agWaterStyle.z * crestSize();
+    float height = agWaterMix.z * agWaterStyle.w * crestHeight() / size * room;
+    return crestWaves(worldPos.xz / size, frameTimeCounter * agWaterMix.w).xy * crests * height
         * (1.0 + 0.5 * rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
 #else
     return vec2(0.0);
@@ -156,13 +186,15 @@ vec2 waterSlope(vec3 worldPos, float distance, vec2 flow, float room) {
     vec2 p = worldPos.xz / agWaterStyle.z;
     float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z * room;
     vec2 crests = crestSlope(worldPos, distance, flow, room);
+    // Where the crests show, they draw the water's shape: the finer layers drop back to texture, not clutter.
+    float detail = 1.0 - 0.6 * crestAmount(distance, flow);
     if (dot(flow, flow) < 0.0001) {
-        return waveSlopeAt(p, t, distance) * height + crests;
+        return waveSlopeAt(p, t, distance, detail) * height + crests;
     }
     float phase = fract(t * 0.3);
     float other = fract(t * 0.3 + 0.5);
-    vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, distance);
-    vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, distance);
+    vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, distance, detail);
+    vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, distance, detail);
     // Running water is choppier.
     return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow)) * height + crests;
 #else

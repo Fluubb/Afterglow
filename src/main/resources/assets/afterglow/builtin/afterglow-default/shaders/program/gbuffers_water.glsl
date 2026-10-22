@@ -81,33 +81,94 @@ float shoreReach(vec3 at) {
     return nearest;
 }
 
+#if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
+// How far (blocks, up to 1.5) the point at on the water's top is from the nearest solid block, read from the copy of
+// the blocks the mod keeps for coloured light (lib/blocklight.glsl): exact, the same from frame to frame however the
+// view shifts, and it sees shores off the screen too. A block beside the water counts by the way across to its side; one
+// under it by the way down to its top as well. Below 0 where the blocks there are not known (outside the window, or
+// not written yet).
+float blockShore(vec3 at) {
+    // The layer of cells the surface lies in: the water's top stands 0.89 above its cell's floor.
+    int layer = int(floor(at.y - 0.15));
+    ivec2 centre = ivec2(floor(at.xz));
+    // The window is whole sections, and the cells looked at span at most two of them along each axis: they are all
+    // known if the corners of the box around them are.
+    ivec3 start = windowStart(cameraPositionInt);
+    for (int i = 0; i < 8; i++) {
+        ivec3 corner = ivec3(centre.x + ((i & 1) == 0 ? -2 : 2), layer - ((i >> 1) & 1),
+            centre.y + ((i & 4) == 0 ? -2 : 2));
+        if (!inWindow(corner, start) || !cellKnown(corner)) {
+            return -1.0;
+        }
+    }
+    float nearest = 1.5;
+    for (int dy = 0; dy >= -1; dy--) {
+        // How far below the surface the top of a cell in this layer is.
+        float down = dy == 0 ? 0.0 : at.y - float(layer);
+        for (int dz = -2; dz <= 2; dz++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                vec2 low = vec2(centre + ivec2(dx, dz));
+                vec2 across = max(max(low - at.xz, at.xz - low - 1.0), 0.0);
+                float d = length(vec2(length(across), down));
+                if (d < nearest && stopsLight(blockAt(ivec3(centre.x + dx, layer + dy, centre.y + dz)))) {
+                    nearest = d;
+                }
+            }
+        }
+    }
+    return nearest;
+}
+#endif
+
+// How far from the shore the point at on the water's top is, for the foam (blocks, up to 1.5): from the blocks where
+// they are known (known), so it holds still; otherwise, while look, by looking around on the screen.
+float shoreDistance(vec3 at, bool look, out bool known) {
+#if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
+    float fromBlocks = blockShore(at);
+    known = fromBlocks >= 0.0;
+    if (known) {
+        return fromBlocks;
+    }
+#else
+    known = false;
+#endif
+    return look ? shoreReach(at) : 1.5;
+}
+
+// How far the shore's foam reaches, as a share of the widest: the Foam Width option, on the sea's beaches; a lake,
+// river or pond (agWaterFoam.w near 0) carries only a thin rim of it.
+float foamWidth() {
+    return agWaterFoam.z * mix(0.36, 1.0, agWaterFoam.w);
+}
+
 // The foam on the water's top at xz, where it is vertical blocks deep and runs along flow; cap is how far up a crest
-// it is (0 with no crests), room the depth's waveRoom.
-float topFoam(vec2 xz, float vertical, vec2 flow, float cap, float room, bool crisp) {
+// it is (0 with no crests), caps how many white caps the water there may carry (0 to 1).
+float topFoam(vec2 xz, float vertical, vec2 flow, float cap, float caps, bool crisp) {
     float t = frameTimeCounter;
+    float scale = foamWidth();
     // Each foam texel's own share of chance, so crisp foam frays into single texels at its edges; soft foam fades.
     float fray = crisp ? waveHash(floor(xz * FOAM_TEXELS)) : 0.5;
     // A band along the shore, its outer edge wandering with a slow swell: solid by the shore, broken further out.
-    float width = 0.45 + 0.35 * waveNoise(xz * 0.9 + vec2(0.13, -0.11) * t).x;
+    float width = (0.45 + 0.35 * waveNoise(xz * 0.9 + vec2(0.13, -0.11) * t).x) * scale;
     float reach = width * (0.65 + 0.7 * fray);
     float edge = 1.0 - foamStep(reach - width * 0.6, reach + width * 0.6, vertical, crisp);
     // Lines of foam washing in toward the shore: crests of a wave whose phase runs with the water's depth, so they
-    // move to where it thins, broken up along their length by noise.
-    float wash = fract(vertical * 1.6 + t * 0.3 + waveNoise(xz * 0.35).x * 0.6);
+    // move to where it thins, broken up along their length by noise. Mostly on the sea, where waves roll in.
+    float wash = fract(vertical * 1.6 / max(scale, 0.2) + t * 0.3 + waveNoise(xz * 0.35).x * 0.6);
     float lines = foamStep(0.82, 0.9, wash, crisp) * (1.0 - foamStep(0.92, 0.98, wash, crisp))
         * foamStep(0.35, 0.6, waveNoise(xz * 0.8 + t * 0.1).x + (fray - 0.5) * 0.3, crisp)
-        * (1.0 - smoothstep(0.3, 1.4, vertical));
+        * (1.0 - smoothstep(0.3 * scale, 1.4 * scale, vertical)) * mix(0.3, 1.0, agWaterFoam.w);
     // Fast water breaks white: streaks of foam carried along with the flow where it runs down a slope, more of them
     // the faster it runs.
     float speed = length(flow);
     float rush = smoothstep(0.15, 0.6, speed)
         * foamStep(0.38, 0.52, waveNoise((xz - flow * t * 2.5) * 1.6).x + speed * 0.25 + (fray - 0.5) * 0.2, crisp);
-    // White caps where the crests stand highest, broken up, and only on water deep enough to carry the swells.
-    // Rain and higher waves (agWaterMix.z) break more of them.
-    float top = 0.86 - 0.12 * rainStrength - 0.05 * (agWaterMix.z - 1.0);
-    float caps = foamStep(top - 0.03, top + 0.03, cap + (waveNoise(xz * 2.3 + t * 0.4).x - 0.5) * 0.12
-        + (fray - 0.5) * 0.06, crisp) * smoothstep(0.6, 0.95, room) * min(agWaterMix.z, 1.0);
-    return max(max(edge, lines * 0.8), max(rush * 0.9, caps * 0.85));
+    // White caps where the crests stand highest (only in the tallest of a set), broken up. Rain and higher waves
+    // (agWaterMix.z) break more of them.
+    float top = 0.76 - 0.12 * rainStrength - 0.05 * (agWaterMix.z - 1.0);
+    float whiteCaps = foamStep(top - 0.03, top + 0.03, cap + (waveNoise(xz * 2.3 + t * 0.4).x - 0.5) * 0.12
+        + (fray - 0.5) * 0.06, crisp) * caps * min(agWaterMix.z, 1.0);
+    return max(max(edge, lines * 0.8), max(rush * 0.9, whiteCaps * 0.85));
 }
 
 // The foam on a falling sheet of water (the sides of a waterfall): sheet is across its face and up it, in blocks.
@@ -236,6 +297,9 @@ void main() {
         float room = waveRoom(depth);
         float crests = top ? crestAmount(distance, flow) : 0.0;
         float crest = crests > 0.0 ? waterCrest(worldPos.xz) * crests : 0.0;
+        // White caps need water deep enough to carry the swells, and break most over the shelving water off a beach:
+        // far out, over deep water, the sea is a little calmer.
+        float caps = smoothstep(0.6, 0.95, room) * (1.0 - 0.45 * smoothstep(8.0, 20.0, depth));
         // Foam: on the top along the shore, washing in, over fast water and on the crests; on the sides, pouring down.
         // Pixelated foam (the Foam Style option) is worked out at the middle of each foam texel, so it lies on the
         // water in crisp squares; where the texels grow smaller than a pixel it goes over to soft foam.
@@ -245,15 +309,24 @@ void main() {
             // Far off the shore's foam is too thin to see: no need to look for it.
             bool look = distance < 96.0;
             if (crisp < 1.0) {
-                float reach = look ? shoreReach(worldPos) : 1.5;
-                foam = topFoam(worldPos.xz, min(shore, reach), flow, crest, room, false);
+                bool known;
+                float reach = shoreDistance(worldPos, look, known);
+                // From the blocks, only the water's depth is added, for ground that shelves deeper than they look:
+                // the way the view travels through the water changes too sharply at a block's side to hold still.
+                foam = topFoam(worldPos.xz, min(known ? depth : shore, reach), flow, crest, caps, false);
             }
             if (crisp > 0.0) {
                 vec2 texel = foamTexel(worldPos.xz);
-                float texelDepth = min(carriedBy(shore, xzDx, xzDy, shoreDxy, texel - worldPos.xz),
-                    shoreReach(vec3(texel.x, worldPos.y, texel.y)));
+                // A foam texel from the blocks holds the same from frame to frame. The screen's depth and look round
+                // are only a stand-in where the blocks are not known: they shift with the view's jitter and can turn
+                // a whole texel on and off.
+                bool known;
+                float texelDepth = shoreDistance(vec3(texel.x, worldPos.y, texel.y), true, known);
+                if (!known) {
+                    texelDepth = min(texelDepth, carriedBy(shore, xzDx, xzDy, shoreDxy, texel - worldPos.xz));
+                }
                 float texelCrest = crests > 0.0 ? waterCrest(texel) * crests : 0.0;
-                foam = mix(foam, topFoam(texel, texelDepth, flow, texelCrest, room, true), crisp);
+                foam = mix(foam, topFoam(texel, texelDepth, flow, texelCrest, caps, true), crisp);
             }
             foam *= smoothstep(0.5, 0.9, abs(n.y));
         } else {
