@@ -1,6 +1,7 @@
 #ifndef CLOUDS_CUMULUS_GLSL
 #define CLOUDS_CUMULUS_GLSL
 #include "/lib/clouds/common.glsl"
+#include "/lib/clouds/ground.glsl"
 // Cumulus clouds: small fair-weather puffs, and here and there great towers rising a hundred blocks and more, their
 // heads rounded and their edges worn into billows. Where the towers grow is fixed in the world by a slow noise, so
 // the horizon fills with them while the sky overhead is mostly puffs; a tower flown toward stays a tower. The shapes
@@ -160,6 +161,12 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // Reads further apart than the billows see the share of the sky they cover, not single billows.
     float spread = 0.06 + 0.15 * mix(puffFade, towerFade, towers);
     float density = smoothstep(threshold - spread, threshold + spread, base);
+    if (density <= 0.0) {
+        return 0.0;
+    }
+#ifdef CLOUD_GROUND
+    density *= cloudWrap(worldPos);
+#endif
     if (density <= 0.0 || detail <= 0.0) {
         return density;
     }

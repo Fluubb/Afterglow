@@ -129,6 +129,11 @@ const int colortex0Format = R11F_G11F_B10F;
 #if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4
 #define CUMULUS_NOISE_3D
 #endif
+// They part round the ground near the player (lib/clouds/ground.glsl), which shadowcomp2 finds from the shadow map,
+// in the overworld's programs that march them (GLSL 430; water reads the clouds without a march).
+#if defined CUMULUS_NOISE_3D && !defined NETHER && !defined END && !defined CLOUDS_NO_MARCH
+#define CLOUD_GROUND
+#endif
 #define CLOUD_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
