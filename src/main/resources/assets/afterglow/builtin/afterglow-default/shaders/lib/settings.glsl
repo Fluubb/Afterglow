@@ -28,6 +28,8 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // The sun's shape: 1 square (a square core in soft square bands of glow), 2 vanilla+ (the game's own sun texture,
 // upright, with very wide square bands and a glint), 0 round.
 #define SUN_SHAPE 1 // [1 2 0]
+// Turns the sun's square by this many degrees from where its shape puts it (Square: along its path; Vanilla+: upright).
+#define SUN_TILT 0 // [-45 -30 -20 -15 -10 -5 0 5 10 15 20 30 45]
 #define AO_SAMPLES 8 // [0 4 8 12]
 #define VOLUMETRIC_LIGHT 6 // [0 6 12]
 #define WAVING_WATER

@@ -95,7 +95,7 @@ void main() {
             vec3 n = puddle > 0.0 ? mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0) : normal;
             vec3 v = normalize(viewPos);
             float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
-            vec3 sky = skyColor(reflect(v, n)) * agSkyStrength;
+            vec3 sky = skyColor(reflect(v, n)) * agSkyStrength + sunSeen(reflect(v, n));
             color = mix(color, sky, fresnel * (wet * 0.3 + puddle * 0.7));
         }
         color = applyFog(color, viewPos);

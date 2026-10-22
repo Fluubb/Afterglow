@@ -22,9 +22,10 @@ float waterFresnel(vec3 viewDir, vec3 normal) {
     return min(f, agWaterLook.z) * agWaterMix.x;
 }
 
-// The sky seen in a direction (view space), with Afterglow's clouds in it, dimmed where little sky light reaches.
+// The sky seen in a direction (view space), with the sun and Afterglow's clouds in it, dimmed where little sky light
+// reaches.
 vec3 reflectedSky(vec3 dir, float skyLight) {
-    vec3 sky = skyColor(dir) * agSkyStrength;
+    vec3 sky = skyColor(dir) * agSkyStrength + sunSeen(dir);
 #if CLOUDS == 2
     vec4 clouds = cloudsTo(dir);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;

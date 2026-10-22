@@ -162,38 +162,92 @@ vec3 noonDirection(vec3 sunW) {
     return length(tilt) > 0.001 ? vec3(0.0, normalize(tilt)) : vec3(0.0, 1.0, 0.0);
 }
 
-// How much of the sun's disc covers viewDir (view space). Square (SUN_SHAPE 1): a square core about three degrees
-// across, its sides along the sun's path and across it as the game's own sun has them, inside three square bands of
-// glow, each wider and fainter, with soft edges between them; or round (SUN_SHAPE 0), about two degrees across.
-// Edges are one pixel soft at any resolution, so they stay still under TAAU's jitter. Vanilla+ (SUN_SHAPE 2) is drawn
-// by gbuffers_skybasic from the game's own sun texture.
-float sunCover(vec3 viewDir) {
-    float pixel = 2.0 / (gbufferProjection[1][1] * viewHeight);
-#if SUN_SHAPE == 1
+#if SUN_SHAPE == 2
+// The game's own sun texture (customTexture in shaders.properties): an 8-texel square inside a dim stepped glow.
+uniform sampler2D afterglowSun;
+#endif
+
+// How big the sun looks: larger near the horizon, as the eye sees it there, up to about one and a half times its
+// size overhead, shrinking back by the time it is some thirty degrees up.
+float sunScale() {
+    return mix(1.45, 1.0, smoothstep(0.0, 0.5, max(sunHeight(), 0.0)));
+}
+
+// Where viewDir (view space) meets the plane facing the sun, in the sun square's own two directions (in tangent
+// units: 0.1 is about six degrees). Square: its sides along the sun's path and across it, as the game's own sun has
+// them; Vanilla+: upright, its sides level with the horizon whatever the tilt of the path. Either is then turned by
+// the Sun Tilt option. False on the far side of the sky.
+bool sunPlane(vec3 viewDir, out vec2 t) {
     vec3 w = mat3(gbufferModelViewInverse) * viewDir;
     vec3 sunW = normalize(mat3(gbufferModelViewInverse) * sunPosition);
-    vec3 across = cross(vec3(1.0, 0.0, 0.0), noonDirection(sunW));
-    vec3 along = cross(across, sunW);
     float facing = dot(w, sunW);
+    t = vec2(0.0);
     if (facing <= 0.0) {
-        return 0.0;
+        return false;
     }
-    // Where the view meets the plane facing the sun, in the square's own two directions: the "radius" of the square
-    // through this point.
-    float edge = max(abs(dot(w, along)), abs(dot(w, across))) / facing;
-    const float CORE = 0.028;
-    float core = 1.0 - smoothstep(CORE - pixel * 0.5, CORE + pixel * 0.5, edge);
-    core *= 0.8 + 0.2 * (1.0 - smoothstep(CORE * 0.5, CORE, edge));
-    float bands = 0.040 * (1.0 - smoothstep(CORE, CORE * 2.2, edge))
-        + 0.016 * (1.0 - smoothstep(CORE * 2.2, CORE * 3.8, edge))
-        + 0.006 * (1.0 - smoothstep(CORE * 3.8, CORE * 6.5, edge));
-    // Stronger while the sun is low, where the golden hour's own glow round it would otherwise swallow them.
-    return core + bands * (1.0 + 1.5 * goldenHour());
+#if SUN_SHAPE == 2
+    // Straight overhead, where level has no meaning, it keeps a fixed turn.
+    vec3 first = cross(sunW, vec3(0.0, 1.0, 0.0));
+    first = length(first) > 0.02 ? normalize(first) : vec3(0.0, 0.0, 1.0);
 #else
+    vec3 first = cross(vec3(1.0, 0.0, 0.0), noonDirection(sunW));
+#endif
+    vec3 second = cross(first, sunW);
+    t = vec2(dot(w, first), dot(w, second)) / facing;
+    float tilt = radians(float(SUN_TILT));
+    t = mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt)) * t;
+    return true;
+}
+
+// A square's "radius" through t with its corners very slightly rounded: a plain max(|x|, |y|) has a crease along
+// each diagonal, and a glow made from it shows lines running out from the corners.
+float roundedSquare(vec2 t) {
+    vec2 a = abs(t);
+    return pow(pow(a.x, 6.0) + pow(a.y, 6.0), 1.0 / 6.0);
+}
+
+// The sun in direction viewDir (view space), as a colour to multiply its own colour (sunDiscColor) by: the disc or
+// square, and a soft glow round it that falls away smoothly, with no bands or lines in it. Used for the sky and for
+// everything that reflects it (water, puddles), so they show the same sun. Edges are one pixel soft at any
+// resolution, so they hold still under TAAU's jitter.
+//   Square (SUN_SHAPE 1): a square core about three degrees across.
+//   Vanilla+ (SUN_SHAPE 2): the game's own sun texture at the game's own size, dimmed so the picture's tone curve
+//   keeps its yellow rim and stepped glow instead of clipping it to white.
+//   Round (SUN_SHAPE 0): a round disc about four degrees across.
+vec3 sunShape(vec3 viewDir) {
+    float pixel = 2.0 / (gbufferProjection[1][1] * viewHeight);
+    float scale = sunScale();
+    // The glow is a little stronger while the sun is low, where the golden hour's own glow round it would hide it.
+    float low = 1.0 + goldenHour();
+#if SUN_SHAPE == 0
     float angle = acos(clamp(dot(viewDir, normalize(sunPosition)), -1.0, 1.0));
-    const float RADIUS = 0.0385;
-    float cover = 1.0 - smoothstep(RADIUS - pixel * 0.5, RADIUS + pixel * 0.5, angle);
-    return cover * (0.6 + 0.4 * (1.0 - smoothstep(RADIUS * 0.3, RADIUS, angle)));
+    float radius = 0.0385 * scale;
+    float cover = 1.0 - smoothstep(radius - pixel * 0.5, radius + pixel * 0.5, angle);
+    return vec3(cover * (0.6 + 0.4 * (1.0 - smoothstep(radius * 0.3, radius, angle))));
+#else
+    vec2 t;
+    if (!sunPlane(viewDir, t)) {
+        return vec3(0.0);
+    }
+    float r = roundedSquare(t);
+#if SUN_SHAPE == 1
+    float core = 0.028 * scale;
+    float cover = 1.0 - smoothstep(core - pixel * 0.5, core + pixel * 0.5, r);
+    cover *= 0.8 + 0.2 * (1.0 - smoothstep(core * 0.5, core, r));
+    float beyond = max(r - core, 0.0);
+    float glow = 0.014 * exp(-beyond / (0.022 * scale)) + 0.003 * exp(-beyond / (0.07 * scale));
+    return vec3(cover + glow * low * (1.0 - cover));
+#else
+    vec3 sun = vec3(0.0);
+    vec2 uv = t / (0.6 * scale) + 0.5;
+    if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+        sun = pow(texture2D(afterglowSun, uv).rgb, vec3(2.2)) * 0.08;
+    }
+    // The texture's square sits within 0.075 of its centre (eight of its 32 texels across a quad 0.6 wide).
+    float beyond = max(r - 0.075 * scale, 0.0);
+    float glow = 0.004 * exp(-beyond / (0.08 * scale)) + 0.0012 * exp(-beyond / (0.22 * scale));
+    return sun + vec3(glow * low);
+#endif
 #endif
 }
 
@@ -258,6 +312,16 @@ vec3 skyAmbient() {
     vec3 away = normalize(-side + upDir * 0.6);
     vec3 overhead = skyColor(upDir);
     return mix(overhead, overhead * 0.5 + (skyColor(toward) + skyColor(away)) * 0.25, goldenHour());
+#endif
+}
+// The sun as seen in direction dir (view space), for what reflects the sky: the same disc or square and glow as
+// gbuffers_skybasic draws, so a still lake or a puddle shows the sun itself and not only its glint. None in the
+// Nether and the End.
+vec3 sunSeen(vec3 dir) {
+#if defined NETHER || defined END
+    return vec3(0.0);
+#else
+    return sunDiscColor() * sunShape(dir);
 #endif
 }
 #endif

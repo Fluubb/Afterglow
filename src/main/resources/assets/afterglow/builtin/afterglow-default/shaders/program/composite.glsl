@@ -251,7 +251,7 @@ void main() {
             vec4 hit = reflectionHit(viewPos, r);
             float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
             float shown = fresnel * (wetAmount(data.a) * 0.3 + puddle * 0.7);
-            color += (hit.rgb - skyColor(r) * agSkyStrength) * hit.a * shown;
+            color += (hit.rgb - skyColor(r) * agSkyStrength - sunSeen(r)) * hit.a * shown;
         }
     }
 #endif
