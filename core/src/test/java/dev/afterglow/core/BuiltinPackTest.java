@@ -209,7 +209,7 @@ class BuiltinPackTest {
         assertFalse(deferred1.contains("cloudHash("), "no hashed noise any more");
         String water = pack.gbufferPrograms().stream().filter(p -> p.programName().equals("gbuffers_water")).findFirst()
             .orElseThrow().fragmentSource();
-        assertTrue(water.contains("cloudsTo("), "water still reflects the clouds");
+        assertTrue(water.contains("cloudsInReflection("), "water still reflects the clouds");
     }
 
     @Test
@@ -277,6 +277,15 @@ class BuiltinPackTest {
             assertTrue(deferred1.contains("cloudAfterglow("), "afterglow shared, style " + style);
         }
         assertTrue(deferred1Source(Map.of()).contains("scatterPhase("), "Blocky scatters light by angle");
+    }
+
+    @Test
+    void reflectionsShowCloudsWithoutMarchingThem() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of());
+        String water = pack.gbufferPrograms().stream().filter(p -> p.programName().equals("gbuffers_water")).findFirst()
+            .orElseThrow().fragmentSource();
+        assertTrue(water.contains("cloudsInReflection("), "water reflects the clouds");
+        assertFalse(water.contains("marchClouds("), "but does not march them per water pixel");
     }
 
     @Test

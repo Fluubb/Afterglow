@@ -27,7 +27,7 @@ float waterFresnel(vec3 viewDir, vec3 normal) {
 vec3 reflectedSky(vec3 dir, float skyLight) {
     vec3 sky = skyColor(dir) * agSkyStrength + sunSeen(dir);
 #if CLOUDS >= 2
-    vec4 clouds = cloudsTo(dir);
+    vec4 clouds = cloudsInReflection(dir);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;
 #endif
     return sky * smoothstep(0.0, 0.6, skyLight);

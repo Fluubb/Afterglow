@@ -1,3 +1,5 @@
+// Water shows the clouds with one read each (cloudsInReflection): the march is left out of this program.
+#define CLOUDS_NO_MARCH
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/encode.glsl"

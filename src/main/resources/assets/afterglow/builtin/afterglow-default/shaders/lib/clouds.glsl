@@ -9,7 +9,9 @@
 #elif CLOUDS == 3
 #include "/lib/clouds/blocky.glsl"
 #define CLOUD_DENSITY(p, detail, stepSize) blockyDensity(p, detail, stepSize)
+#ifndef CLOUDS_NO_MARCH
 #include "/lib/clouds/march.glsl"
+#endif
 #endif
 
 // The clouds seen in a direction (view space) that lie nearer than sceneDistance: their colour, already multiplied by
@@ -20,7 +22,9 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     return vec4(0.0);
 #else
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
-#if CLOUDS == 3
+#if CLOUDS == 3 && defined CLOUDS_NO_MARCH
+    return vec4(0.0);
+#elif CLOUDS == 3
     // Blocky: a layer with depth, marched from where the ray enters it (the eye itself when inside) to where it leaves.
     float bottom = cloudAltitude();
     vec2 span = layerSpan(cameraPosition.y, dir.y, bottom, bottom + cloudDepth());
@@ -56,5 +60,32 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
 // The clouds seen in a direction with nothing in front of them.
 vec4 cloudsTo(vec3 viewDir) {
     return cloudsTo(viewDir, 1e9);
+}
+
+// The clouds as water and puddles show them: cheaply. Soft clouds are drawn as usual; clouds with depth are read once
+// where the ray meets the middle of their layer, as how much of the sky round that point they cover, lit by the sun
+// and the sky without a march through them.
+vec4 cloudsInReflection(vec3 viewDir) {
+#if CLOUDS == 3 && !defined NETHER && !defined END
+    vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
+    float middle = cloudAltitude() + cloudDepth() * 0.5;
+    if (cameraPosition.y < middle && dir.y <= 0.0) {
+        return vec4(0.0);
+    }
+    float t = shellHits(cameraPosition.y, dir.y, middle).x;
+    if (t < 0.0 || t > 16000.0) {
+        return vec4(0.0);
+    }
+    // Read as coverage (a step far larger than a cell), so the reflection is soft, as the water's ripples blur it.
+    float density = blockyDensity(onCurvedSky(cameraPosition + dir * t), 0.0, 1e3);
+    if (density <= 0.0) {
+        return vec4(0.0);
+    }
+    vec3 color = (cloudSunLight() * 0.8 + cloudSkyLight() * 0.7) * agCloudTint;
+    float alpha = density * 0.9;
+    return vec4(cloudHaze(color * alpha, alpha, viewDir, t), alpha);
+#else
+    return cloudsTo(viewDir);
+#endif
 }
 #endif
