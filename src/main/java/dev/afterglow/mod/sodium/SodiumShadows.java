@@ -47,6 +47,11 @@ public final class SodiumShadows implements TerrainShadows {
     private double cameraY;
     private double cameraZ;
     private int frame;
+    /**
+     * Sodium's own setting. With it on, translucent sections are kept with an index buffer of their own (sorted for
+     * the camera, which the shadow map does not mind) and drawn only through it: the shared quad indices draw none.
+     */
+    private boolean sorting;
 
     private SodiumShadows() {}
 
@@ -64,6 +69,7 @@ public final class SodiumShadows implements TerrainShadows {
             return false;
         }
         chunks = sections.getChunkRenderer();
+        sorting = ((SodiumWorldRendererAccessor) renderer).afterglow$translucencySorting();
         cameraX = x;
         cameraY = y;
         cameraZ = z;
@@ -76,7 +82,7 @@ public final class SodiumShadows implements TerrainShadows {
         boolean faceCulling = performance.useBlockFaceCulling;
         performance.useBlockFaceCulling = false;
         try {
-            chunks.prepare(iterable, camera, false);
+            chunks.prepare(iterable, camera, sorting);
         } finally {
             performance.useBlockFaceCulling = faceCulling;
         }
@@ -142,7 +148,7 @@ public final class SodiumShadows implements TerrainShadows {
     }
 
     private void draw(RenderPass pass, TerrainRenderPass terrain, GpuSampler atlasSampler) {
-        chunks.render(matrices, iterable, terrain, camera, FogParameters.NONE, false, pass, atlasSampler, shadowUniforms,
+        chunks.render(matrices, iterable, terrain, camera, FogParameters.NONE, sorting, pass, atlasSampler, shadowUniforms,
             uniforms.getSectionTimeInfo(), null);
     }
 

@@ -13,4 +13,7 @@ public interface SodiumWorldRendererAccessor {
 
     @Accessor("uniformBufferManager")
     UniformBufferManager afterglow$uniforms();
+
+    @Accessor("useTranslucencySorting")
+    boolean afterglow$translucencySorting();
 }

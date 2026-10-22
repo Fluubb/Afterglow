@@ -115,13 +115,13 @@ vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
         lit = softShadow(p, bias, fract((h.x + h.y) * h.z) * 6.2831853);
     }
     // Translucent casters (stained glass, ice) are in shadowtex0 but not in shadowtex1: where only one of those
-    // stands in the way, the light comes through in its colour. Entities are not in shadowtex1 either, but they
-    // are opaque, which their alpha in shadowcolor0 says.
+    // stands in the way, the light comes through in the colour the shadow pass stored for it (program/shadow.glsl).
+    // Entities are not in shadowtex1 either, but they are opaque, which their alpha in shadowcolor0 says.
     vec3 sun = vec3(lit);
     if (p.z - bias > texture2D(shadowtex0, p.xy).r && p.z - bias <= texture2D(shadowtex1, p.xy).r) {
         vec4 glass = texture2D(shadowcolor0, p.xy);
         if (glass.a < 0.9) {
-            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), glass.a * agGlassTint);
+            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), agGlassTint);
         }
     }
     return mix(sun, vec3(shadowFromSkyLight(skyLight)), distanceFade);
