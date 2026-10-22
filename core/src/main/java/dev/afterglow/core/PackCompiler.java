@@ -65,7 +65,8 @@ public final class PackCompiler {
      * program for them.
      * settings, customUniforms and entityIds are passed through from the pack unchanged.
      * computePrograms run after the shadow pass, in order; computeError is null unless they were left out, and then
-     * says why. images are the pack's images, passed through.
+     * says why. images are the pack's images, passed through. beginPrograms run at the start of every frame, shadow
+     * pass or not; beginError likewise.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
@@ -75,7 +76,7 @@ public final class PackCompiler {
                                int[] translucentTargets, int[] skyTargets, int[] handTargets, PackSettings settings,
                                CustomUniforms customUniforms, EntityIds entityIds,
                                List<ComputeProgram> computePrograms, String computeError, ImageDirectives images,
-                               NativePasses nativePasses) {
+                               NativePasses nativePasses, List<ComputeProgram> beginPrograms, String beginError) {
         /** The attachments of one stage: colour buffer numbers in rising order, buffer 0 first when there are any. */
         public int[] targets(PassStage stage) {
             return switch (stage) {
@@ -133,9 +134,16 @@ public final class PackCompiler {
         List<ComputeProgram> compute = List.of();
         String computeError = null;
         try {
-            compute = compileCompute(pack, validator, macros, unknown);
+            compute = compileCompute(pack, pack.computePrograms(), validator, macros, unknown);
         } catch (PackException e) {
             computeError = e.getMessage();
+        }
+        List<ComputeProgram> begin = List.of();
+        String beginError = null;
+        try {
+            begin = compileCompute(pack, pack.beginPrograms(), validator, macros, unknown);
+        } catch (PackException e) {
+            beginError = e.getMessage();
         }
 
         List<CompiledProgram> deferred =
@@ -164,7 +172,7 @@ public final class PackCompiler {
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,
             gbuffers.targets().get(PassStage.TRANSLUCENT), gbuffers.targets().get(PassStage.SKY),
             gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms(), pack.entityIds(),
-            compute, computeError, pack.images(), pack.nativePasses());
+            compute, computeError, pack.images(), pack.nativePasses(), begin, beginError);
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
@@ -293,11 +301,12 @@ public final class PackCompiler {
             vertex.source().contains("mc_Entity = "), blends);
     }
 
-    /** The shadowcomp programs, rewritten and validated in order; the first that fails leaves them all out. */
-    private static List<ComputeProgram> compileCompute(ShaderPack pack, Validator validator, String macros,
+    /** One stage's compute programs, rewritten and validated in order; the first that fails leaves them all out. */
+    private static List<ComputeProgram> compileCompute(ShaderPack pack, List<ShaderPack.ComputeSource> sources,
+                                                       Validator validator, String macros,
                                                        Set<String> unknown) throws PackException {
         List<ComputeProgram> programs = new ArrayList<>();
-        for (ShaderPack.ComputeSource program : pack.computePrograms()) {
+        for (ShaderPack.ComputeSource program : sources) {
             String file = "shaders/" + program.name() + ".csh";
             GlslRewriter.Result result;
             ComputeDispatch dispatch;

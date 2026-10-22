@@ -15,6 +15,8 @@ import java.util.Map;
  * macros are the standard macros the sources were evaluated with; the compiler hands them to the game too.
  * computePrograms are the shadowcomp programs, in run order; empty unless custom images are available.
  * images are the pack's image.NAME lines; empty unless the standard macros have IRIS_FEATURE_CUSTOM_IMAGES.
+ * beginPrograms are the begin programs, run at the start of every frame whether or not there is a shadow pass, in
+ * run order; empty unless custom images are available.
  */
 public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List<ProgramSource> programs,
                          List<ProgramSource> gbufferPrograms, String blockProperties, PackOptions options,
@@ -22,7 +24,7 @@ public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List
                          String folder, PackTextures textures, ProgramSource shadowProgram,
                          GeometryStates geometryStates, PackSettings settings, CustomUniforms customUniforms,
                          EntityIds entityIds, List<ComputeSource> computePrograms,
-                         ImageDirectives images, NativePasses nativePasses) {
+                         ImageDirectives images, NativePasses nativePasses, List<ComputeSource> beginPrograms) {
     /** vertex is null when a composite or final program has no .vsh. Gbuffer programs always have both. */
     public record ProgramSource(String name, ResolvedSource vertex, ResolvedSource fragment) {}
 

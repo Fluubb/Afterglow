@@ -152,20 +152,15 @@ public final class ShaderPackLoader {
                 read(prefetched, files, shadowFragment.get(), context, warnings));
         }
 
-        // 3b. Compute programs after the shadow pass. They run only where the pack's images can be bound.
+        // 3b. Compute programs after the shadow pass, and at the start of every frame. They run only where the
+        // pack's images can be bound.
         List<ShaderPack.ComputeSource> compute = new ArrayList<>();
+        List<ShaderPack.ComputeSource> begin = new ArrayList<>();
         for (String program : stageNames("shadowcomp", false)) {
-            Optional<String> path = locate(files, folder, program + ".csh");
-            if (path.isEmpty() || switches.isDisabled(folderOf(path.get(), folder), program)) {
-                continue;
-            }
-            if (!customImages) {
-                warnings.add(program + " is not run: the pack's own images and compute programs are off here (they need "
-                    + "the Vulkan renderer, a graphics card that can write images from shaders, and room for them)");
-                continue;
-            }
-            usedFolder[0] |= !folder.isEmpty() && path.get().startsWith("shaders/" + folder + "/");
-            compute.add(new ShaderPack.ComputeSource(program, read(prefetched, files, path.get(), context, warnings)));
+            readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, compute);
+        }
+        for (String program : stageNames("begin", false)) {
+            readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, begin);
         }
 
         // 4. block.properties, with the options as its macros.
@@ -201,7 +196,7 @@ public final class ShaderPackLoader {
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
             usedFolder[0] ? folder : "", textures, shadow, geometryStates, settings, customUniforms, entityIds,
-            List.copyOf(compute), images, nativePasses);
+            List.copyOf(compute), images, nativePasses, List.copyOf(begin));
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */
@@ -215,6 +210,24 @@ public final class ShaderPackLoader {
             names.add("final");
         }
         return names;
+    }
+
+    /** A compute program, added to into when the pack has it and it can run here; a warning when the images cannot. */
+    private static void readCompute(Map<String, Read> prefetched, PackFiles files, String folder, String program,
+                                    boolean customImages, ProgramSwitches switches, LoadContext context,
+                                    List<String> warnings, boolean[] usedFolder, List<ShaderPack.ComputeSource> into)
+            throws PackException, IOException {
+        Optional<String> path = locate(files, folder, program + ".csh");
+        if (path.isEmpty() || switches.isDisabled(folderOf(path.get(), folder), program)) {
+            return;
+        }
+        if (!customImages) {
+            warnings.add(program + " is not run: the pack's own images and compute programs are off here (they need "
+                + "the Vulkan renderer, a graphics card that can write images from shaders, and room for them)");
+            return;
+        }
+        usedFolder[0] |= !folder.isEmpty() && path.get().startsWith("shaders/" + folder + "/");
+        into.add(new ShaderPack.ComputeSource(program, read(prefetched, files, path.get(), context, warnings)));
     }
 
     /** The programs of one full-screen stage that the pack has: the fragment stage is required, the vertex stage not. */
