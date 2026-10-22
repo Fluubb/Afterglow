@@ -11,6 +11,7 @@ uniform vec3 sunPosition;
 uniform vec3 shadowLightPosition;
 uniform vec3 upPosition;
 uniform float rainStrength;
+uniform float thunderStrength;
 uniform float wetness;
 uniform float frameTimeCounter;
 // The game's clock in seconds, smooth from frame to frame (Afterglow's own; it repeats every hundred days).

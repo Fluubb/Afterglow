@@ -107,6 +107,21 @@ class UniformLayoutTest {
     }
 
     @Test
+    void writesTheThundersStrength() {
+        Vector3f v = new Vector3f(1, 2, 3);
+        Matrix4f m = new Matrix4f();
+        FrameState s = new FrameState(1920f, 1080f, 1920f / 1080f, 0.05f, 256f, 42, 0.016f, 12.5f, 6000, 3, 0.25f, 0.5f, 1,
+            64f, 0.25f, v, v, v, v, v, v, v, v, m, m, m, m, m, m,
+            8f, 136f, 0.75f, 192f, new Vector2i(32, 240), new Vector2f(31.6f, 200.4f), 0.4f, 0.9f, 1f, 0.25f, 0.02f, m, m, m, m, 1f, 0f, 1f, 0f, m, m, new Vector2f(0.25f, -0.5f), m, 1234.5f,
+            new GameValues(0f, 0f, 0f, 0, 0, 0f, 0, 0, 0, 0, 0, 0.75f));
+        ByteBuffer buf = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
+        UniformLayout.STANDARD.write(s, buf);
+        assertEquals(0.75f, buf.getFloat(UniformLayout.STANDARD.offsetOf("thunderStrength")));
+        assertTrue(UniformLayout.STANDARD.offsetOf("thunderStrength") > UniformLayout.STANDARD.offsetOf("heldBlockLightValue2"),
+            "appended: no earlier member moves");
+    }
+
+    @Test
     void writesValuesAtTheirOffsets() {
         ByteBuffer buf = ByteBuffer.allocate(UniformLayout.STANDARD.size()).order(ByteOrder.LITTLE_ENDIAN);
         UniformLayout.STANDARD.write(sample(), buf);

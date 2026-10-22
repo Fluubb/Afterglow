@@ -108,7 +108,8 @@ public final class GameReadings {
             held = heldLight(player.getMainHandItem());
             held2 = heldLight(player.getOffhandItem());
         }
+        float thunder = level == null ? 0f : level.getThunderLevel(1.0f);
         return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation,
-            atlasWidth, atlasHeight, held, held2);
+            atlasWidth, atlasHeight, held, held2, thunder);
     }
 }
