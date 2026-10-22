@@ -26,6 +26,12 @@ public final class BlockVolumeFiller implements AutoCloseable {
     /** Sections written in one frame at most, whatever the time: the upload's staging room. */
     public static final int MAX_SECTIONS = 64;
     private static final boolean STATS = Boolean.getBoolean("afterglow.blockVolumeStats");
+    /**
+     * -Dafterglow.blockVolumeRefill=SECONDS writes the whole window again that often: for timing a full refill, as a
+     * teleport causes, once the game has warmed up. With -Dafterglow.blockVolumeStats=true.
+     */
+    private static final long REFILL_NANOS = (long) (Double.parseDouble(System.getProperty("afterglow.blockVolumeRefill", "0")) * 1e9);
+    private long refilled = System.nanoTime();
 
     private static BlockVolumeFiller active;
 
@@ -40,6 +46,8 @@ public final class BlockVolumeFiller implements AutoCloseable {
     private final int[][] placed = new int[MAX_SECTIONS][];
     private final int[] stamps = new int[MAX_SECTIONS];
     private long images;
+    /** What one section has taken to write lately, in nanoseconds: a section is not started that would overrun. */
+    private long sectionNanos = 100_000L;
     private ClientLevel level;
     private long statsSince = System.nanoTime();
     private long slowest;
@@ -87,16 +95,24 @@ public final class BlockVolumeFiller implements AutoCloseable {
             level = now;
             volume.reset();
         }
+        if (REFILL_NANOS > 0 && System.nanoTime() - refilled > REFILL_NANOS) {
+            refilled = System.nanoTime();
+            volume.reset();
+        }
         volume.moveTo((int) Math.floor(cameraX), (int) Math.floor(cameraY), (int) Math.floor(cameraZ));
         long start = System.nanoTime();
         int count = 0;
-        while (count < MAX_SECTIONS && (count == 0 || System.nanoTime() - start < BUDGET_NANOS)) {
+        // A section is started only with room for twice the usual: some are much fuller than the average.
+        while (count < MAX_SECTIONS && (count == 0 || System.nanoTime() - start + 2 * sectionNanos < BUDGET_NANOS)) {
             List<int[]> next = volume.nextSections(1);
             if (next.isEmpty()) {
                 break;
             }
             int[] s = next.get(0);
+            long began = System.nanoTime();
             writeSection(s[0], s[1], s[2], count);
+            // A slow average follows the sections as they come: mostly air, or full of blocks.
+            sectionNanos = (sectionNanos * 3 + (System.nanoTime() - began)) / 4;
             placed[count] = BlockVolume.texelOf(s[0], s[1], s[2], sizeX, sizeY, sizeZ);
             stamps[count] = BlockVolume.stamp(s[0], s[1], s[2]);
             count++;
@@ -126,14 +142,20 @@ public final class BlockVolumeFiller implements AutoCloseable {
             }
             return;
         }
+        // Sections are mostly long runs of one block (stone, air, water): the last block's cell is kept.
+        BlockState last = null;
+        short cell = 0;
         int i = 0;
         for (int z = 0; z < 16; z++) {
             for (int y = 0; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
                     BlockState state = section.getBlockState(x, y, z);
-                    int cell = state.isAir() ? 0 : BlockVolume.cell(packId(state), state.getLightEmission(),
-                        state.getLightDampening() >= 15);
-                    cells.putShort(base + i * 2, (short) cell);
+                    if (state != last) {
+                        last = state;
+                        cell = (short) (state.isAir() ? 0 : BlockVolume.cell(packId(state), state.getLightEmission(),
+                            state.getLightDampening() >= 15));
+                    }
+                    cells.putShort(base + i * 2, cell);
                     i++;
                 }
             }
@@ -152,8 +174,8 @@ public final class BlockVolumeFiller implements AutoCloseable {
         frames++;
         long now = System.nanoTime();
         if (now - statsSince > 2_000_000_000L) {
-            AfterglowMod.LOGGER.info("Block volume: {} sections queued, {} written over {} frames, slowest fill {} us",
-                volume.queued(), written, frames, slowest / 1000);
+            AfterglowMod.LOGGER.info("Block volume: {} sections queued, {} written over {} frames, slowest fill {} us, "
+                + "a section about {} us", volume.queued(), written, frames, slowest / 1000, sectionNanos / 1000);
             statsSince = now;
             slowest = 0;
             written = 0;

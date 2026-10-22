@@ -21,6 +21,10 @@ public final class BlockVolume {
     private final int sectionsY;
     private final int sectionsZ;
     private final Set<Long> queue = new LinkedHashSet<>();
+    /** The queue nearest first, made again only after it changed: taking one section at a time stays cheap. */
+    private long[] order = new long[0];
+    private int orderAt;
+    private boolean ordered;
     private boolean placed;
     private int minX;
     private int minY;
@@ -75,6 +79,7 @@ public final class BlockVolume {
             }
         }
         placed = true;
+        ordered = false;
         minX = nx;
         minY = ny;
         minZ = nz;
@@ -86,13 +91,14 @@ public final class BlockVolume {
     /** The images were made again and hold nothing: the next moveTo queues the whole window. */
     public void reset() {
         placed = false;
+        ordered = false;
         queue.clear();
     }
 
     /** A block in this section changed, or the section came in from the server. */
     public void sectionChanged(int sx, int sy, int sz) {
-        if (placed && inside(sx, sy, sz)) {
-            queue.add(pack(sx, sy, sz));
+        if (placed && inside(sx, sy, sz) && queue.add(pack(sx, sy, sz))) {
+            ordered = false;
         }
     }
 
@@ -103,17 +109,21 @@ public final class BlockVolume {
 
     /** Up to max queued sections still in the window, nearest the camera first, taken off the queue. */
     public List<int[]> nextSections(int max) {
-        queue.removeIf(key -> !inside(unpackX(key), unpackY(key), unpackZ(key)));
-        List<int[]> all = new ArrayList<>(queue.size());
-        for (long key : queue) {
-            all.add(new int[] {unpackX(key), unpackY(key), unpackZ(key)});
+        if (!ordered) {
+            queue.removeIf(key -> !inside(unpackX(key), unpackY(key), unpackZ(key)));
+            order = queue.stream().sorted(Comparator.comparingInt(
+                key -> distance(unpackX(key), unpackY(key), unpackZ(key)))).mapToLong(Long::longValue).toArray();
+            orderAt = 0;
+            ordered = true;
         }
-        all.sort(Comparator.comparingInt(s -> distance(s[0], s[1], s[2])));
-        List<int[]> taken = all.subList(0, Math.min(max, all.size()));
-        for (int[] s : taken) {
-            queue.remove(pack(s[0], s[1], s[2]));
+        List<int[]> taken = new ArrayList<>();
+        while (taken.size() < max && orderAt < order.length) {
+            long key = order[orderAt++];
+            if (queue.remove(key)) {
+                taken.add(new int[] {unpackX(key), unpackY(key), unpackZ(key)});
+            }
         }
-        return new ArrayList<>(taken);
+        return taken;
     }
 
     public int queued() {
