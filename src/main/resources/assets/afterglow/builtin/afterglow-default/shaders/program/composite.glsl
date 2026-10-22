@@ -69,7 +69,13 @@ float edgeFade(vec2 uv, vec3 seen) {
 // shows in its way. Depth along the line is exact, since z / w and 1 / w change linearly on the screen. A ray that
 // passes far behind something has gone past it, not into it, and goes on; how far counts as far grows with the
 // distance, as Minecraft's land is solid behind what the screen shows. Alpha 0 when nothing is hit.
-vec4 screenReflection(vec3 viewPos, vec3 dir) {
+// hitDistance is how far along the ray the hit lies (very far when not known). unsure says the screen could not
+// truly see what the ray meets: it met a surface from behind (the underside of a pier seen from above), something
+// stood in front of the hit, or the ray passed behind something on the way (a block the camera cannot see may lie
+// there) or ended behind it; the copy of the world, where there is one, knows better.
+vec4 screenReflection(vec3 viewPos, vec3 dir, out float hitDistance, out bool unsure) {
+    hitDistance = 1e9;
+    unsure = false;
     const int STEPS = SCREEN_REFLECTION_STEPS;
     float reach = far * 2.0;
     if (dir.z > 0.0) {
@@ -95,6 +101,7 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
     float previousRay = -viewPos.z;
     vec2 lastUv = s0;
     bool hidden = false;
+    bool passedBehind = false;
     for (int i = 1; i <= STEPS; i++) {
         // A little closer together near the start, where nearby things take few pixels to pass.
         float t = tMax * pow(float(i) / float(STEPS), 1.4);
@@ -105,7 +112,9 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
         // The hand (merged into the depth for composites) is not in the world to be reflected.
         if (ray > scene && raw < 1.0 && scene > 1.5) {
             float thickness = (ray - previousRay) * 2.0 + 1.0 + scene * 0.2;
-            if (ray - scene < thickness) {
+            if (ray - scene >= thickness) {
+                passedBehind = true;
+            } else {
                 // Halve the last step a few times to find where the ray crossed the surface.
                 float a = previousT;
                 float b = t;
@@ -127,17 +136,27 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
                 float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(frameCounter % 64),
                     vec2(0.06711056, 0.00583715))));
                 vec2 read = onScreen(uv + vec2(0.0, (noise - 0.5) * 0.05 * (e.x + e.y)));
-                seen = texture2D(colortex0, read).rgb;
+                float hitRaw = texture2D(depthtex1, read).r;
+                hitDistance = length(viewPosition(read, hitRaw) - viewPos);
+                // Glass or water drawn over the hit, nearer the camera than the reflecting surface, is not on the
+                // reflected ray (it lies between the camera and the hit, not between the surface and the hit): read
+                // the picture from before they were drawn, or a pane by the camera would show in far water.
+                float front = linearDepth(texture2D(depthtex0, read).r);
+                bool coveredNear = front < linearDepth(hitRaw) - 0.25 && front < -viewPos.z - 0.25;
+                seen = coveredNear ? texture2D(colortex5, read).rgb : texture2D(colortex0, read).rgb;
                 // A ray that meets a surface from behind (the underside of a ledge at eye height, whose top is what
                 // the screen shows) sees a side that is not on screen and lies in its own shade: darken it rather than
                 // show the lit side. Where water lies over the hit, colortex1 holds the water's normal instead.
-                bool underWater = floor(texture2D(colortex2, read).r * 255.0 + 0.5) == float(MAT_WATER);
+                bool underWater = !coveredNear && floor(texture2D(colortex2, read).r * 255.0 + 0.5) == float(MAT_WATER);
                 if (!underWater && dot(decodeNormal(texture2D(colortex1, read).rg), dir) > 0.1) {
                     seen *= 0.15;
+                    unsure = true;
                 }
                 // Something well in front of the reflecting surface is not what it reflects: the screen shows its
                 // near side, the reflection would see another.
-                shown *= clamp(linearDepth(texture2D(depthtex1, onScreen(uv)).r) + viewPos.z + 3.0, 0.0, 1.0);
+                float inFront = clamp(linearDepth(texture2D(depthtex1, onScreen(uv)).r) + viewPos.z + 3.0, 0.0, 1.0);
+                shown *= inFront;
+                unsure = unsure || inFront < 1.0 || passedBehind;
                 return vec4(seen, shown);
             }
         }
@@ -152,29 +171,43 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
         // The ray ends under cover, not in the open sky: show the cover's shaded underside, dimly, instead of the
         // bright sky the caller would otherwise lay there.
         vec3 cover = texture2D(colortex0, onScreen(lastUv)).rgb * 0.15;
+        unsure = true;
         return vec4(cover, edgeFade(lastUv, cover) * 0.85);
     }
+    unsure = passedBehind;
     return vec4(0.0);
 }
 
 #include "/lib/worldtrace.glsl"
 
-// What a reflected ray meets, as the Reflections option chooses: on screen, in the copy of the world, or on screen
-// first and in the copy for the share the screen cannot show (a miss, or a hit fading at the screen's edge). Alpha 0
-// where nothing is met: the caller shows the sky there.
+// One reflection laid over another, as premultiplied cover: front over back.
+vec4 overReflection(vec4 front, vec4 back) {
+    float shown = front.a + back.a * (1.0 - front.a);
+    return shown > 0.0 ? vec4((front.rgb * front.a + back.rgb * back.a * (1.0 - front.a)) / shown, shown) : vec4(0.0);
+}
+
+// What a reflected ray meets, as the Reflections option chooses: on screen, in the copy of the world, or both. With
+// both, the screen goes first and the copy fills the share the screen cannot show (a miss, or a hit fading at the
+// screen's edge); where the screen was unsure of its hit (see screenReflection), whichever of the two meets
+// something nearer along the ray is in front, so a block hidden from the camera, or the underside of a pier seen
+// from above, comes from the copy. Alpha 0 where nothing is met: the caller shows the sky there.
 vec4 reflectionHit(vec3 viewPos, vec3 dir) {
+    float hitDistance;
+    bool unsure;
 #if defined WORLD_REFLECTIONS && REFLECTIONS == 2
     return worldReflection(viewPos, dir);
 #elif defined WORLD_REFLECTIONS
-    vec4 screen = screenReflection(viewPos, dir);
-    if (screen.a >= 1.0) {
+    vec4 screen = screenReflection(viewPos, dir, hitDistance, unsure);
+    if (screen.a >= 1.0 && !unsure) {
         return screen;
     }
     vec4 world = worldReflection(viewPos, dir);
-    float shown = screen.a + world.a * (1.0 - screen.a);
-    return shown > 0.0 ? vec4((screen.rgb * screen.a + world.rgb * world.a * (1.0 - screen.a)) / shown, shown) : vec4(0.0);
+    if (unsure && world.a > 0.0 && worldReflectionDistance < hitDistance + 1.0) {
+        return overReflection(world, screen);
+    }
+    return overReflection(screen, world);
 #else
-    return screenReflection(viewPos, dir);
+    return screenReflection(viewPos, dir, hitDistance, unsure);
 #endif
 }
 #endif

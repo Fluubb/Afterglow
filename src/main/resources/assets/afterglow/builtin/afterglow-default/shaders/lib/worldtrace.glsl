@@ -10,6 +10,9 @@
 
 uniform sampler2D blockAtlas;
 
+// How far along the ray the last hit of worldReflection lay, in blocks (very far when it met nothing).
+float worldReflectionDistance = 1e9;
+
 bool voxelEmpty(ivec3 cell) {
     return !inVolume(cell) || texelFetch(voxel_sampler, cell, 0).r == 0u;
 }
@@ -23,6 +26,7 @@ float worldReach() {
 // meets in the copy: rgb lit and fogged as colortex0 holds the scene at composite, a how much of it shows (0 where the
 // ray meets nothing, fading to 0 toward the edge of the copy).
 vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
+    worldReflectionDistance = 1e9;
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
     vec3 toVoxel = cameraPositionFract + vec3(VOXEL_SIZE / 2);
     // In cell units: one unit a block, cell (0, 0, 0) the volume's corner.
@@ -99,6 +103,7 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
                     // Fade out toward the edge of the copy, across and up or down, so its end shows no line.
                     float shown = smoothstep(0.0, 16.0, reach - across)
                         * smoothstep(0.0, 8.0, float(VOXEL_SIZE.y / 2) - abs(player.y));
+                    worldReflectionDistance = t;
                     return vec4(color, shown);
                 }
                 // The clear part of a leaf: the ray goes on, and the next face it meets was drawn.
