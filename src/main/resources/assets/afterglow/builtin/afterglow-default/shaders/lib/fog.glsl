@@ -50,6 +50,27 @@ vec3 applyDawnMist(vec3 color, vec3 viewPos, float d, vec3 sunlitAir) {
 }
 #endif
 
+#if !defined NETHER && !defined END
+// The sun's light on the air: the low sun's colour, gone below the horizon and in rain.
+vec3 airSunlight() {
+    float h = sunHeight();
+    return sunTransmittance(h) * agSunTint * agSunStrength * smoothstep(0.0, 0.05, h) * (1.0 - rainStrength);
+}
+#endif
+
+// The colour of the haze seen in direction viewDir (view space): the air's colour, tinted by the Fog Colour options
+// and the biome's mood.
+vec3 hazeColorTo(vec3 viewDir) {
+    vec3 fog = fogColorTo(viewDir) * agFogTint;
+#if !defined NETHER && !defined END
+    fog *= mix(vec3(1.0), vec3(1.15, 1.0, 0.78), agHot) * mix(vec3(1.0), vec3(0.92, 0.98, 1.08), agCold);
+    // The air between here and there is lit by the low sun too: in the golden hour the haze glows with its light,
+    // all round and most toward the sun, rather than greying what it covers.
+    fog += airSunlight() * (0.3 + 2.0 * scatterPhase(dot(viewDir, normalize(sunPosition)), 0.6)) * goldenHour();
+#endif
+    return fog;
+}
+
 vec3 applyFog(vec3 color, vec3 viewPos) {
     float d = length(viewPos);
 #if defined NETHER
@@ -72,16 +93,10 @@ vec3 applyFog(vec3 color, vec3 viewPos) {
     amount = max(amount, 1.0 - exp(-reach * reach));
 #endif
     amount = max(amount, smoothstep(far * 0.72, far, d));
-    vec3 fog = fogColorTo(viewPos / d) * agFogTint;
+    vec3 fog = hazeColorTo(viewPos / d);
 #if !defined NETHER && !defined END
-    fog *= mix(vec3(1.0), vec3(1.15, 1.0, 0.78), agHot) * mix(vec3(1.0), vec3(0.92, 0.98, 1.08), agCold);
-    // The air between here and there is lit by the low sun too: in the golden hour the haze glows with its light,
-    // all round and most toward the sun, rather than greying what it covers.
-    float h = sunHeight();
-    vec3 sunlitAir = sunTransmittance(h) * agSunTint * agSunStrength * smoothstep(0.0, 0.05, h) * (1.0 - rainStrength);
-    fog += sunlitAir * (0.3 + 2.0 * scatterPhase(dot(viewPos / d, normalize(sunPosition)), 0.6)) * goldenHour();
     color = mix(color, fog, clamp(amount, 0.0, 1.0));
-    return applyDawnMist(color, viewPos, d, sunlitAir);
+    return applyDawnMist(color, viewPos, d, airSunlight());
 #else
     return mix(color, fog, clamp(amount, 0.0, 1.0));
 #endif

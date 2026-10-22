@@ -13,6 +13,8 @@ uniform vec3 upPosition;
 uniform float rainStrength;
 uniform float wetness;
 uniform float frameTimeCounter;
+uniform int worldTime;
+uniform int worldDay;
 uniform float viewWidth;
 uniform float viewHeight;
 uniform float near;

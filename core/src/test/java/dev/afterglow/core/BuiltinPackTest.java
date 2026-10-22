@@ -192,6 +192,25 @@ class BuiltinPackTest {
         assertTrue(image.getColorModel().hasAlpha(), "four channels");
     }
 
+    static String deferred1Source(Map<String, String> options) throws Exception {
+        return compile(options).deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+            .orElseThrow().fragmentSource();
+    }
+
+    @Test
+    void theCloudsSitOnACurvedShellAndKeepTheirCallers() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of());
+        String deferred1 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+            .orElseThrow().fragmentSource();
+        assertTrue(deferred1.contains("shellHits("), "clouds are found on the shell, not a plane");
+        assertTrue(deferred1.contains("isnan(cloudHeight)"), "a missing cloud height falls back");
+        assertTrue(deferred1.contains("noisetex"), "the noise comes from the texture");
+        assertFalse(deferred1.contains("cloudHash("), "no hashed noise any more");
+        String water = pack.gbufferPrograms().stream().filter(p -> p.programName().equals("gbuffers_water")).findFirst()
+            .orElseThrow().fragmentSource();
+        assertTrue(water.contains("cloudsTo("), "water still reflects the clouds");
+    }
+
     @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
