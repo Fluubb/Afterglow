@@ -23,7 +23,7 @@ class BuiltinPackTest {
         // The mod numbers every biome the game declares; these stand in for the ones the pack names.
         String[] biomes = {"SWAMP", "MANGROVE_SWAMP", "RIVER", "FROZEN_RIVER", "BEACH", "SNOWY_BEACH", "WARM_OCEAN",
             "LUKEWARM_OCEAN", "DEEP_LUKEWARM_OCEAN", "DEEP_OCEAN", "COLD_OCEAN", "DEEP_COLD_OCEAN", "FROZEN_OCEAN",
-            "DEEP_FROZEN_OCEAN", "LUSH_CAVES"};
+            "DEEP_FROZEN_OCEAN", "LUSH_CAVES", "JUNGLE", "BAMBOO_JUNGLE", "SPARSE_JUNGLE", "DARK_FOREST", "PALE_GARDEN"};
         for (int i = 0; i < biomes.length; i++) {
             macros.put("BIOME_" + biomes[i], String.valueOf(i + 1));
         }

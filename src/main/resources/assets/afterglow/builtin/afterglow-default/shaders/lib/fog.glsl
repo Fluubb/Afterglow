@@ -109,7 +109,7 @@ vec3 airSunlight() {
 vec3 hazeColorTo(vec3 viewDir, float open) {
     vec3 fog = fogColorTo(viewDir, open) * agFogTint;
 #if !defined NETHER && !defined END
-    fog *= mix(vec3(1.0), vec3(1.15, 1.0, 0.78), agHot) * mix(vec3(1.0), vec3(0.92, 0.98, 1.08), agCold);
+    fog *= mix(vec3(1.0), vec3(1.15, 1.0, 0.78), agHot) * mix(vec3(1.0), vec3(0.92, 0.98, 1.08), agCold) * agFogMood.yzw;
     // Rain fog is a dull grey, darker than the clear day's haze: the clouds overhead take the light out of it.
     fog = mix(fog, vec3(dot(fog, vec3(0.2126, 0.7152, 0.0722))) * 0.7, rainStrength * 0.6);
     // The air between here and there is lit by the low sun too: in the golden hour the haze glows with its light,
@@ -153,8 +153,10 @@ float fogAmount(vec3 viewPos) {
     float density = agFogDensity * 0.004;
 #else
     float height = hazeHeightShare(worldRay);
-    // Hot, dry places have a warm dusty haze; cold ones clear, crisp air.
-    float density = agFogDensity * (0.0008 + 0.008 * rainStrength) * (1.0 + 0.4 * agHot - 0.3 * agCold) * height;
+    // Hot, dry places have a warm dusty haze; cold ones clear, crisp air; swamps a green-grey mist, jungles a damp
+    // haze and dark woods a dim one (agFogMood).
+    float density = agFogDensity * (0.0008 + 0.008 * rainStrength) * (1.0 + 0.4 * agHot - 0.3 * agCold) * height
+        * agFogMood.x;
 #endif
     float amount = 1.0 - exp(-d * density);
 #if !defined NETHER && !defined END
@@ -164,7 +166,7 @@ float fogAmount(vec3 viewPos) {
     // light can rake across far hillsides; looking toward the sun it stays, and glows with the sun's light below.
     float awayFromSun = 1.0 - smoothstep(-0.2, 0.7, dot(viewPos / d, normalize(sunPosition)));
     float reach = d * 0.0055 * agFogDensity * max(1.0, 192.0 / max(far, 1.0)) * (1.0 + 0.4 * agHot - 0.3 * agCold)
-        * (1.0 - agTwilight2.z * goldenHour() * awayFromSun) * sqrt(height);
+        * (1.0 - agTwilight2.z * goldenHour() * awayFromSun) * sqrt(height * agFogMood.x);
     amount = max(amount, 1.0 - exp(-reach * reach));
 #endif
     // The edge of the loaded world: the game loads chunks in a cylinder round the player, so the edge is measured

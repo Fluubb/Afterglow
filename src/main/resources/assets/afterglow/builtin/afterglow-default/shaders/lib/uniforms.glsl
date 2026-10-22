@@ -58,6 +58,8 @@ uniform float agExposureDarken;
 uniform vec3 agWaterTint;
 uniform float agHot;
 uniform float agCold;
+// The air of the biome the camera is in: x how thick the haze is against the usual, yzw its tint.
+uniform vec4 agFogMood;
 // The water the camera is in, by biome: x thickness, y light shafts, z how deep they reach, w motes; and its colour.
 uniform vec4 agWaterMood;
 uniform vec3 agWaterColor;

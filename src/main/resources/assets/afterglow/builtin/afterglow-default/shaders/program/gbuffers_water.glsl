@@ -119,8 +119,21 @@ void main() {
         float lines = smoothstep(0.82, 0.95, crest) * (1.0 - smoothstep(0.92, 1.0, crest))
             * smoothstep(0.35, 0.65, waveNoise(worldPos.xz * 0.8 + frameTimeCounter * 0.1).x)
             * (1.0 - smoothstep(0.3, 1.4, vertical));
-        float foam = max(edge, lines * 0.7) * smoothstep(0.5, 0.9, abs(n.y)) * (1.0 - smoothstep(24.0, 48.0, distance))
-            * agWaterLook.y;
+        // Fast water breaks white: streaks of foam carried along with the flow where it runs down a slope.
+        float rush = smoothstep(0.3, 1.0, length(flow))
+            * smoothstep(0.55, 0.85, waveNoise((worldPos.xz - flow * frameTimeCounter * 2.5) * vec2(1.6, 1.6)).x);
+        float foam = max(max(edge, lines * 0.7), rush * 0.6) * smoothstep(0.5, 0.9, abs(n.y))
+            * (1.0 - smoothstep(24.0, 48.0, distance)) * agWaterLook.y;
+        if (!top) {
+            // A falling sheet of water (the sides of a waterfall): long pale streaks pouring down it, drawn out
+            // upright and sliding down, broken into strands across the face.
+            vec2 face = normalize(worldNormal.xz + vec2(0.0001, 0.0));
+            float across = dot(worldPos.xz, vec2(-face.y, face.x));
+            float pour = waveNoise(vec2(across * 3.0, (worldPos.y + frameTimeCounter * 4.0) * 0.45)).x;
+            float strands = smoothstep(0.35, 0.65, waveNoise(vec2(across * 7.0, worldPos.y * 0.2)).x);
+            foam = max(foam, smoothstep(0.5, 0.85, pour) * mix(0.4, 1.0, strands) * 0.8 * agWaterLook.y
+                * (1.0 - smoothstep(24.0, 64.0, distance)));
+        }
         vec3 foamColor = shade(vec3(0.8), viewPos, mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0), light, 0.0, 0.0);
         color = mix(color, foamColor, min(foam * 0.6, 1.0));
         alpha = max(alpha, min(foam * 0.6, 1.0));
