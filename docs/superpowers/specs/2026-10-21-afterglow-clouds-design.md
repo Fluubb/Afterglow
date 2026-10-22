@@ -178,7 +178,9 @@ later and read clouds behind them as part of the image, as today.
 
 ### Settings plumbing
 
-`CLOUD_STYLE` 0-5 replaces `CLOUDS` (keep `CLOUDS` mapped for old saved options: 0 Off, 1 Vanilla, 2 Soft).
+The style option keeps the name `CLOUDS` (shown as Cloud Style; settled in C1), so saved values keep their meaning
+(0 Off, 1 Vanilla, 2 Soft) with no mapping; C2-C5 add 3-5. Wind moves with game time (`worldDay`, `worldTime`), not
+`frameTimeCounter`, which wraps hourly. Built in C1: `agClouds` (altitude, speed, wind direction) and `agCloudTint`.
 `clouds=off` unless Vanilla, as today. Mood options (Coverage, Tint, Speed, Wind) go in the existing `agAirMix` or a
 new `agClouds` uniform so they apply without a reload, like the twilight options.
 
@@ -207,8 +209,9 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
 
 ## Order of work
 
-1. **C1 Foundation:** the folder, shell, texture noise, wind and altitude options, Clouds page, `colortex7` cloud
-   distance, clouds over terrain and from above or inside, haze on clouds; Soft rebuilt on it. Removes the streaks.
+1. **C1 Foundation:** the folder, shell, texture noise, wind and altitude options, Clouds page, clouds over terrain
+   and from above or inside, haze on clouds; Soft rebuilt on it. Removes the streaks. (Done 2026-10-22. The
+   `colortex7` cloud distance moved to C2, where the march first needs it.)
 2. **C2 Blocky:** the march, the lighting, quality levels; Blocky becomes the default.
 3. **C3 Cumulus:** the 3D noise image baked by compute and its fallback; thunder towers and flashes.
 4. **C4 World effects:** cloud shadows, shafts through gaps, cheap reflections.
