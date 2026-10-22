@@ -30,6 +30,8 @@ vec3 reflectedSky(vec3 dir, float skyLight) {
     vec4 clouds = cloudsTo(dir);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;
 #endif
-    return sky * smoothstep(0.0, 0.6, skyLight);
+    // Water under an overhang or by a cliff (its sky light a level or two short of full) sees the cover overhead,
+    // not open sky, in much of its reflection: it shows less of the sky.
+    return sky * smoothstep(0.0, 0.6, skyLight) * (0.4 + 0.6 * pow(skyLight, 6.0));
 }
 #endif

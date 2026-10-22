@@ -95,7 +95,7 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
                     sideB[b] = local[b] < 0.5 ? -1 : 1;
                     float open = (float(voxelEmpty(front + sideA)) + float(voxelEmpty(front + sideB))) * 0.5;
                     color *= 0.7 + 0.3 * open;
-                    color = applyFog(color, hitView);
+                    color = applyFog(color, hitView, lightLevels(face.light).y);
                     // Fade out toward the edge of the copy, across and up or down, so its end shows no line.
                     float shown = smoothstep(0.0, 16.0, reach - across)
                         * smoothstep(0.0, 8.0, float(VOXEL_SIZE.y / 2) - abs(player.y));

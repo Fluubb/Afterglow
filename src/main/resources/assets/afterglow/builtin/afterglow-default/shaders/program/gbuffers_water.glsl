@@ -64,7 +64,7 @@ void main() {
             color = (mix(color * alpha, sky, fresnel) + glint) / max(newAlpha, 0.001);
             alpha = newAlpha;
         }
-        gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
+        gl_FragData[0] = vec4(applyFog(color, viewPos, light.y), alpha);
         gl_FragData[1] = vec4(encodeNormal(viewNormal), light);
         gl_FragData[2] = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -155,7 +155,7 @@ void main() {
         color = underwaterColor(light.y) * mix(1.0, 3.0, window);
         alpha = mix(1.0, 0.35, window);
     }
-    gl_FragData[0] = vec4(applyFog(color, viewPos), alpha);
+    gl_FragData[0] = vec4(applyFog(color, viewPos, light.y), alpha);
     gl_FragData[1] = vec4(encodeNormal(calm), light);
     // The way it runs, so composite works out the same waves, and the alpha it was blended with, for refraction.
     gl_FragData[2] = vec4(float(MAT_WATER) / 255.0, flow * 0.5 + 0.5, alpha);

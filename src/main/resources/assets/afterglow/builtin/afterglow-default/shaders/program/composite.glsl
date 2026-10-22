@@ -4,6 +4,7 @@
 #include "/lib/sky.glsl"
 #include "/lib/rain.glsl"
 #include "/lib/reflect.glsl"
+#include "/lib/fog.glsl"
 #include "/lib/water.glsl"
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
@@ -92,6 +93,8 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
     float z1 = endPos.z * k1;
     float previousT = 0.0;
     float previousRay = -viewPos.z;
+    vec2 lastUv = s0;
+    bool hidden = false;
     for (int i = 1; i <= STEPS; i++) {
         // A little closer together near the start, where nearby things take few pixels to pass.
         float t = tMax * pow(float(i) / float(STEPS), 1.4);
@@ -140,6 +143,16 @@ vec4 screenReflection(vec3 viewPos, vec3 dir) {
         }
         previousT = t;
         previousRay = ray;
+        lastUv = uv;
+        // Still behind something near the reflecting surface when the ray runs out: an overhang, a bridge, a cave
+        // roof over the water, whose underside the screen cannot show.
+        hidden = ray > scene + 1.0 && raw < 1.0 && scene > 1.5 && abs(scene + viewPos.z) < 16.0;
+    }
+    if (hidden) {
+        // The ray ends under cover, not in the open sky: show the cover's shaded underside, dimly, instead of the
+        // bright sky the caller would otherwise lay there.
+        vec3 cover = texture2D(colortex0, onScreen(lastUv)).rgb * 0.15;
+        return vec4(cover, edgeFade(lastUv, cover) * 0.85);
     }
     return vec4(0.0);
 }
@@ -251,7 +264,8 @@ void main() {
             vec4 hit = reflectionHit(viewPos, r);
             float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
             float shown = fresnel * (wetAmount(data.a) * 0.3 + puddle * 0.7);
-            color += (hit.rgb - skyColor(r) * agSkyStrength - sunSeen(r)) * hit.a * shown;
+            // deferred1 laid the haze over the puddle's sky; it lies over what replaces it too.
+            color += (hit.rgb - skyColor(r) * agSkyStrength - sunSeen(r)) * hit.a * shown * (1.0 - fogAmount(viewPos));
         }
     }
 #endif
@@ -303,7 +317,9 @@ void main() {
         vec3 v = normalize(viewPos);
         vec3 r = reflect(v, n);
         vec4 hit = reflectionHit(viewPos, r);
-        color += (hit.rgb - reflectedSky(r, data.a)) * hit.a * waterFresnel(v, n);
+        // gbuffers_water laid the haze over the sky it drew; it lies over what replaces it too, so far lakes do not
+        // stand out of the haze as clear mirrors.
+        color += (hit.rgb - reflectedSky(r, data.a)) * hit.a * waterFresnel(v, n) * (1.0 - fogAmount(viewPos));
 #endif
     }
 #if CLOUDS == 2

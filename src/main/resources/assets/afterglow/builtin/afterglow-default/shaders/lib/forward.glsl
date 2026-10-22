@@ -58,7 +58,7 @@ void main() {
 #endif
     vec3 n = length(normal) > 0.01 ? normalize(normal) : normalize(upPosition);
     vec3 color = shade(pow(albedo.rgb, vec3(2.2)), viewPos, n, lightLevels(lmcoord), sss, 0.0);
-    gl_FragData[0] = vec4(applyFog(color, viewPos), albedo.a);
+    gl_FragData[0] = vec4(applyFog(color, viewPos, lightLevels(lmcoord).y), albedo.a);
     gl_FragData[1] = vec4(0.0, 0.0, 0.0, albedo.a);
 }
 #endif
