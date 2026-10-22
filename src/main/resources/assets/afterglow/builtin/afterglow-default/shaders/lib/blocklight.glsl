@@ -76,8 +76,8 @@ bool stopsLight(uint block) {
 }
 
 #ifdef LIGHT_WRITER
-layout(rgba16f) uniform image3D light_a_img;
-layout(rgba16f) uniform image3D light_b_img;
+layout(r11f_g11f_b10f) uniform image3D light_a_img;
+layout(r11f_g11f_b10f) uniform image3D light_b_img;
 #else
 uniform sampler3D light_a_sampler;
 uniform sampler3D light_b_sampler;

@@ -22,18 +22,47 @@ const ivec3 workGroups = ivec3(24, 12, 24);
 const ivec3 workGroups = ivec3(16, 12, 16);
 #endif
 
-const ivec3 SIDES[6] = ivec3[6](ivec3(1, 0, 0), ivec3(-1, 0, 0), ivec3(0, 1, 0), ivec3(0, -1, 0), ivec3(0, 0, 1),
-    ivec3(0, 0, -1));
+// Each work group first reads its 8x8x8 cells and the layer of cells around them, once, into shared memory: the
+// block (or OUTSIDE past the window's edge, UNKNOWN where the mod has not written the section yet) and last frame's
+// light. Read cell by cell instead, each cell would read its six neighbours' blocks, stamps and light again.
+const uint OUTSIDE = 0x10000u;
+const uint UNKNOWN = 0x20000u;
+const int TILE = 10;
+const int SIDES[6] = int[6](1, -1, TILE, -TILE, TILE * TILE, -TILE * TILE);
+shared uint tileBlock[TILE * TILE * TILE];
+shared vec3 tileLight[TILE * TILE * TILE];
 
 void main() {
-    ivec3 texel = ivec3(gl_GlobalInvocationID);
     bool even = frameCounter % 2 == 0;
     ivec3 start = windowStart(cameraPositionInt);
     ivec3 before = windowStart(previousCameraPositionInt);
-    ivec3 cell = cellOf(texel, start);
+    // A group's cells are side by side in the world too: the window starts on a section and groups are 8 aligned.
+    ivec3 groupCell = cellOf(ivec3(gl_WorkGroupID) * 8, start);
+    for (int i = int(gl_LocalInvocationIndex); i < TILE * TILE * TILE; i += 512) {
+        ivec3 cell = groupCell + ivec3(i % TILE, (i / TILE) % TILE, i / (TILE * TILE)) - 1;
+        uint block = OUTSIDE;
+        vec3 light = vec3(0.0);
+        if (inWindow(cell, start)) {
+            block = UNKNOWN;
+            if (cellKnown(cell)) {
+                block = blockAt(cell);
+                // Last frame's light for that cell, if last frame's window held it.
+                ivec3 at = texelOf(cell);
+                if (cellOf(at, before) == cell) {
+                    light = (even ? imageLoad(light_a_img, at) : imageLoad(light_b_img, at)).rgb;
+                }
+            }
+        }
+        tileBlock[i] = block;
+        tileLight[i] = light;
+    }
+    barrier();
+
+    ivec3 local = ivec3(gl_LocalInvocationID) + 1;
+    int here = local.x + local.y * TILE + local.z * TILE * TILE;
+    uint block = tileBlock[here];
     vec3 light = vec3(0.0);
-    if (cellKnown(cell)) {
-        uint block = blockAt(cell);
+    if (block != UNKNOWN) {
         int id = int(block & 0xFFu);
         float emission = float((block >> 8) & 0xFu) / 15.0;
         if (emission > 0.0) {
@@ -43,24 +72,19 @@ void main() {
             vec3 sum = vec3(0.0);
             float open = 0.0;
             for (int i = 0; i < 6; i++) {
-                ivec3 next = cell + SIDES[i];
-                if (!inWindow(next, start) || !cellKnown(next)) {
+                uint next = tileBlock[here + SIDES[i]];
+                if (next == OUTSIDE) {
                     // Past the window's edge light leaves for good.
-                    open += inWindow(next, start) ? 0.0 : 1.0;
+                    open += 1.0;
                     continue;
                 }
-                uint nextBlock = blockAt(next);
-                if (stopsLight(nextBlock) && ((nextBlock >> 8) & 0xFu) == 0u) {
+                if (next == UNKNOWN || stopsLight(next) && ((next >> 8) & 0xFu) == 0u) {
                     // A wall sends none back. One that glows (glowstone, a sea lantern) holds just its own light and
                     // gives it to the cells beside it like any other source.
                     continue;
                 }
                 open += 1.0;
-                // Last frame's light for that cell, if last frame's window held it.
-                ivec3 at = texelOf(next);
-                if (cellOf(at, before) == next) {
-                    sum += (even ? imageLoad(light_a_img, at) : imageLoad(light_b_img, at)).rgb;
-                }
+                sum += tileLight[here + SIDES[i]];
             }
             vec3 spread = open > 0.0 ? sum / open * LIGHT_SPREAD : vec3(0.0);
             if (isGlassId(id)) {
@@ -69,6 +93,7 @@ void main() {
             light += spread;
         }
     }
+    ivec3 texel = ivec3(gl_GlobalInvocationID);
     if (even) {
         imageStore(light_b_img, texel, vec4(light, 1.0));
     } else {

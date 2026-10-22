@@ -680,7 +680,7 @@ class BuiltinPackTest {
             assertEquals(ImageFormat.R32UI, image(compiled, "sections_img").format());
             for (String light : java.util.List.of("light_a_img", "light_b_img")) {
                 assertArrayEquals(new int[] {128, 96, 128}, image(compiled, light).size(1920, 1080));
-                assertEquals(ImageFormat.RGBA16F, image(compiled, light).format());
+                assertEquals(ImageFormat.R11F_G11F_B10F, image(compiled, light).format(), "light needs no alpha: half the bytes");
                 assertFalse(image(compiled, light).clear(), "light is carried from frame to frame");
             }
         }
