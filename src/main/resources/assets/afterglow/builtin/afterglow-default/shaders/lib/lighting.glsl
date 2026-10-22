@@ -2,6 +2,12 @@
 #define LIGHTING_GLSL
 #include "/lib/distort.glsl"
 #include "/lib/sky.glsl"
+#if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
+#include "/lib/blocklight.glsl"
+#endif
+#if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
+#include "/lib/blockshadows.glsl"
+#endif
 #ifdef SHADOWS
 // Everything that casts (shadowtex0), opaque blocks only (shadowtex1), and the colour of the nearest caster.
 uniform sampler2D shadowtex0;
@@ -109,13 +115,13 @@ vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
         lit = softShadow(p, bias, fract((h.x + h.y) * h.z) * 6.2831853);
     }
     // Translucent casters (stained glass, ice) are in shadowtex0 but not in shadowtex1: where only one of those
-    // stands in the way, the light comes through in its colour. Entities are not in shadowtex1 either, but they
-    // are opaque, which their alpha in shadowcolor0 says.
+    // stands in the way, the light comes through in the colour the shadow pass stored for it (program/shadow.glsl).
+    // Entities are not in shadowtex1 either, but they are opaque, which their alpha in shadowcolor0 says.
     vec3 sun = vec3(lit);
     if (p.z - bias > texture2D(shadowtex0, p.xy).r && p.z - bias <= texture2D(shadowtex1, p.xy).r) {
         vec4 glass = texture2D(shadowcolor0, p.xy);
         if (glass.a < 0.9) {
-            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), glass.a);
+            sun = mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), agGlassTint);
         }
     }
     return mix(sun, vec3(shadowFromSkyLight(skyLight)), distanceFade);
@@ -165,10 +171,27 @@ float ambientOcclusion = 1.0;
 vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float emission) {
     // A light the player holds lights what is around them, losing a level a block as placed light does.
     float held = float(max(heldBlockLightValue, heldBlockLightValue2));
-    light.x = max(light.x, clamp((held - length(viewPos)) / 15.0, 0.0, 1.0));
+    float placed = light.x;
+    float heldLevel = clamp((held - length(viewPos)) / 15.0, 0.0, 1.0);
+    light.x = max(light.x, heldLevel);
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
+#if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
+    warm = blockLightTint(viewPos, normal, warm, placed, heldLevel);
+#endif
     vec3 block = warm * pow(light.x, 2.6) * 1.6 * agLightMix.x;
+#if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
+    // Placed lights near the surface cast sharp shadows; what the flowing light brings round a corner keeps a quarter.
+    if (placed > 0.0) {
+        float visible;
+        vec3 through;
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(frameCounter % 64),
+            vec2(0.06711056, 0.00583715))));
+        blockShadow(mat3(gbufferModelViewInverse) * viewPos + gbufferModelViewInverse[3].xyz,
+            normalize(mat3(gbufferModelViewInverse) * normal), jitter, visible, through);
+        block *= through * (0.25 + 0.75 * visible);
+    }
+#endif
     // The least light anything gets, so the darkest caves are not quite black.
     vec3 floorLight = vec3(0.004 * agLightMix.y) + vec3(nightVision * 0.4);
 #if defined NETHER

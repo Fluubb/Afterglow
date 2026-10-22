@@ -6,6 +6,7 @@
 // Needs lib/uniforms.glsl and lib/lighting.glsl; defined only with WORLD_REFLECTIONS.
 #ifdef WORLD_REFLECTIONS
 #include "/lib/voxels.glsl"
+#include "/lib/materials.glsl"
 #include "/lib/fog.glsl"
 
 uniform sampler2D blockAtlas;
@@ -84,7 +85,7 @@ vec4 worldReflection(vec3 viewPos, vec3 viewDir) {
                 if (texel.a >= 0.1) {
                     int material = int(stored) - 1;
                     vec3 albedo = pow(texel.rgb * face.tint, vec3(2.2));
-                    float emission = material == MAT_LIGHT ? 1.0 : material == MAT_LIGHT_FAINT ? 0.4 : 0.0;
+                    float emission = isLightId(material) ? 1.0 : isFaintLightId(material) ? 0.4 : 0.0;
                     vec3 hitView = (gbufferModelView * vec4(player, 1.0)).xyz;
                     vec3 normalView = mat3(gbufferModelView) * vec3(normal);
                     vec3 color = shade(albedo, hitView, normalView, lightLevels(face.light), material == MAT_LEAVES ? 0.5 : 0.0,

@@ -1,5 +1,6 @@
 #version 430 compatibility
 #include "/lib/settings.glsl"
+#include "/lib/materials.glsl"
 #include "/lib/distort.glsl"
 #define VOXEL_WRITER
 #include "/lib/voxels.glsl"
@@ -7,6 +8,9 @@ attribute vec4 mc_Entity;
 varying vec2 texcoord;
 varying vec4 tint;
 varying float isWater;
+// A stained or tinted glass block's colour from the pack's table (lib/materials.glsl) in rgb, and 1 in alpha; 0 for
+// anything else.
+varying vec4 glassFilter;
 
 #ifdef WORLD_REFLECTIONS
 attribute vec4 mc_midTexCoord;
@@ -23,7 +27,7 @@ void storeVoxel(int material) {
             && renderStage != MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED) {
         return;
     }
-    if (material == MAT_PLANT || material == MAT_WATER || material == MAT_PLANT_UPPER || material == MAT_GLASS) {
+    if (material == MAT_PLANT || material == MAT_WATER || material == MAT_PLANT_UPPER || isGlassId(material)) {
         return;
     }
     // Terrain is drawn with its axes along the world's: the model normal is the world normal.
@@ -60,6 +64,8 @@ void main() {
     texcoord = gl_MultiTexCoord0.xy;
     tint = gl_Color;
     isWater = mc_Entity.x - 10000.0 == float(MAT_WATER) ? 1.0 : 0.0;
+    int glass = int(mc_Entity.x + 0.5) - 10000;
+    glassFilter = glass >= GLASS_FIRST && glass <= GLASS_TINTED ? vec4(glassColor(glass), 1.0) : vec4(0.0);
 #ifdef WORLD_REFLECTIONS
     // Blocks the pack names have mc_Entity.x = 10000 + their material id; the rest are ordinary solid blocks (0).
     storeVoxel(max(int(mc_Entity.x + 0.5) - 10000, 0));

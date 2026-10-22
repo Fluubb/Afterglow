@@ -1,6 +1,7 @@
 // The G-buffer of solid geometry, lit later by deferred. The program defines VERTEX or FRAGMENT, and TERRAIN for
 // terrain, before including this.
 #include "/lib/settings.glsl"
+#include "/lib/materials.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/encode.glsl"
 
@@ -85,9 +86,9 @@ void main() {
     // ramp is wide, so neighbouring texels of a glowing block do not jump between dark and bright.
     float brightest = max(albedo.r, max(albedo.g, albedo.b));
     float emission = 0.0;
-    if (id == float(MAT_LIGHT)) {
+    if (isLightId(int(id))) {
         emission = smoothstep(0.3, 1.0, brightest);
-    } else if (id == float(MAT_LIGHT_FAINT)) {
+    } else if (isFaintLightId(int(id))) {
         emission = smoothstep(0.5, 1.0, brightest) * 0.2;
     }
     // Textures are sRGB; lighting works in linear light, and final goes back to sRGB.

@@ -216,7 +216,7 @@ public final class PackManager {
     /** Called from the hook that opens the game's main pass, before that pass exists. Never throws. */
     public void beforeMainPass(net.minecraft.client.renderer.LevelRenderer level,
                                com.mojang.renderpearl.api.commands.CommandEncoder encoder) {
-        if (runner == null || !on() || !runner.buffersReady() || !runner.hasShadows()) {
+        if (runner == null || !on() || !runner.buffersReady() || !runner.hasWorkBeforeMainPass()) {
             return;
         }
         try {
@@ -828,6 +828,9 @@ public final class PackManager {
         }
         if (loadedCompiled.computeError() != null) {
             return loadedCompiled.computeError();
+        }
+        if (loadedCompiled.beginError() != null) {
+            return loadedCompiled.beginError();
         }
         if (loadedCompiled.gbufferError() != null) {
             return loadedCompiled.gbufferError();

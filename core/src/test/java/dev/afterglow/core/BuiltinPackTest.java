@@ -43,6 +43,7 @@ class BuiltinPackTest {
             assertNull(compiled.gbufferError(), compiled.gbufferError());
             assertNull(compiled.shadowError(), compiled.shadowError());
             assertNull(compiled.computeError(), compiled.computeError());
+            assertNull(compiled.beginError(), compiled.beginError());
             return compiled;
         }
     }
@@ -648,6 +649,155 @@ class BuiltinPackTest {
         assertEquals(0.25, compile(Map.of()).nativePasses().sharpness());
         assertEquals(0.75, compile(Map.of("TAAU_SHARPNESS", "0.75")).nativePasses().sharpness());
         assertTrue(compile(Map.of()).programs().get(0).fragmentSource().contains("#define AFTERGLOW_TAAU"));
+    }
+
+    static ImageDirectives.Image image(PackCompiler.CompiledPack compiled, String name) {
+        return compiled.images().images().stream().filter(i -> i.name().equals(name)).findFirst()
+            .orElseThrow(() -> new AssertionError("no image " + name));
+    }
+
+    static final java.util.List<String> LIGHT_IMAGES =
+        java.util.List.of("blocks_img", "sections_img", "light_a_img", "light_b_img");
+
+    static boolean declaresLightVolume(PackCompiler.CompiledPack compiled) {
+        return compiled.images().images().stream().anyMatch(i -> LIGHT_IMAGES.contains(i.name()))
+            || compiled.nativePasses().blockVolume().isPresent();
+    }
+
+    @Test
+    void colouredLightRunsInEveryDimensionAndWithoutShadows() throws Exception {
+        java.util.List<PackCompiler.CompiledPack> packs = java.util.List.of(compile(Map.of()),
+            compile("minecraft:the_nether", Map.of()), compile("minecraft:the_end", Map.of()),
+            compile(Map.of("SHADOWS", "false")), compile(PackScreens.parse(properties()).profile("POTATO")));
+        for (PackCompiler.CompiledPack compiled : packs) {
+            assertEquals(java.util.List.of("begin"), compiled.beginPrograms().stream()
+                .map(PackCompiler.ComputeProgram::name).toList());
+            assertEquals(java.util.Optional.of(new NativePasses.BlockVolumeRequest("blocks_img", "sections_img")),
+                compiled.nativePasses().blockVolume());
+            assertArrayEquals(new int[] {128, 96, 128}, image(compiled, "blocks_img").size(1920, 1080));
+            assertEquals(ImageFormat.R16UI, image(compiled, "blocks_img").format());
+            assertArrayEquals(new int[] {8, 6, 8}, image(compiled, "sections_img").size(1920, 1080));
+            assertEquals(ImageFormat.R32UI, image(compiled, "sections_img").format());
+            for (String light : java.util.List.of("light_a_img", "light_b_img")) {
+                assertArrayEquals(new int[] {128, 96, 128}, image(compiled, light).size(1920, 1080));
+                assertEquals(ImageFormat.RGBA16F, image(compiled, light).format());
+                assertFalse(image(compiled, light).clear(), "light is carried from frame to frame");
+            }
+        }
+    }
+
+    @Test
+    void withoutImagesBlockLightIsAsToday() throws Exception {
+        Map<String, String> macros = macros();
+        IrisFeatures.macros(true).keySet().forEach(macros::remove);
+        macros.putAll(IrisFeatures.macros(false));
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                new LoadContext("minecraft:overworld", Map.of(), macros));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack plain = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(plain.gbufferError(), plain.gbufferError());
+            assertTrue(plain.beginPrograms().isEmpty());
+            assertFalse(declaresLightVolume(plain));
+        }
+    }
+
+    @Test
+    void theColouredLightOptionTurnsItAllOff() throws Exception {
+        PackCompiler.CompiledPack off = compile(Map.of("COLORED_LIGHT", "0"));
+        assertTrue(off.beginPrograms().isEmpty());
+        assertFalse(declaresLightVolume(off));
+    }
+
+    @Test
+    void everyLightRangeCompiles() throws Exception {
+        Map<String, int[]> sizes = Map.of("64", new int[] {64, 64, 64}, "96", new int[] {96, 64, 96},
+            "128", new int[] {128, 96, 128}, "192", new int[] {192, 96, 192});
+        for (Map.Entry<String, int[]> range : sizes.entrySet()) {
+            PackCompiler.CompiledPack compiled = compile(Map.of("LIGHT_RANGE", range.getKey()));
+            assertArrayEquals(range.getValue(), image(compiled, "blocks_img").size(1920, 1080), range.getKey());
+            assertTrue(compiled.nativePasses().blockVolume().isPresent(), "the mod accepts range " + range.getKey());
+        }
+    }
+
+    @Test
+    void theShadeHookIsTodaysLightWithoutColouredLight() throws Exception {
+        for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+            PackCompiler.CompiledPack on = compile(dimension, Map.of());
+            String deferred1 = on.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+                .orElseThrow().fragmentSource();
+            assertTrue(deferred1.contains("blocks_sampler"), "deferred1 reads the coloured light in " + dimension);
+            for (String forward : java.util.List.of("gbuffers_textured", "gbuffers_water", "gbuffers_entities_translucent")) {
+                assertTrue(on.gbufferPrograms().stream().filter(p -> p.programName().equals(forward))
+                    .anyMatch(p -> p.fragmentSource().contains("blocks_sampler")), forward + " in " + dimension);
+            }
+        }
+        PackCompiler.CompiledPack off = compile(Map.of("COLORED_LIGHT", "0"));
+        for (PackCompiler.CompiledProgram p : off.deferredPrograms()) {
+            assertFalse(p.fragmentSource().contains("blocks_sampler"), p.name());
+        }
+        for (PackCompiler.GbufferProgram p : off.gbufferPrograms()) {
+            assertFalse(p.fragmentSource().contains("blocks_sampler"), p.programName());
+        }
+    }
+
+    @Test
+    void blockShadowsCompileAtEveryCount() throws Exception {
+        for (String count : java.util.List.of("0", "2", "4", "8")) {
+            PackCompiler.CompiledPack compiled = compile(Map.of("BLOCK_SHADOWS", count));
+            java.util.List<String> begin = compiled.beginPrograms().stream().map(PackCompiler.ComputeProgram::name).toList();
+            String deferred1 = compiled.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+                .orElseThrow().fragmentSource();
+            if (count.equals("0")) {
+                assertEquals(java.util.List.of("begin"), begin);
+                assertFalse(deferred1.contains("traceBlockLight"), "no tracing without block shadows");
+            } else {
+                assertEquals(java.util.List.of("begin", "begin1"), begin, "the light list for " + count);
+                assertArrayEquals(new int[] {16, 12, 16}, image(compiled, "light_list_img").size(1920, 1080));
+                assertEquals(ImageFormat.RGBA32UI, image(compiled, "light_list_img").format());
+                assertTrue(deferred1.contains("traceBlockLight"), "deferred1 traces " + count + " lights");
+            }
+        }
+        compile("minecraft:the_nether", Map.of("BLOCK_SHADOWS", "4"));
+        compile(Map.of("BLOCK_SHADOWS", "4", "LIGHT_RANGE", "64"));
+    }
+
+    @Test
+    void blockShadowsNeedColouredLight() throws Exception {
+        PackCompiler.CompiledPack off = compile(Map.of("BLOCK_SHADOWS", "4", "COLORED_LIGHT", "0"));
+        assertTrue(off.beginPrograms().isEmpty());
+        assertTrue(off.images().images().stream().noneMatch(i -> i.name().equals("light_list_img")));
+    }
+
+    static int id(BlockProperties table, String block, Map<String, String> state) {
+        return table.idFor("minecraft", block, state) - 10000;
+    }
+
+    @Test
+    void torchesAndSoulTorchesHaveDifferentIds() throws Exception {
+        BlockProperties table = BlockProperties.parse(java.nio.file.Files.readString(PACK.resolve("shaders/block.properties")));
+        int torch = id(table, "torch", Map.of());
+        int soul = id(table, "soul_torch", Map.of());
+        int redstone = id(table, "redstone_torch", Map.of("lit", "true"));
+        java.util.Set<Integer> lights = new java.util.HashSet<>(java.util.List.of(torch, soul, redstone));
+        assertEquals(3, lights.size(), "torch, soul torch and redstone torch each have their colour");
+        for (int light : lights) {
+            assertTrue(light >= 20 && light <= 39, "light id " + light);
+        }
+        assertEquals(torch, id(table, "wall_torch", Map.of()));
+        assertEquals(soul, id(table, "soul_lantern", Map.of()));
+        for (String still : java.util.List.of("lava", "glowstone", "sea_lantern", "ochre_froglight", "end_rod")) {
+            int light = id(table, still, Map.of());
+            assertTrue(light >= 20 && light <= 39, still + " is still a light: " + light);
+        }
+        int amethyst = id(table, "amethyst_cluster", Map.of());
+        assertTrue(amethyst >= 40 && amethyst <= 49, "amethyst is a faint light: " + amethyst);
+        int red = id(table, "red_stained_glass", Map.of());
+        int blue = id(table, "blue_stained_glass", Map.of());
+        assertNotEquals(red, blue);
+        assertEquals(red, id(table, "red_stained_glass_pane", Map.of()));
+        assertTrue(red >= 50 && red <= 69 && blue >= 50 && blue <= 69, "glass ids " + red + " " + blue);
+        assertEquals(7, id(table, "ice", Map.of()));
     }
 
     @Test

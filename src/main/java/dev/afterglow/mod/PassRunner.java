@@ -173,6 +173,10 @@ public final class PassRunner implements AutoCloseable {
     private dev.afterglow.mod.vulkan.PackImages images;
     /** The pack's shadowcomp programs on Vulkan, run after the shadow pass, or null. */
     private dev.afterglow.mod.vulkan.ComputePrograms compute;
+    /** The pack's begin programs on Vulkan, run at the start of every frame, shadow pass or not; or null. */
+    private dev.afterglow.mod.vulkan.ComputePrograms beginCompute;
+    /** Fills the pack's block volume from the level, when it asks for one and its images run; or null. */
+    private BlockVolumeFiller blockVolume;
     private String shadowFailure;
     /** TAAU's pass, when the pack asked for it and it could be made; null otherwise. */
     private TaauPass taau;
@@ -385,6 +389,14 @@ public final class PassRunner implements AutoCloseable {
         if (shadowPass != null && images != null && !pack.computePrograms().isEmpty()) {
             compute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.computePrograms(), images);
         }
+        if (images != null && !pack.beginPrograms().isEmpty()) {
+            beginCompute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.beginPrograms(), images);
+        }
+        if (images != null && pack.nativePasses().blockVolume().isPresent()) {
+            dev.afterglow.core.NativePasses.BlockVolumeRequest request = pack.nativePasses().blockVolume().get();
+            pack.images().images().stream().filter(i -> i.name().equals(request.cellsImage())).findFirst()
+                .ifPresent(cells -> blockVolume = new BlockVolumeFiller(request, cells.size(0, 0)));
+        }
         variants = new PipelineVariants(pack, generation, formats, dev.afterglow.core.PassStage.OPAQUE);
         stageVariants.put(dev.afterglow.core.PassStage.OPAQUE, variants);
         levelColor = hasGbuffers() && pack.formats().containsKey(0) && formats[0] != mainFormat;
@@ -538,6 +550,11 @@ public final class PassRunner implements AutoCloseable {
         return shadowPass != null;
     }
 
+    /** True when renderShadows has anything to do: a shadow pass, or begin programs. */
+    public boolean hasWorkBeforeMainPass() {
+        return shadowPass != null || beginCompute != null || blockVolume != null;
+    }
+
     /** Where the camera is this frame, in full precision: another renderer's terrain is placed from it. */
     private double cameraX;
     private double cameraY;
@@ -553,10 +570,31 @@ public final class PassRunner implements AutoCloseable {
 
     /** Called just before the game opens its main pass. */
     void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
-        if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
+        if (currentState != null) {
+            // Once a frame, shadow pass or not: the images a pack clears, then its begin programs.
             if (images != null) {
                 images.clearForFrame();
             }
+            if (blockVolume != null) {
+                if (timer != null) {
+                    timer.begin("blockVolume");
+                }
+                blockVolume.fill(images, net.minecraft.client.Minecraft.getInstance().level, cameraX, cameraY, cameraZ);
+                if (timer != null) {
+                    timer.end("blockVolume");
+                }
+            }
+            if (beginCompute != null) {
+                if (timer != null) {
+                    timer.begin("begin");
+                }
+                beginCompute.dispatch(uniforms, this::computeTexture, width, height);
+                if (timer != null) {
+                    timer.end("begin");
+                }
+            }
+        }
+        if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
             if (timer != null) {
                 timer.begin("shadow");
             }
@@ -1452,6 +1490,14 @@ public final class PassRunner implements AutoCloseable {
         if (compute != null) {
             compute.close();
             compute = null;
+        }
+        if (beginCompute != null) {
+            beginCompute.close();
+            beginCompute = null;
+        }
+        if (blockVolume != null) {
+            blockVolume.close();
+            blockVolume = null;
         }
         if (images != null) {
             images.close();

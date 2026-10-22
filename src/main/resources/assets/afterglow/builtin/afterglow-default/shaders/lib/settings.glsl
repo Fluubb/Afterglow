@@ -38,6 +38,12 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define VOLUMETRIC_LIGHT 6 // [0 6 12]
 #define WAVING_WATER
 #define WAVING_PLANTS
+// Coloured block light (lib/blocklight.glsl): light that takes its source's colour and flows round blocks, through a
+// copy of the blocks around the camera that the mod fills from the level. LIGHT_RANGE is its width in blocks.
+#define COLORED_LIGHT 1 // [0 1]
+#define LIGHT_RANGE 128 // [64 96 128 192]
+// Sharp shadows from block light (lib/blockshadows.glsl): how many of the nearest lights each surface traces.
+#define BLOCK_SHADOWS 0 // [0 2 4 8]
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
 #if defined NETHER || defined END
 #undef SHADOWS
@@ -46,6 +52,13 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // World and Screen + World show what Screen does.
 #if REFLECTIONS >= 2 && defined SHADOWS && defined IRIS_FEATURE_CUSTOM_IMAGES && !defined NETHER && !defined END
 #define WORLD_REFLECTIONS
+#endif
+// Coloured light needs only the pack's images: it runs in every dimension, with or without shadows.
+#if COLORED_LIGHT == 1 && defined IRIS_FEATURE_CUSTOM_IMAGES
+#define COLORED_LIGHTING
+#endif
+#if BLOCK_SHADOWS > 0 && defined COLORED_LIGHTING
+#define BLOCK_SHADOWS_ON
 #endif
 #if defined BLOOM || defined AUTO_EXPOSURE
 /*
@@ -108,6 +121,7 @@ const int colortex0Format = R11F_G11F_B10F;
 #define MIN_LIGHT 1.0 // [0.0 0.5 1.0 2.0 4.0 8.0]
 #define AO_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
 #define EMISSION_STRENGTH 1.0 // [0.0 0.5 0.75 1.0 1.5 2.0 3.0]
+#define GLASS_TINT 1.0 // [0.0 0.25 0.5 0.75 1.0]
 #define FOLIAGE_GLOW 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
 // Atmosphere.
 #define BIOME_MOOD 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]

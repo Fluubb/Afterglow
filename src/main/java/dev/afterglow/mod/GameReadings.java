@@ -47,6 +47,18 @@ public final class GameReadings {
         return NUMBERS;
     }
 
+    /** The pack's id (less 10000) for a held block as placed, a lava bucket as lava; 0 for anything else. */
+    private static int heldBlockId(net.minecraft.world.item.ItemStack stack) {
+        net.minecraft.world.level.block.state.BlockState state = null;
+        if (stack.is(net.minecraft.world.item.Items.LAVA_BUCKET)) {
+            state = net.minecraft.world.level.block.Blocks.LAVA.defaultBlockState();
+        } else if (stack.getItem() instanceof net.minecraft.world.item.BlockItem item) {
+            state = item.getBlock().defaultBlockState();
+        }
+        int id = state == null ? 0 : BlockIds.idFor(state);
+        return id >= 10000 ? id - 10000 : 0;
+    }
+
     /** The light a held block gives when placed: a torch 14, glowstone 15, a lava bucket 15 as lava does. */
     private static int heldLight(net.minecraft.world.item.ItemStack stack) {
         if (stack.isEmpty()) {
@@ -104,12 +116,16 @@ public final class GameReadings {
         }
         int held = 0;
         int held2 = 0;
+        int heldId = 0;
+        int heldId2 = 0;
         if (player != null) {
             held = heldLight(player.getMainHandItem());
             held2 = heldLight(player.getOffhandItem());
+            heldId = heldBlockId(player.getMainHandItem());
+            heldId2 = heldBlockId(player.getOffhandItem());
         }
         float thunder = level == null ? 0f : level.getThunderLevel(1.0f);
         return new GameValues(blindness, nightVision, darkness, moonPhase, biome, temperature, precipitation,
-            atlasWidth, atlasHeight, held, held2, thunder);
+            atlasWidth, atlasHeight, held, held2, heldId, heldId2, thunder);
     }
 }

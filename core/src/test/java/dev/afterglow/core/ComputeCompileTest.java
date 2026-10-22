@@ -156,4 +156,79 @@ class ComputeCompileTest {
         PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
         assertEquals(java.util.List.of("shadowcomp2"), c.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
     }
+
+    static java.util.List<String> beginNames(PackCompiler.CompiledPack c) {
+        return c.beginPrograms().stream().map(PackCompiler.ComputeProgram::name).toList();
+    }
+
+    @Test
+    void loadsBeginProgramsInOrder(@TempDir Path tmp) throws Exception {
+        pack(tmp, false);
+        ShadowCompileTest.write(tmp, "shaders/begin1.csh", COMPUTE);
+        ShadowCompileTest.write(tmp, "shaders/begin.csh", COMPUTE);
+        PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.beginError());
+        assertEquals(java.util.List.of("begin", "begin1"), beginNames(c));
+        assertTrue(c.computePrograms().isEmpty(), "begin programs are not shadowcomp programs");
+        assertTrue(c.beginPrograms().get(0).source().contains("uniform uimage3D copy_img;"));
+    }
+
+    @Test
+    void beginRunsWithoutAShadowProgram(@TempDir Path tmp) throws Exception {
+        ShadowCompileTest.write(tmp, "shaders/shaders.properties", """
+            image.voxel_img = voxel_sampler red_integer r16ui unsigned_int true false 8 8 8
+            image.copy_img = copy_sampler red_integer r16ui unsigned_int true false 8 8 8
+            uniform.float.framemod2 = frameCounter % 2
+            """);
+        ShadowCompileTest.write(tmp, "shaders/final.fsh", ShadowCompileTest.FINAL);
+        ShadowCompileTest.write(tmp, "shaders/begin.csh", COMPUTE);
+        PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.shadowProgram());
+        assertEquals(java.util.List.of("begin"), beginNames(c));
+    }
+
+    @Test
+    void beginNeedsTheImages(@TempDir Path tmp) throws Exception {
+        pack(tmp, false);
+        ShadowCompileTest.write(tmp, "shaders/begin.csh", COMPUTE);
+        PackCompiler.CompiledPack c = compile(tmp, Map.of());
+        assertTrue(c.beginPrograms().isEmpty());
+        assertTrue(c.warnings().stream().anyMatch(w -> w.startsWith("begin is not run")), c.warnings().toString());
+    }
+
+    @Test
+    void beginFollowsTheDimensionFolder(@TempDir Path tmp) throws Exception {
+        pack(tmp, false);
+        ShadowCompileTest.write(tmp, "shaders/begin.csh", COMPUTE);
+        ShadowCompileTest.write(tmp, "shaders/world-1/begin.csh", COMPUTE.replace("uvec4(uint(", "uvec4(7u + uint("));
+        try (PackFiles files = PackFiles.open(tmp)) {
+            ShaderPack pack = ShaderPackLoader.load("p", files, new LoadContext("minecraft:the_nether", Map.of(),
+                Map.of(IrisFeatures.CUSTOM_IMAGES, "")));
+            PackCompiler.CompiledPack c = PackCompiler.compile(pack, validator, VanillaStandIns.INCLUDES);
+            assertEquals(java.util.List.of("begin"), beginNames(c));
+            assertTrue(c.beginPrograms().get(0).source().contains("7u + uint("), "the Nether's own begin program");
+        }
+    }
+
+    @Test
+    void aDisabledBeginIsNotLoaded(@TempDir Path tmp) throws Exception {
+        pack(tmp, false);
+        ShadowCompileTest.write(tmp, "shaders/begin.csh", COMPUTE);
+        ShadowCompileTest.write(tmp, "shaders/shaders.properties", """
+            image.voxel_img = voxel_sampler red_integer r16ui unsigned_int true false 8 8 8
+            image.copy_img = copy_sampler red_integer r16ui unsigned_int true false 8 8 8
+            uniform.float.framemod2 = frameCounter % 2
+            program.begin.enabled = false
+            """);
+        assertTrue(compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, "")).beginPrograms().isEmpty());
+    }
+
+    @Test
+    void theBeginTestPackCompiles() throws Exception {
+        Path root = Path.of(System.getProperty("afterglow.testpacks")).resolve("afterglow-begin-test");
+        PackCompiler.CompiledPack c = compile(root, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.beginError(), c.beginError());
+        assertEquals(java.util.List.of("begin"), beginNames(c));
+        assertEquals(java.util.List.of(), c.warnings());
+    }
 }
