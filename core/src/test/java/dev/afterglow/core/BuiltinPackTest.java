@@ -220,6 +220,20 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cloudsCoverWaterAndGlassFartherThanThem() throws Exception {
+        assertTrue(compositeSource(Map.of()).contains("cloudsTo(normalize(translucentPos), length(translucentPos))"),
+            "seen from above, the cloud sheet covers the water and glass under it");
+        assertFalse(compositeSource(Map.of("CLOUDS", "1")).contains("cloudsTo("), "not with the game's clouds");
+    }
+
+    @Test
+    void farCloudsAreShadedWithoutTheirFineDetail() throws Exception {
+        String deferred1 = deferred1Source(Map.of());
+        assertTrue(deferred1.contains("softCover(at + toLight, footprint)"), "the light read fades detail as the cover does");
+        assertFalse(deferred1.contains("softCover(at + toLight, 0.0)"), "no full detail at every distance");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {

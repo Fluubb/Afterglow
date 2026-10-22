@@ -22,12 +22,12 @@ float softCover(vec2 worldXZ, float footprint) {
 }
 
 // The colour of the soft cloud seen in direction viewDir (view space) at the point at of the layer, where it is this
-// dense. fromAbove is 1 when the eye looks down on the layer.
-vec3 softLight(vec3 viewDir, vec2 at, float density, float fromAbove) {
+// dense and a pixel spans footprint blocks. fromAbove is 1 when the eye looks down on the layer.
+vec3 softLight(vec3 viewDir, vec2 at, float density, float footprint, float fromAbove) {
     // Light: how much cloud lies a little way toward the sun. Thick cloud there leaves this point in its shadow.
     vec3 l = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
     vec2 toLight = normalize(l.xz + vec2(0.0001)) * 24.0;
-    float shade = exp(-softCover(at + toLight, 0.0) * 1.6 - density * 0.6);
+    float shade = exp(-softCover(at + toLight, footprint) * 1.6 - density * 0.6);
     // Seen from above, it is the sunlit tops that show: little of that shade reaches them.
     shade = mix(shade, 1.0, 0.7 * fromAbove);
     // Brighter edges when looking toward the sun: thin cloud lets light through.
