@@ -280,6 +280,22 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusWrapReadsOnlyColumnsTheGroundMapHolds() throws Exception {
+        // The map repeats every 256 blocks: a read further than 128 - r out, plus its taps r round it, would find a
+        // column on the far side of the camera and cut a gap where no ground is.
+        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("CLOUD_GROUND_HALF - r - 2.0"), "reach shrinks with the taps");
+    }
+
+    @Test
+    void onlyCumulusSeesTheSunHigherUpItsClouds() throws Exception {
+        // Blocky's sunset light was approved as it was: the sun by height is Cumulus's alone.
+        String blocky = deferred1Source(Map.of());
+        assertTrue(blocky.contains("vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);"), "Blocky keeps the sun at its base");
+        assertFalse(blocky.contains("vec3 sun = cloudSunLightAt("), "and not by height");
+        assertTrue(deferred1Source(Map.of("CLOUDS", "4")).contains("vec3 sun = cloudSunLightAt("), "Cumulus sees it by height");
+    }
+
+    @Test
     void cumulusIsAStyleOfItsOwn() throws Exception {
         String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
         assertTrue(cumulus.contains("cumulusDensity("), "Cumulus shapes");

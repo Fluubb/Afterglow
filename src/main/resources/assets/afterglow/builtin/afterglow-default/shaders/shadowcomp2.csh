@@ -47,7 +47,7 @@ void main() {
     vec3 rel = (shadowModelViewInverse * vec4(view.xyz / view.w, 1.0)).xyz;
     vec3 world = rel + cameraPosition;
     // Only what could reach the clouds, and only columns the map holds without a far one taking their texel.
-    if (world.y < cloudAltitude() - 64.0 || max(abs(rel.x), abs(rel.z)) >= CLOUD_GROUND_SIZE) {
+    if (world.y < cloudAltitude() - 64.0 || max(abs(rel.x), abs(rel.z)) >= CLOUD_GROUND_HALF) {
         return;
     }
     imageAtomicMax(cloud_ground_img, cloudGroundTexel(world.xz), uint(max(floor(world.y) + 65.0, 1.0)));

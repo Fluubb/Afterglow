@@ -11,7 +11,8 @@
 //   CLOUD_FAR_FADE       fade the clouds out over the last part of the distance CLOUD_FAR, and toward the sky's own
 //                        colour further out (none by default);
 //   CLOUD_LIGHTNING      add cloudLightning(p), light from flashes inside the clouds;
-//   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does.
+//   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does;
+//   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -77,7 +78,11 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
     }
     // Dark just inside the sunlit edges, as real cumulus is (the powder effect).
     float powder = 1.0 - exp(-2.0 * density * 6.0);
+#ifdef CLOUD_SUN_BY_HEIGHT
     vec3 sun = cloudSunLightAt(max(worldPos.y - cloudAltitude(), 0.0)) * (1.0 - 0.7 * rainStrength);
+#else
+    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+#endif
     return sun * energy * mix(1.0, powder, 0.6) * 0.9
         // The sky lights the tops more than the bases.
         + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)

@@ -22,6 +22,7 @@
 #define CLOUD_FAR CUMULUS_FAR
 #define CLOUD_LIGHTNING
 #define CLOUD_AFTERGLOW_SHADED
+#define CLOUD_SUN_BY_HEIGHT
 #ifndef CLOUDS_NO_MARCH
 #include "/lib/clouds/march.glsl"
 #endif

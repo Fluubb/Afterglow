@@ -9,9 +9,9 @@
 // Texels each way, and blocks to a texel.
 const float CLOUD_GROUND_SIZE = 128.0;
 const float CLOUD_GROUND_CELL = 2.0;
-// How far round the camera the map is trusted, in blocks: inside its own reach, so no column is read whose texel a
-// column on the far side has taken.
-const float CLOUD_GROUND_REACH = 120.0;
+// How far round the camera the map holds each column, in blocks: half its repeat. A column further out shares its
+// texel with one on the far side of the camera.
+const float CLOUD_GROUND_HALF = CLOUD_GROUND_SIZE * CLOUD_GROUND_CELL * 0.5;
 
 ivec2 cloudGroundTexel(vec2 xz) {
     return ivec2(mod(floor(xz / CLOUD_GROUND_CELL), CLOUD_GROUND_SIZE));
@@ -34,17 +34,19 @@ float cloudWrap(vec3 worldPos) {
     if (agCloudWrap <= 0.0) {
         return 1.0;
     }
+    float r = 4.0 + 8.0 * agCloudWrap;
+    // Every tap, r round the point, must land on a column the map holds.
+    float reach = CLOUD_GROUND_HALF - r - 2.0;
     vec2 rel = worldPos.xz - cameraPosition.xz;
     float out_ = max(abs(rel.x), abs(rel.y));
-    if (out_ > CLOUD_GROUND_REACH) {
+    if (out_ > reach) {
         return 1.0;
     }
-    float r = 4.0 + 8.0 * agCloudWrap;
     vec2 xz = worldPos.xz;
     float h = max(max(cloudGroundAt(xz), cloudGroundAt(xz + vec2(r, 0.0))),
               max(max(cloudGroundAt(xz - vec2(r, 0.0)), cloudGroundAt(xz + vec2(0.0, r))), cloudGroundAt(xz - vec2(0.0, r))));
     float keep = smoothstep(-2.0, 8.0 + 8.0 * agCloudWrap, worldPos.y - h);
-    return mix(1.0, keep, 1.0 - smoothstep(CLOUD_GROUND_REACH - 20.0, CLOUD_GROUND_REACH, out_));
+    return mix(1.0, keep, 1.0 - smoothstep(reach - 20.0, reach, out_));
 }
 #endif
 #endif
