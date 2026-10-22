@@ -24,7 +24,9 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define BLOOM
 #define BLOOM_LEVELS 6 // [4 5 6]
 #define AUTO_EXPOSURE
-#define CLOUDS 2 // [0 1 2]
+#define CLOUDS 3 // [0 1 2 3]
+// How finely the clouds with depth (Blocky) are drawn: 1 low, 2 medium, 3 high, 4 ultra.
+#define CLOUD_QUALITY 2 // [1 2 3 4]
 // The sun's shape: 1 square (a square core in soft square bands of glow), 2 vanilla+ (the game's own sun texture,
 // upright, with very wide square bands and a glint), 0 round.
 #define SUN_SHAPE 1 // [1 2 0]
@@ -112,6 +114,7 @@ const int colortex0Format = R11F_G11F_B10F;
 #define CLOUD_ALTITUDE 0 // [-64 -32 0 32 64 96 128 192 256]
 #define CLOUD_SPEED 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define WIND_DIRECTION 20 // [0 20 45 90 135 180 225 270 315]
+#define CLOUD_THICKNESS 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define CLOUD_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]

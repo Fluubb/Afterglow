@@ -6,16 +6,33 @@
 #include "/lib/clouds/common.glsl"
 #if CLOUDS == 2
 #include "/lib/clouds/soft.glsl"
+#elif CLOUDS == 3
+#include "/lib/clouds/blocky.glsl"
+#define CLOUD_DENSITY(p, detail, stepSize) blockyDensity(p, detail, stepSize)
+#include "/lib/clouds/march.glsl"
 #endif
 
 // The clouds seen in a direction (view space) that lie nearer than sceneDistance: their colour, already multiplied by
 // how much they cover and with the haze between them and the eye laid over it, and that cover in alpha. Blend as
 // scene * (1 - alpha) + rgb.
 vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
-#if defined NETHER || defined END || CLOUDS != 2
+#if defined NETHER || defined END || (CLOUDS != 2 && CLOUDS != 3)
     return vec4(0.0);
 #else
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
+#if CLOUDS == 3
+    // Blocky: a layer with depth, marched from where the ray enters it (the eye itself when inside) to where it leaves.
+    float bottom = cloudAltitude();
+    vec2 span = layerSpan(cameraPosition.y, dir.y, bottom, bottom + cloudDepth());
+    if (span.x < 0.0 || span.x > sceneDistance) {
+        return vec4(0.0);
+    }
+    return marchClouds(viewDir, dir, span, sceneDistance);
+#else
+    // From below the layer, a ray going down meets it only on the far side of the world: no clouds there.
+    if (cameraPosition.y < cloudAltitude() && dir.y <= 0.0) {
+        return vec4(0.0);
+    }
     // The layer where the ray first meets it; nothing to read if that is behind what the eye already sees.
     float t = shellHits(cameraPosition.y, dir.y, cloudAltitude()).x;
     if (t < 0.0 || t > sceneDistance) {
@@ -32,6 +49,7 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     // The layer thins away as the eye reaches its height, rather than a sheet seen edge-on cutting the view in two.
     float alpha = density * smoothstep(0.0, 12.0, abs(cameraPosition.y - cloudAltitude()));
     return vec4(cloudHaze(color * alpha, alpha, viewDir, t), alpha);
+#endif
 #endif
 }
 

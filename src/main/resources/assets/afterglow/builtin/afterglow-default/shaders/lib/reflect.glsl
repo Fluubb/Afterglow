@@ -3,7 +3,7 @@
 // What the water's surface reflects, shared by gbuffers_water (which draws the sky in it) and composite (which
 // swaps in the scene where a screen-space ray finds it). Both must reach the same numbers.
 #include "/lib/sky.glsl"
-#if CLOUDS == 2
+#if CLOUDS >= 2
 #include "/lib/clouds.glsl"
 #endif
 
@@ -26,7 +26,7 @@ float waterFresnel(vec3 viewDir, vec3 normal) {
 // reaches.
 vec3 reflectedSky(vec3 dir, float skyLight) {
     vec3 sky = skyColor(dir) * agSkyStrength + sunSeen(dir);
-#if CLOUDS == 2
+#if CLOUDS >= 2
     vec4 clouds = cloudsTo(dir);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;
 #endif

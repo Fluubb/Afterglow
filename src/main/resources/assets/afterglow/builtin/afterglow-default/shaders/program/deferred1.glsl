@@ -8,7 +8,7 @@ uniform sampler2D depthtex0;
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 #include "/lib/rain.glsl"
-#if CLOUDS == 2
+#if CLOUDS >= 2
 #include "/lib/clouds.glsl"
 #endif
 varying vec2 texcoord;
@@ -99,7 +99,7 @@ void main() {
             color = mix(color, sky, fresnel * (wet * 0.3 + puddle * 0.7));
         }
         color = applyFog(color, viewPos);
-#if CLOUDS == 2
+#if CLOUDS >= 2
         // Clouds nearer than the land (far hills under a low layer, everything below when flying above it) cover it.
         vec4 clouds = cloudsTo(normalize(viewPos), length(viewPos));
         color = color * (1.0 - clouds.a) + clouds.rgb;
@@ -113,7 +113,7 @@ void main() {
         if (dot(dir, normalize(upPosition)) < 0.1 && all(lessThan(abs(color - fogColor), vec3(0.002)))) {
             color = skyColor(dir) * agSkyStrength;
         }
-#if CLOUDS == 2
+#if CLOUDS >= 2
         vec4 clouds = cloudsTo(dir);
         color = color * (1.0 - clouds.a) + clouds.rgb;
 #endif

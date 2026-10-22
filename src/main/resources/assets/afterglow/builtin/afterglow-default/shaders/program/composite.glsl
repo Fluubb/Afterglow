@@ -306,7 +306,7 @@ void main() {
         color += (hit.rgb - reflectedSky(r, data.a)) * hit.a * waterFresnel(v, n);
 #endif
     }
-#if CLOUDS == 2
+#if CLOUDS >= 2
     // Water and glass are drawn after deferred1 laid the clouds over the land: where they lie farther than the cloud
     // layer (an ocean seen from above the clouds), the clouds go over them here.
     if (isEyeInWater == 0 && depth0 < depth1) {

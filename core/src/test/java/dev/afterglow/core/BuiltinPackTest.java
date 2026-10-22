@@ -172,7 +172,8 @@ class BuiltinPackTest {
     void theCloudsHaveAPageOfTheirOwn() throws Exception {
         PackScreens screens = PackScreens.parse(properties());
         java.util.List<PackScreens.Item> page = screens.page("CLOUD_SETTINGS").items();
-        for (String option : java.util.List.of("CLOUDS", "CLOUD_COVERAGE", "CLOUD_ALTITUDE", "CLOUD_SPEED", "WIND_DIRECTION")) {
+        for (String option : java.util.List.of("CLOUDS", "CLOUD_COVERAGE", "CLOUD_ALTITUDE", "CLOUD_SPEED", "WIND_DIRECTION",
+            "CLOUD_QUALITY", "CLOUD_THICKNESS")) {
             assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Clouds page");
         }
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CLOUD_COLOR")), "the colour page is reached from it");
@@ -228,7 +229,7 @@ class BuiltinPackTest {
 
     @Test
     void farCloudsAreShadedWithoutTheirFineDetail() throws Exception {
-        String deferred1 = deferred1Source(Map.of());
+        String deferred1 = deferred1Source(Map.of("CLOUDS", "2"));
         assertTrue(deferred1.contains("softCover(at + toLight, footprint)"), "the light read fades detail as the cover does");
         assertFalse(deferred1.contains("softCover(at + toLight, 0.0)"), "no full detail at every distance");
     }
@@ -238,6 +239,34 @@ class BuiltinPackTest {
         String deferred1 = deferred1Source(Map.of());
         assertTrue(deferred1.contains("afterglowWorldSeconds"), "smooth seconds, not whole ticks");
         assertFalse(deferred1.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
+    }
+
+    @Test
+    void blockyCloudsAreTheDefaultAndAreMarched() throws Exception {
+        String deferred1 = deferred1Source(Map.of());
+        assertTrue(deferred1.contains("blockyDensity("), "Blocky by default");
+        assertTrue(deferred1.contains("marchClouds("), "marched as a volume");
+        assertFalse(deferred1Source(Map.of("CLOUDS", "2")).contains("marchClouds("), "Soft is read once, not marched");
+    }
+
+    @Test
+    void theProfilesChooseTheirClouds() throws Exception {
+        PackScreens screens = PackScreens.parse(properties());
+        assertEquals("1", screens.profile("POTATO").get("CLOUDS"));
+        assertEquals("2", screens.profile("LOW").get("CLOUDS"));
+        assertEquals("3", screens.profile("MEDIUM").get("CLOUDS"));
+        assertEquals("1", screens.profile("MEDIUM").get("CLOUD_QUALITY"));
+        assertEquals("3", screens.profile("HIGH").get("CLOUDS"));
+        assertEquals("2", screens.profile("HIGH").get("CLOUD_QUALITY"));
+        assertEquals("3", screens.profile("ULTRA").get("CLOUDS"));
+        assertEquals("3", screens.profile("ULTRA").get("CLOUD_QUALITY"));
+    }
+
+    @Test
+    void theMarchHasACappedNumberOfSteps() throws Exception {
+        // A ray that grazes the layer crosses thousands of blocks of it: the step count is capped, not set by the length.
+        assertTrue(deferred1Source(Map.of("CLOUD_QUALITY", "4")).contains("min(2.0 * float(CLOUD_STEPS)"),
+            "capped at twice the level's steps");
     }
 
     @Test
@@ -391,7 +420,7 @@ class BuiltinPackTest {
                 "UNDERWATER_VISIBILITY", "BIOME_WATER", "PLANT_SWAY", "FOG_DENSITY", "SUN_STRENGTH", "WATER_R", "LOOK",
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
-                "WIND_DIRECTION", "CLOUD_R")) {
+                "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
