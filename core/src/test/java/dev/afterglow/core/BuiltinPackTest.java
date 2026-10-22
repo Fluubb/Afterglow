@@ -212,6 +212,14 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cloudsAreDrawnOverTerrainAsWellAsSky() throws Exception {
+        String withClouds = deferred1Source(Map.of());
+        assertTrue(withClouds.contains("cloudsTo(normalize(viewPos), length(viewPos))"), "land farther than the clouds is covered");
+        assertTrue(withClouds.contains("cloudsTo(dir)"), "and the sky");
+        assertFalse(deferred1Source(Map.of("CLOUDS", "1")).contains("cloudsTo("), "the game's clouds need none");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {

@@ -28,8 +28,9 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     if (density <= 0.0) {
         return vec4(0.0);
     }
-    vec3 color = softLight(viewDir, at, density);
-    float alpha = density;
+    vec3 color = softLight(viewDir, at, density, step(cloudAltitude(), cameraPosition.y));
+    // The layer thins away as the eye reaches its height, rather than a sheet seen edge-on cutting the view in two.
+    float alpha = density * smoothstep(0.0, 12.0, abs(cameraPosition.y - cloudAltitude()));
     return vec4(cloudHaze(color * alpha, alpha, viewDir, t), alpha);
 #endif
 }

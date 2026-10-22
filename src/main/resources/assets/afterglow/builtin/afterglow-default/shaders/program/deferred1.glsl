@@ -99,6 +99,11 @@ void main() {
             color = mix(color, sky, fresnel * (wet * 0.3 + puddle * 0.7));
         }
         color = applyFog(color, viewPos);
+#if CLOUDS == 2
+        // Clouds nearer than the land (far hills under a low layer, everything below when flying above it) cover it.
+        vec4 clouds = cloudsTo(normalize(viewPos), length(viewPos));
+        color = color * (1.0 - clouds.a) + clouds.rgb;
+#endif
     }
     else if (depth >= 1.0) {
         vec3 dir = normalize(viewPosition(texcoord, 1.0));
