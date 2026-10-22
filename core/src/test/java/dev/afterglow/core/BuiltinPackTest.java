@@ -493,6 +493,34 @@ class BuiltinPackTest {
         }
     }
 
+    @Test
+    void blockShadowsCompileAtEveryCount() throws Exception {
+        for (String count : java.util.List.of("0", "2", "4", "8")) {
+            PackCompiler.CompiledPack compiled = compile(Map.of("BLOCK_SHADOWS", count));
+            java.util.List<String> begin = compiled.beginPrograms().stream().map(PackCompiler.ComputeProgram::name).toList();
+            String deferred1 = compiled.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+                .orElseThrow().fragmentSource();
+            if (count.equals("0")) {
+                assertEquals(java.util.List.of("begin"), begin);
+                assertFalse(deferred1.contains("traceBlockLight"), "no tracing without block shadows");
+            } else {
+                assertEquals(java.util.List.of("begin", "begin1"), begin, "the light list for " + count);
+                assertArrayEquals(new int[] {16, 12, 16}, image(compiled, "light_list_img").size(1920, 1080));
+                assertEquals(ImageFormat.RGBA32UI, image(compiled, "light_list_img").format());
+                assertTrue(deferred1.contains("traceBlockLight"), "deferred1 traces " + count + " lights");
+            }
+        }
+        compile("minecraft:the_nether", Map.of("BLOCK_SHADOWS", "4"));
+        compile(Map.of("BLOCK_SHADOWS", "4", "LIGHT_RANGE", "64"));
+    }
+
+    @Test
+    void blockShadowsNeedColouredLight() throws Exception {
+        PackCompiler.CompiledPack off = compile(Map.of("BLOCK_SHADOWS", "4", "COLORED_LIGHT", "0"));
+        assertTrue(off.beginPrograms().isEmpty());
+        assertTrue(off.images().images().stream().noneMatch(i -> i.name().equals("light_list_img")));
+    }
+
     static int id(BlockProperties table, String block, Map<String, String> state) {
         return table.idFor("minecraft", block, state) - 10000;
     }

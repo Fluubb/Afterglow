@@ -33,6 +33,8 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // copy of the blocks around the camera that the mod fills from the level. LIGHT_RANGE is its width in blocks.
 #define COLORED_LIGHT 1 // [0 1]
 #define LIGHT_RANGE 128 // [64 96 128 192]
+// Sharp shadows from block light (lib/blockshadows.glsl): how many of the nearest lights each surface traces.
+#define BLOCK_SHADOWS 0 // [0 2 4 8]
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
 #if defined NETHER || defined END
 #undef SHADOWS
@@ -45,6 +47,9 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // Coloured light needs only the pack's images: it runs in every dimension, with or without shadows.
 #if COLORED_LIGHT == 1 && defined IRIS_FEATURE_CUSTOM_IMAGES
 #define COLORED_LIGHTING
+#endif
+#if BLOCK_SHADOWS > 0 && defined COLORED_LIGHTING
+#define BLOCK_SHADOWS_ON
 #endif
 #if defined BLOOM || defined AUTO_EXPOSURE
 /*

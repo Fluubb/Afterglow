@@ -5,6 +5,9 @@
 #if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
 #include "/lib/blocklight.glsl"
 #endif
+#if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
+#include "/lib/blockshadows.glsl"
+#endif
 #ifdef SHADOWS
 // Everything that casts (shadowtex0), opaque blocks only (shadowtex1), and the colour of the nearest caster.
 uniform sampler2D shadowtex0;
@@ -173,6 +176,18 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     warm = blockLightTint(viewPos, normal, warm, placed, heldLevel);
 #endif
     vec3 block = warm * pow(light.x, 2.6) * 1.6 * agLightMix.x;
+#if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
+    // Placed lights near the surface cast sharp shadows; what the flowing light brings round a corner keeps a quarter.
+    if (placed > 0.0) {
+        float visible;
+        vec3 through;
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(frameCounter % 64),
+            vec2(0.06711056, 0.00583715))));
+        blockShadow(mat3(gbufferModelViewInverse) * viewPos + gbufferModelViewInverse[3].xyz,
+            normalize(mat3(gbufferModelViewInverse) * normal), jitter, visible, through);
+        block *= through * (0.25 + 0.75 * visible);
+    }
+#endif
     // The least light anything gets, so the darkest caves are not quite black.
     vec3 floorLight = vec3(0.004 * agLightMix.y) + vec3(nightVision * 0.4);
 #if defined NETHER
