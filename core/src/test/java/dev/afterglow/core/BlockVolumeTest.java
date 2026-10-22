@@ -30,6 +30,23 @@ class BlockVolumeTest {
     }
 
     @Test
+    void theWindowIsCentredOnTheNearestSectionBoundary() {
+        assertEquals(-2, BlockVolume.windowStart(7, 4));
+        assertEquals(-1, BlockVolume.windowStart(8, 4));
+        assertEquals(-1, BlockVolume.windowStart(23, 4));
+        assertEquals(0, BlockVolume.windowStart(24, 4));
+        assertEquals(-3, BlockVolume.windowStart(-9, 4));
+        for (int block = -100; block <= 100; block++) {
+            for (int sections : new int[] {4, 6, 8, 12}) {
+                int start = BlockVolume.windowStart(block, sections) * 16;
+                int end = start + sections * 16;
+                assertTrue(block - start >= sections * 8 - 8 && end - block >= sections * 8 - 7,
+                    "camera " + block + " within 8 of the middle of " + start + ".." + end);
+            }
+        }
+    }
+
+    @Test
     void queuesTheWholeWindowFirstThenOnlyTheNewSlab() {
         BlockVolume volume = new BlockVolume(128, 64, 128);
         volume.moveTo(0, 0, 0);

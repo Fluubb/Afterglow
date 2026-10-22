@@ -91,6 +91,10 @@ public final class BlockVolumeFiller implements AutoCloseable {
         }
         // New images, or another level: everything in the window is written again.
         if (cellsImage != images || now != level) {
+            if (cellsImage == images) {
+                // The images still hold the last level's stamps: a section at the same coordinates would pass.
+                upload.forget(sectionsImage);
+            }
             images = cellsImage;
             level = now;
             volume.reset();

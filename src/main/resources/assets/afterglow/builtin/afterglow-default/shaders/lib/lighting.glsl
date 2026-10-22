@@ -173,25 +173,31 @@ vec3 shade(vec3 albedo, vec3 viewPos, vec3 normal, vec2 light, float sss, float 
     float held = float(max(heldBlockLightValue, heldBlockLightValue2));
     float placed = light.x;
     float heldLevel = clamp((held - length(viewPos)) / 15.0, 0.0, 1.0);
+#if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
+    // Placed lights near the surface cast sharp shadows: the placed light is cut to what the traced lights still give
+    // in a straight line, but never below a quarter as bright (0.59 of the level, as brightness goes with level^2.6:
+    // the flowing light brings some round a corner), and only as far as those lights are what lights the place; the
+    // held light is never shadowed.
+    if (placed > 0.0) {
+        float direct;
+        float reach;
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(frameCounter % 64),
+            vec2(0.06711056, 0.00583715))));
+        blockShadow(mat3(gbufferModelViewInverse) * viewPos + gbufferModelViewInverse[3].xyz,
+            normalize(mat3(gbufferModelViewInverse) * normal), jitter, direct, reach);
+        float shadowed = min(placed, max(direct, 0.59 * placed));
+        light.x = mix(placed, shadowed, smoothstep(placed - 0.1, placed, reach));
+    }
+#endif
     light.x = max(light.x, heldLevel);
     float up = dot(normal, normalize(upPosition)) * 0.5 + 0.5;
     vec3 warm = mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.62, 0.30), agBlockWarmth);
 #if defined COLORED_LIGHTING && defined BLOCK_LIGHT_READER
-    warm = blockLightTint(viewPos, normal, warm, placed, heldLevel);
-#endif
-    vec3 block = warm * pow(light.x, 2.6) * 1.6 * agLightMix.x;
-#if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
-    // Placed lights near the surface cast sharp shadows; what the flowing light brings round a corner keeps a quarter.
-    if (placed > 0.0) {
-        float visible;
-        vec3 through;
-        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(frameCounter % 64),
-            vec2(0.06711056, 0.00583715))));
-        blockShadow(mat3(gbufferModelViewInverse) * viewPos + gbufferModelViewInverse[3].xyz,
-            normalize(mat3(gbufferModelViewInverse) * normal), jitter, visible, through);
-        block *= through * (0.25 + 0.75 * visible);
+    if (light.x > 0.0) {
+        warm = blockLightTint(viewPos, normal, warm, placed, heldLevel);
     }
 #endif
+    vec3 block = warm * pow(light.x, 2.6) * 1.6 * agLightMix.x;
     // The least light anything gets, so the darkest caves are not quite black.
     vec3 floorLight = vec3(0.004 * agLightMix.y) + vec3(nightVision * 0.4);
 #if defined NETHER

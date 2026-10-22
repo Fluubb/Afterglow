@@ -7,7 +7,7 @@
 //   sections_img  one texel per 16x16x16 section: the stamp of the section held there now (blockStamp), 0 if none.
 // Both are a window of whole sections around the camera's section, kept toroidally: a world cell lives at its
 // coordinates modulo the size, so as the camera moves only the sections coming in are written, over those that left.
-// The window starts LIGHT_SIZE / 32 sections before the camera's section on each axis, as the mod's BlockVolume.
+// The window starts LIGHT_SIZE / 32 sections before the section boundary nearest the camera, as the mod's BlockVolume.
 // begin spreads light through it, one step a frame, into light_a_img on odd frames and light_b_img on even ones;
 // lightAt reads the one written this frame. Needs GLSL 430; defined only with COLORED_LIGHTING (lib/settings.glsl).
 #ifdef COLORED_LIGHTING
@@ -37,10 +37,11 @@ ivec3 positiveMod(ivec3 a, ivec3 b) {
     return a - b * ivec3(floor(vec3(a) / vec3(b)));
 }
 
-// The first world cell of the window, for a camera standing in the given block.
+// The first world cell of the window, for a camera standing in the given block: half the window before the section
+// boundary nearest it, as the mod's BlockVolume.windowStart.
 ivec3 windowStart(ivec3 cameraBlock) {
     ivec3 sections = LIGHT_SIZE / 16;
-    return ((cameraBlock >> 4) - sections / 2) * 16;
+    return (((cameraBlock + 8) >> 4) - sections / 2) * 16;
 }
 
 bool inWindow(ivec3 cell, ivec3 start) {
@@ -86,33 +87,28 @@ vec3 lightTexel(ivec3 texel) {
 }
 
 // The spread light at a surface, linear: read half a block in front of it along its normal (worldNormal, unit, in
-// world axes), blended between the eight nearest cells that are open and known, so no block edges show. weight is
-// how far the answer holds: 1 well inside the window, falling to 0 over its last 8 cells and where nothing is known.
+// world axes), blended between the eight nearest cells by the sampler, so no block edges show. Walls and cells not
+// known yet hold no light, so they only make the answer dimmer, never another colour, and the shading uses only its
+// colour. weight is how far the answer holds: 1 well inside the window, falling to 0 over its last 8 cells.
 vec3 lightAt(vec3 playerPos, vec3 worldNormal, out float weight) {
     vec3 cameraFract = cameraPosition - vec3(cameraPositionInt);
     // In cell-centre units: cell c's centre is at c + 0.5.
     vec3 p = playerPos + cameraFract + worldNormal * 0.5 - 0.5;
     ivec3 base = ivec3(floor(p)) + cameraPositionInt;
-    vec3 f = fract(p);
     ivec3 start = windowStart(cameraPositionInt);
-    vec3 sum = vec3(0.0);
-    float total = 0.0;
-    for (int i = 0; i < 8; i++) {
-        ivec3 corner = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-        ivec3 cell = base + corner;
-        vec3 w3 = mix(1.0 - f, f, vec3(corner));
-        float w = w3.x * w3.y * w3.z;
-        if (w <= 0.0 || !inWindow(cell, start) || !cellKnown(cell) || stopsLight(blockAt(cell))) {
-            continue;
-        }
-        sum += lightTexel(texelOf(cell)) * w;
-        total += w;
-    }
     vec3 centre = p + vec3(cameraPositionInt) + 0.5;
     vec3 fromEdge = min(centre - vec3(start), vec3(start + LIGHT_SIZE) - centre);
-    float edge = smoothstep(0.0, 8.0, min(fromEdge.x, min(fromEdge.y, fromEdge.z)));
-    weight = clamp(total * 2.0, 0.0, 1.0) * edge;
-    return total > 0.0 ? sum / total : vec3(0.0);
+    weight = smoothstep(0.0, 8.0, min(fromEdge.x, min(fromEdge.y, fromEdge.z)));
+    if (weight <= 0.0) {
+        return vec3(0.0);
+    }
+    ivec3 texel = texelOf(base);
+    if (any(equal(texel, LIGHT_SIZE - 1))) {
+        // The image wraps here but its sampler doesn't: the nearest cell alone.
+        return lightTexel(texelOf(ivec3(floor(p + 0.5)) + cameraPositionInt));
+    }
+    vec3 uv = (vec3(texel) + fract(p) + 0.5) / vec3(LIGHT_SIZE);
+    return (frameCounter % 2 == 0 ? texture(light_b_sampler, uv) : texture(light_a_sampler, uv)).rgb;
 }
 
 uniform int afterglowHeldBlockId;

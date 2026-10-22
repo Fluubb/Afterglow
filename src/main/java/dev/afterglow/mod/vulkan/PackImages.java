@@ -302,7 +302,6 @@ public final class PackImages implements AutoCloseable {
         vkUpdateDescriptorSets(device.vkDevice(), writes.flip(), null);
     }
 
-    /** Clears the images the pack asked to have cleared each frame. Outside any render pass. */
     /** The Vulkan image the pack declared under this name, in the general layout; 0 when there is none yet. */
     public long vkImage(String name) {
         for (ImageDirectives.Image image : directives.images()) {
@@ -313,6 +312,7 @@ public final class PackImages implements AutoCloseable {
         return 0;
     }
 
+    /** Clears the images the pack asked to have cleared each frame. Outside any render pass. */
     public void clearForFrame() {
         if (set == 0 || directives.images().stream().noneMatch(ImageDirectives.Image::clear)) {
             return;

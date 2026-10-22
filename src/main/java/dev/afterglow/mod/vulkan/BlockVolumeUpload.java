@@ -13,7 +13,9 @@ import org.lwjgl.util.vma.Vma;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
 import org.lwjgl.vulkan.VkBufferImageCopy;
+import org.lwjgl.vulkan.VkClearColorValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkImageSubresourceRange;
 
 /**
  * Puts the sections BlockVolumeFiller wrote this frame into the pack's cells and sections images, on the frame's own
@@ -69,6 +71,20 @@ public final class BlockVolumeUpload implements AutoCloseable {
             }
             vkCmdCopyBufferToImage(commands, buffer, cellsImage, VK_IMAGE_LAYOUT_GENERAL, cellCopies);
             vkCmdCopyBufferToImage(commands, buffer, sectionsImage, VK_IMAGE_LAYOUT_GENERAL, stampCopies);
+            VulkanExtras.barrier(commands);
+        }
+    }
+
+    /** Clears every stamp, so no section counts as written: for a new level, whose sections may share coordinates. */
+    public void forget(long sectionsImage) {
+        if (device == null) {
+            return;
+        }
+        VkCommandBuffer commands = VulkanExtras.commandBuffer();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VulkanExtras.barrier(commands);
+            vkCmdClearColorImage(commands, sectionsImage, VK_IMAGE_LAYOUT_GENERAL, VkClearColorValue.calloc(stack),
+                VkImageSubresourceRange.calloc(stack).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
             VulkanExtras.barrier(commands);
         }
     }

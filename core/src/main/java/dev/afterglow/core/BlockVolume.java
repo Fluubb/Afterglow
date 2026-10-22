@@ -8,8 +8,8 @@ import java.util.Set;
 
 /**
  * Which sections of the level the block volume (NativePasses.BlockVolumeRequest) holds, and which still need writing.
- * The volume is a window of whole sections around the camera's section: n = size / 16 sections along each axis,
- * from the camera's section less n / 2. A section lives at its coordinates modulo n (texelOf), so as the camera moves
+ * The volume is a window of whole sections around the camera: n = size / 16 sections along each axis, centred on
+ * the section boundary nearest the camera (windowStart), so the camera is never more than 8 blocks off its middle. A section lives at its coordinates modulo n (texelOf), so as the camera moves
  * only the sections entering the window are written, over the cells of the ones that left. A shader tells whether a
  * texel holds the section it wants by the stamp written beside it.
  *
@@ -58,14 +58,22 @@ public final class BlockVolume {
         return new int[] {Math.floorMod(sx, sizeX / 16), Math.floorMod(sy, sizeY / 16), Math.floorMod(sz, sizeZ / 16)};
     }
 
+    /**
+     * The first section of a window of the given number of sections along one axis, for a camera in the given block:
+     * half the sections before the section boundary nearest it. blocklight.glsl's windowStart is the same, in cells.
+     */
+    public static int windowStart(int cameraBlock, int sections) {
+        return ((cameraBlock + 8) >> 4) - sections / 2;
+    }
+
     /** Follows the camera, given as the block it is in; the sections that come into the window are queued. */
     public void moveTo(int cameraBlockX, int cameraBlockY, int cameraBlockZ) {
         int cx = cameraBlockX >> 4;
         int cy = cameraBlockY >> 4;
         int cz = cameraBlockZ >> 4;
-        int nx = cx - sectionsX / 2;
-        int ny = cy - sectionsY / 2;
-        int nz = cz - sectionsZ / 2;
+        int nx = windowStart(cameraBlockX, sectionsX);
+        int ny = windowStart(cameraBlockY, sectionsY);
+        int nz = windowStart(cameraBlockZ, sectionsZ);
         if (placed && nx == minX && ny == minY && nz == minZ) {
             return;
         }

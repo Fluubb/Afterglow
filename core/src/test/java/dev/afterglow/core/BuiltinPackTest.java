@@ -710,6 +710,15 @@ class BuiltinPackTest {
     }
 
     @Test
+    void thePackPlacesTheWindowAsTheModDoes() throws Exception {
+        // BlockVolume.windowStart and blocklight.glsl's windowStart must agree, or every stamp check fails.
+        String blocklight = java.nio.file.Files.readString(PACK.resolve("shaders/lib/blocklight.glsl"));
+        assertTrue(blocklight.contains("return (((cameraBlock + 8) >> 4) - sections / 2) * 16;"), "windowStart");
+        assertTrue(java.nio.file.Files.readString(Path.of("src/main/java/dev/afterglow/core/BlockVolume.java"))
+            .contains("return ((cameraBlock + 8) >> 4) - sections / 2;"), "BlockVolume.windowStart");
+    }
+
+    @Test
     void everyLightRangeCompiles() throws Exception {
         Map<String, int[]> sizes = Map.of("64", new int[] {64, 64, 64}, "96", new int[] {96, 64, 96},
             "128", new int[] {128, 96, 128}, "192", new int[] {192, 96, 192});
