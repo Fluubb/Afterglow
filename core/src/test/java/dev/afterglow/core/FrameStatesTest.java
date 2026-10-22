@@ -275,23 +275,33 @@ class FrameStatesTest {
 
     @Test
     void worldSecondsRunSmoothlyWithinATick() {
-        assertEquals(300.016f, FrameStates.smoothWorldSeconds(300.0f, 6000L, 0.016f), 1e-4f);
+        assertEquals(300.016f, FrameStates.smoothWorldSeconds(300.0, 6000L, 0.016f), 1e-4f);
     }
 
     @Test
     void worldSecondsHoldWhenTheClockStops() {
         // doDaylightCycle off: the tick never moves, so the clouds stay at most one tick ahead and then hold.
-        assertEquals(300.05f, FrameStates.smoothWorldSeconds(300.04f, 6000L, 0.016f), 1e-4f);
+        assertEquals(300.05f, FrameStates.smoothWorldSeconds(300.04, 6000L, 0.016f), 1e-4f);
     }
 
     @Test
     void worldSecondsJumpWithATimeCommand() {
-        assertEquals(900.0f, FrameStates.smoothWorldSeconds(300.0f, 18000L, 0.016f), 1e-4f);
-        assertEquals(150.0f, FrameStates.smoothWorldSeconds(300.0f, 3000L, 0.016f), 1e-4f);
+        assertEquals(900.0f, FrameStates.smoothWorldSeconds(300.0, 18000L, 0.016f), 1e-4f);
+        assertEquals(150.0f, FrameStates.smoothWorldSeconds(300.0, 3000L, 0.016f), 1e-4f);
     }
 
     @Test
     void worldSecondsRepeatEveryHundredDays() {
         assertEquals(300.0f, FrameStates.smoothWorldSeconds(null, 100L * 24000L + 6000L, 0.016f), 1e-4f);
+    }
+
+    @Test
+    void worldSecondsKeepEveryFrameLateInTheCycle() {
+        // Day 99 of the hundred: past 100 000 seconds, where a float can no longer add a 240 Hz frame.
+        double start = 99 * 1200.0 + 300.0;
+        long dayTime = 99L * 24000L + 6000L;
+        double t = FrameStates.smoothWorldSeconds(start, dayTime, 0.004f);
+        assertEquals(start + 0.004, t, 1e-6);
+        assertEquals(start + 0.008, FrameStates.smoothWorldSeconds(t, dayTime, 0.004f), 1e-6);
     }
 }

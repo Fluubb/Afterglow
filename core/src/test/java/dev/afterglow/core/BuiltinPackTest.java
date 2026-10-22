@@ -289,6 +289,29 @@ class BuiltinPackTest {
     }
 
     @Test
+    void fromInsideTheLayerRaysLeaveThroughTheTopWhenTheyMissTheBottom() throws Exception {
+        assertTrue(deferred1Source(Map.of()).contains("b.x >= 0.0 ? b.x : t.x"), "no clear band just below level");
+    }
+
+    @Test
+    void theMarchStepsFinelyNearTheEye() throws Exception {
+        // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
+        assertTrue(deferred1Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
+    }
+
+    @Test
+    void theWearMovesWithTheClouds() throws Exception {
+        assertTrue(deferred1Source(Map.of()).contains("(worldPos.xz + cloudWind()) / 96.0"), "wear drifts with its cells");
+    }
+
+    @Test
+    void reflectedCloudsAreLitLikeTheirBasesAndGreyInRain() throws Exception {
+        String water = compile(Map.of()).gbufferPrograms().stream().filter(p -> p.programName().equals("gbuffers_water"))
+            .findFirst().orElseThrow().fragmentSource();
+        assertTrue(water.contains("cloudBaseLight("), "the light of the bases the player sees, rain included");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {

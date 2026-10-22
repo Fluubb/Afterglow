@@ -51,7 +51,7 @@ float blockyDensity(vec3 worldPos, float detail, float stepSize) {
     float sd = r - length(max(vec2(r) - vec2(dx, dz), 0.0)) - inset;
     float density = smoothstep(0.0, 0.08, sd);
     if (detail > 0.0) {
-        density *= 1.0 - 0.25 * detail * texture2D(noisetex, worldPos.xz / 96.0 + worldPos.y / 64.0).g;
+        density *= 1.0 - 0.25 * detail * texture2D(noisetex, (worldPos.xz + cloudWind()) / 96.0 + worldPos.y / 64.0).g;
     }
     return mix(density, spread, far);
 }

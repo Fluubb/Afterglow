@@ -81,7 +81,7 @@ vec4 cloudsInReflection(vec3 viewDir) {
     if (density <= 0.0) {
         return vec4(0.0);
     }
-    vec3 color = (cloudSunLight() * 0.8 + cloudSkyLight() * 0.7) * agCloudTint;
+    vec3 color = cloudBaseLight() * agCloudTint;
     float alpha = density * 0.9;
     return vec4(cloudHaze(color * alpha, alpha, viewDir, t), alpha);
 #else

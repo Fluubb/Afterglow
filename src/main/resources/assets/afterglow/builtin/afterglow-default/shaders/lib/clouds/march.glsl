@@ -72,6 +72,12 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
         + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2;
 }
 
+// How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the
+// cloud round the eye keeps its cells while far reads spread out.
+float marchDistance(float start, float len, float u) {
+    return start + len * u * u;
+}
+
 // The clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short of
 // sceneDistance: premultiplied colour with the haze laid over it, and cover in alpha.
 vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
@@ -81,13 +87,17 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     }
     // Long paths through the layer (rays that graze it) get more steps, up to twice the level's.
     int n = int(min(2.0 * float(CLOUD_STEPS), max(float(CLOUD_STEPS), (end - span.x) / 24.0)));
-    float ds = (end - span.x) / float(n);
+    float len = end - span.x;
+    float jitter = cloudDither();
     vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    float t = span.x + ds * cloudDither();
     float T = 1.0;
     vec3 color = vec3(0.0);
     float distSum = 0.0;
     for (int i = 0; i < n; i++) {
+        float u = (float(i) + jitter) / float(n);
+        float t = marchDistance(span.x, len, u);
+        // This read's share of the path: the spacing of the reads round it.
+        float ds = len * 2.0 * max(u, 0.5 / float(n)) / float(n);
         vec3 p = onCurvedSky(cameraPosition + dir * t);
         float density = CLOUD_DENSITY(p, CLOUD_DETAIL, ds);
         if (density > 0.0) {
@@ -100,7 +110,6 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
                 break;
             }
         }
-        t += ds;
     }
     float alpha = 1.0 - T;
     if (alpha <= 0.0) {

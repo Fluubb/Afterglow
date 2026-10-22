@@ -35,7 +35,7 @@ public record FrameState(
     Matrix4fc shadowModelView, Matrix4fc shadowModelViewInverse, Matrix4fc shadowProjection, Matrix4fc shadowProjectionInverse,
     float afterglowDepthScale, float afterglowDepthOffset, float afterglowClipScale, float afterglowClipOffset,
     Matrix4fc afterglowViewBob, Matrix4fc afterglowViewBobInverse,
-    Vector2fc afterglowJitter, Matrix4fc afterglowUnjitteredProjection, float afterglowWorldSeconds,
+    Vector2fc afterglowJitter, Matrix4fc afterglowUnjitteredProjection, double afterglowWorldSeconds,
     GameValues game) {
 
     /** gl_Fog.scale: 1 / (end - start), and 0 when there is no distance between them. */

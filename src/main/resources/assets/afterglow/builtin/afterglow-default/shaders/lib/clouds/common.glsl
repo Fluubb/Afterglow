@@ -86,7 +86,8 @@ vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
         }
         span = vec2(t.x, b.x >= 0.0 ? b.x : t.y);
     } else {
-        span = vec2(0.0, dirY > 0.0 ? t.x : (b.x >= 0.0 ? b.x : t.y));
+        // Going down without meeting the bottom (just below level, the curve falls away): out through the top.
+        span = vec2(0.0, dirY > 0.0 ? t.x : (b.x >= 0.0 ? b.x : t.x));
     }
     if (span.y < 0.0 || span.x > 16000.0) {
         return vec2(-1.0);
@@ -122,6 +123,12 @@ vec3 cloudAfterglow(vec3 viewDir) {
     vec3 afterglow = mix(vec3(1.0, 0.5, 0.36), vec3(0.8, 0.24, 0.26), depth) * agSunTint * agSunStrength;
     float afterglowTime = smoothstep(-0.12, -0.04, h) * (1.0 - smoothstep(-0.01, 0.03, h));
     return afterglow * afterglowTime * agTwilight.z * (0.3 + 0.7 * sunSide * sunSide) * 0.3 * (1.0 - rainStrength);
+}
+
+// The light on the shaded bases of clouds with depth, which is what the player mostly sees of them from below:
+// for views of the clouds that are not marched (water). Rain greys it as it does the march.
+vec3 cloudBaseLight() {
+    return cloudSunLight() * 0.3 * (1.0 - 0.7 * rainStrength) + cloudSkyLight() * 0.5 * (1.0 - 0.25 * rainStrength);
 }
 
 // The haze between the eye and a cloud d blocks away, laid over the cloud's premultiplied colour and cover: the same

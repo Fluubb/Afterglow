@@ -88,17 +88,18 @@ public final class FrameStates {
      * after the clock's own reading, so it never runs ahead while the clock stands still (the daylight cycle off, the
      * game paused) and jumps to it when a command sets the time. It repeats every hundred days.
      */
-    public static float smoothWorldSeconds(Float previous, long dayTime, float frameSeconds) {
-        float tick = Math.floorMod(dayTime, WORLD_SECONDS_PERIOD) / 20f;
+    public static double smoothWorldSeconds(Double previous, long dayTime, float frameSeconds) {
+        // Kept in double: late in the hundred days a float cannot add one frame of a fast screen.
+        double tick = Math.floorMod(dayTime, WORLD_SECONDS_PERIOD) / 20.0;
         if (previous == null) {
             return tick;
         }
-        float next = previous + frameSeconds;
+        double next = previous + frameSeconds;
         // More than a second off the clock: the time was set. Go to it.
-        if (Math.abs(next - tick) > 1f) {
+        if (Math.abs(next - tick) > 1.0) {
             return tick;
         }
-        return Math.clamp(next, tick, tick + 0.05f);
+        return Math.clamp(next, tick, tick + 0.05);
     }
 
     static float ease(float previous, float target, float dt, float up, float down) {
