@@ -94,6 +94,36 @@ vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
     return vec2(span.x, min(span.y, 16000.0));
 }
 
+// The light of the sun (or the moon) on the clouds. They sit high, where the sunset light has crossed less air than
+// the light at the ground: less reddened, and still lit for a while after the sun has left the ground, glowing peach
+// over a land already in shade. A rose tint is in it at the golden hour, so they read warmer than the ground's gold.
+vec3 cloudSunLight() {
+    float h = sunHeight();
+    vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
+    sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), goldenHour());
+    return sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -h);
+}
+
+// The light of the open sky on the clouds, with most of its blue greyed out: blue under an orange-lit cloud reads as
+// purple.
+vec3 cloudSkyLight() {
+    vec3 skyLight = skyAmbient() * agSkyStrength;
+    return mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.4 + 0.5 * goldenHour());
+}
+
+// The afterglow: once the sun is below the horizon its last red light still reaches the clouds, from beneath. Their
+// bases burn crimson and rose over a land already in dusk, most of all on the sun's side of the sky, and the colour
+// deepens as the sun sinks; the same comes before sunrise. It is brief, gone by the time the sun is some four degrees
+// down. The Afterglow option (agTwilight.z) sets how strong it is.
+vec3 cloudAfterglow(vec3 viewDir) {
+    float h = sunHeight();
+    float sunSide = max(dot(viewDir, normalize(sunPosition)), 0.0);
+    float depth = clamp(-h / 0.12, 0.0, 1.0);
+    vec3 afterglow = mix(vec3(1.0, 0.5, 0.36), vec3(0.8, 0.24, 0.26), depth) * agSunTint * agSunStrength;
+    float afterglowTime = smoothstep(-0.12, -0.04, h) * (1.0 - smoothstep(-0.01, 0.03, h));
+    return afterglow * afterglowTime * agTwilight.z * (0.3 + 0.7 * sunSide * sunSide) * 0.3 * (1.0 - rainStrength);
+}
+
 // The haze between the eye and a cloud d blocks away, laid over the cloud's premultiplied colour and cover: the same
 // air as the land's haze, but thinning far more slowly, since the land's reaches full by the render distance.
 vec3 cloudHaze(vec3 premultiplied, float alpha, vec3 viewDir, float d) {

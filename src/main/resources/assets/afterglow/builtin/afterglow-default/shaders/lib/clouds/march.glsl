@@ -45,17 +45,31 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
     return tau * CLOUD_SIGMA * (1.0 + 0.5 * rainStrength);
 }
 
-// The light a bit of cloud at worldPos sends toward the eye, where it is this dense.
+// The light a bit of cloud at worldPos (its height above the curved ground in y) sends toward the eye, where it is
+// this dense.
 vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
     float tau = cloudDepthToSun(worldPos, toSun);
-    float h = sunHeight();
-    float gold = goldenHour();
-    vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
-    sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), gold);
-    vec3 sun = sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -h);
-    vec3 skyLight = skyAmbient() * agSkyStrength;
-    skyLight = mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.4 + 0.5 * gold);
-    return sun * exp(-tau) * (1.0 - rainStrength * 0.7) + skyLight * 0.6;
+    float v = clamp((worldPos.y - cloudAltitude()) / cloudDepth(), 0.0, 1.0);
+    float c = dot(viewDir, normalize(shadowLightPosition));
+    // Light that has bounced inside the cloud: three ever weaker, ever wider rounds (an approximation of the light
+    // scattered many times), each scattered mostly onward (silver edges toward the sun) and a little back.
+    float energy = 0.0;
+    for (int o = 0; o < 3; o++) {
+        float k = pow(0.5, float(o));
+        // Against light scattered evenly (1), so the edges toward the sun glow without blowing out.
+        float phase = mix(scatterPhase(c, 0.6 * k), scatterPhase(c, -0.3 * k), 0.3) * 12.566;
+        energy += k * exp(-tau * k) * phase;
+    }
+    // Dark just inside the sunlit edges, as real cumulus is (the powder effect).
+    float powder = 1.0 - exp(-2.0 * density * 6.0);
+    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+    return sun * energy * mix(1.0, powder, 0.6) * 0.9
+        // The sky lights the tops more than the bases.
+        + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)
+        // Light bounced up from the sunlit ground.
+        + sun * 0.06 * (1.0 - v)
+        // The afterglow burns on the bases.
+        + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2;
 }
 
 // The clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short of

@@ -270,6 +270,16 @@ class BuiltinPackTest {
     }
 
     @Test
+    void bothStylesShareTheCloudLight() throws Exception {
+        for (String style : java.util.List.of("2", "3")) {
+            String deferred1 = deferred1Source(Map.of("CLOUDS", style));
+            assertTrue(deferred1.contains("cloudSunLight("), "sun light shared, style " + style);
+            assertTrue(deferred1.contains("cloudAfterglow("), "afterglow shared, style " + style);
+        }
+        assertTrue(deferred1Source(Map.of()).contains("scatterPhase("), "Blocky scatters light by angle");
+    }
+
+    @Test
     void hasTheGbufferPrograms() throws Exception {
         compile(Map.of());
         for (String program : java.util.List.of("gbuffers_terrain", "gbuffers_entities", "gbuffers_basic")) {
