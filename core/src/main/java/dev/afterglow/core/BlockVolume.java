@@ -1,0 +1,145 @@
+package dev.afterglow.core;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Which sections of the level the block volume (NativePasses.BlockVolumeRequest) holds, and which still need writing.
+ * The volume is a window of whole sections around the camera's section: n = size / 16 sections along each axis,
+ * from the camera's section less n / 2. A section lives at its coordinates modulo n (texelOf), so as the camera moves
+ * only the sections entering the window are written, over the cells of the ones that left. A shader tells whether a
+ * texel holds the section it wants by the stamp written beside it.
+ *
+ * <p>Cells, one per block, as the pack reads them (r16ui): bits 0-7 the pack's id for the block (0 for none or an id
+ * above 255), bits 8-11 the light it gives (0-15), bit 12 set where it stops light.
+ */
+public final class BlockVolume {
+    private final int sectionsX;
+    private final int sectionsY;
+    private final int sectionsZ;
+    private final Set<Long> queue = new LinkedHashSet<>();
+    private boolean placed;
+    private int minX;
+    private int minY;
+    private int minZ;
+    private int centreX;
+    private int centreY;
+    private int centreZ;
+
+    /** sizeX, sizeY and sizeZ in cells, each a multiple of 16. */
+    public BlockVolume(int sizeX, int sizeY, int sizeZ) {
+        if (sizeX % 16 != 0 || sizeY % 16 != 0 || sizeZ % 16 != 0 || sizeX <= 0 || sizeY <= 0 || sizeZ <= 0) {
+            throw new IllegalArgumentException("a block volume is a whole number of sections each way");
+        }
+        sectionsX = sizeX / 16;
+        sectionsY = sizeY / 16;
+        sectionsZ = sizeZ / 16;
+    }
+
+    public static int cell(int packId, int emission, boolean opaque) {
+        int id = packId > 0 && packId <= 0xFF ? packId : 0;
+        return id | (Math.max(0, Math.min(15, emission)) << 8) | (opaque ? 1 << 12 : 0);
+    }
+
+    /** What a section's texel of the sections image holds once the section is written there; never 0. */
+    public static int stamp(int sx, int sy, int sz) {
+        return (1 << 31) | (sx & 0x7FF) | ((sz & 0x7FF) << 11) | ((sy & 0x1FF) << 22);
+    }
+
+    /** The texel of the sections image a section lives at; its cells start at 16 times that. */
+    public static int[] texelOf(int sx, int sy, int sz, int sizeX, int sizeY, int sizeZ) {
+        return new int[] {Math.floorMod(sx, sizeX / 16), Math.floorMod(sy, sizeY / 16), Math.floorMod(sz, sizeZ / 16)};
+    }
+
+    /** Follows the camera, given as the block it is in; the sections that come into the window are queued. */
+    public void moveTo(int cameraBlockX, int cameraBlockY, int cameraBlockZ) {
+        int cx = cameraBlockX >> 4;
+        int cy = cameraBlockY >> 4;
+        int cz = cameraBlockZ >> 4;
+        int nx = cx - sectionsX / 2;
+        int ny = cy - sectionsY / 2;
+        int nz = cz - sectionsZ / 2;
+        if (placed && nx == minX && ny == minY && nz == minZ) {
+            return;
+        }
+        for (int x = nx; x < nx + sectionsX; x++) {
+            for (int y = ny; y < ny + sectionsY; y++) {
+                for (int z = nz; z < nz + sectionsZ; z++) {
+                    if (!placed || !inside(x, y, z)) {
+                        queue.add(pack(x, y, z));
+                    }
+                }
+            }
+        }
+        placed = true;
+        minX = nx;
+        minY = ny;
+        minZ = nz;
+        centreX = cx;
+        centreY = cy;
+        centreZ = cz;
+    }
+
+    /** A block in this section changed, or the section came in from the server. */
+    public void sectionChanged(int sx, int sy, int sz) {
+        if (placed && inside(sx, sy, sz)) {
+            queue.add(pack(sx, sy, sz));
+        }
+    }
+
+    /** The section's chunk was dropped: it is written again, as empty, since the level no longer has it. */
+    public void sectionUnloaded(int sx, int sy, int sz) {
+        sectionChanged(sx, sy, sz);
+    }
+
+    /** Up to max queued sections still in the window, nearest the camera first, taken off the queue. */
+    public List<int[]> nextSections(int max) {
+        queue.removeIf(key -> !inside(unpackX(key), unpackY(key), unpackZ(key)));
+        List<int[]> all = new ArrayList<>(queue.size());
+        for (long key : queue) {
+            all.add(new int[] {unpackX(key), unpackY(key), unpackZ(key)});
+        }
+        all.sort(Comparator.comparingInt(s -> distance(s[0], s[1], s[2])));
+        List<int[]> taken = all.subList(0, Math.min(max, all.size()));
+        for (int[] s : taken) {
+            queue.remove(pack(s[0], s[1], s[2]));
+        }
+        return new ArrayList<>(taken);
+    }
+
+    public int queued() {
+        queue.removeIf(key -> !inside(unpackX(key), unpackY(key), unpackZ(key)));
+        return queue.size();
+    }
+
+    private boolean inside(int x, int y, int z) {
+        return x >= minX && x < minX + sectionsX && y >= minY && y < minY + sectionsY && z >= minZ && z < minZ + sectionsZ;
+    }
+
+    private int distance(int x, int y, int z) {
+        int dx = x - centreX;
+        int dy = y - centreY;
+        int dz = z - centreZ;
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    // Section coordinates in 21 bits each, as the game's own section keys allow.
+    private static long pack(int x, int y, int z) {
+        return ((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (z & 0x1FFFFF);
+    }
+
+    private static int unpackX(long key) {
+        return (int) (key << 1 >> 43);
+    }
+
+    private static int unpackY(long key) {
+        return (int) (key << 22 >> 43);
+    }
+
+    private static int unpackZ(long key) {
+        return (int) (key << 43 >> 43);
+    }
+}
