@@ -145,7 +145,8 @@ Default is kept in `config/afterglow.json` and Iris keeps its own choice for Ope
 
 What it draws: sun and moon light with soft shadows (sharp where an object meets the ground, softer further from it,
 from the High preset up), sky light that falls off under cover, sunlight bounced off the ground, light through leaves,
-light from a block the player holds, a round sun with a glow, a sunset that reddens the low sky, its own drifting
+light from a block the player holds, coloured light from torches, lanterns, lava and other lights that flows round
+blocks and through stained glass, with sharp shadows from them (Light Range grows from Potato to High), a round sun with a glow, a sunset that reddens the low sky, its own drifting
 clouds, light shafts, ambient occlusion, water with drifting waves of layered noise that deepens with depth and glints
 in the sun, whose waves run with the current where it flows and calm into a mirror far away, with foam at its edges
 and lines of foam washing in to the shore, rings where rain falls on it, the sky and clouds and (by screen-space rays

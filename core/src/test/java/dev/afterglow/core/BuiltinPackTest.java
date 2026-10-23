@@ -366,6 +366,20 @@ class BuiltinPackTest {
     }
 
     @Test
+    void presetsCarryTheMeasuredLightSettings() throws Exception {
+        // Task 9's 1080p measurements: the largest Light Range within 10% of each preset's frame in a torch-lit cave,
+        // and Block Shadows within 20% (spec, Results).
+        PackScreens screens = PackScreens.parse(properties());
+        Map<String, String> range = Map.of("POTATO", "64", "LOW", "96", "MEDIUM", "128", "HIGH", "192", "ULTRA", "192");
+        for (String preset : PRESETS) {
+            Map<String, String> profile = screens.profile(preset);
+            assertEquals("1", profile.get("COLORED_LIGHT"), preset);
+            assertEquals(range.get(preset), profile.get("LIGHT_RANGE"), preset);
+            assertEquals("4", profile.get("BLOCK_SHADOWS"), preset);
+        }
+    }
+
+    @Test
     void theMarchHasACappedNumberOfSteps() throws Exception {
         // A ray that grazes the layer crosses thousands of blocks of it: the step count is capped, not set by the length.
         assertTrue(deferred1Source(Map.of("CLOUD_QUALITY", "4")).contains("min(2.0 * float(CLOUD_STEPS)"),
@@ -666,9 +680,12 @@ class BuiltinPackTest {
 
     @Test
     void colouredLightRunsInEveryDimensionAndWithoutShadows() throws Exception {
-        java.util.List<PackCompiler.CompiledPack> packs = java.util.List.of(compile(Map.of()),
-            compile("minecraft:the_nether", Map.of()), compile("minecraft:the_end", Map.of()),
-            compile(Map.of("SHADOWS", "false")), compile(PackScreens.parse(properties()).profile("POTATO")));
+        Map<String, String> plain = Map.of("LIGHT_RANGE", "128", "BLOCK_SHADOWS", "0");
+        Map<String, String> potato = new java.util.HashMap<>(PackScreens.parse(properties()).profile("POTATO"));
+        potato.putAll(plain);
+        java.util.List<PackCompiler.CompiledPack> packs = java.util.List.of(compile(plain),
+            compile("minecraft:the_nether", plain), compile("minecraft:the_end", plain),
+            compile(Map.of("SHADOWS", "false", "LIGHT_RANGE", "128", "BLOCK_SHADOWS", "0")), compile(potato));
         for (PackCompiler.CompiledPack compiled : packs) {
             assertEquals(java.util.List.of("begin"), compiled.beginPrograms().stream()
                 .map(PackCompiler.ComputeProgram::name).toList());
@@ -753,7 +770,7 @@ class BuiltinPackTest {
     @Test
     void blockShadowsCompileAtEveryCount() throws Exception {
         for (String count : java.util.List.of("0", "2", "4")) {
-            PackCompiler.CompiledPack compiled = compile(Map.of("BLOCK_SHADOWS", count));
+            PackCompiler.CompiledPack compiled = compile(Map.of("BLOCK_SHADOWS", count, "LIGHT_RANGE", "128"));
             java.util.List<String> begin = compiled.beginPrograms().stream().map(PackCompiler.ComputeProgram::name).toList();
             String deferred1 = compiled.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
                 .orElseThrow().fragmentSource();

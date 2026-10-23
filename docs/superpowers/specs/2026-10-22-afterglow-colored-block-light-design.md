@@ -222,3 +222,31 @@ work, which changes `lib/lighting.glsl` `shade()`.
 - The region size, N, ray length and jitter scheme for the sharp shadows, and how they blend with the flood fill.
 - The material id numbering and how existing `MAT_LIGHT` uses are adapted.
 - Names of options, uniforms and the possible new preset.
+
+## Results (2026-10-23)
+
+Measured with `meas.py` in the SDD ledger: 1080p, Sodium + Lithium, 2000-frame windows (the third one), standing
+still. Cave = a closed stone room at -62..-42 26..34 -98..-78 lit by three torches, a lantern and a soul lantern,
+with two pillars. Out = noon by the lake. GPU frame and CPU frame (the real frame time) in microseconds. Each figure
+is one run; repeats differ by up to about 5%.
+
+| Preset | View | Off | Coloured light (Range) | + Block Shadows 4 | Set |
+|---|---|---|---|---|---|
+| Potato | cave | 944 / 1473 | 1001 / 1523 (64): +6% / +3% | 1302 at 128: +15% over colour | 64, shadows 4 |
+| Low | cave | 2262 / 2508 | 2349 / 2554 (96): +4% / +2% | 2602: +11% | 96, shadows 4 |
+| Medium | cave | 3732 / 3887 | 3901 / 4069 (128): +4.5% / +5% | 4315: +11% | 128, shadows 4 |
+| High | cave | 5417 / 5561 | 5639 / 5768 (128): +4%; 192 about +7% | 6464 at 192: about +11% | 192, shadows 4 |
+| Ultra | cave | 7968 / 8087 | 8123 / 8262 (128): +2%; 192 about +4% | 8873 at 192: about +9% | 192, shadows 4 |
+
+- Range 128 at Potato was +20% GPU (1134), and at Low +10.1%; hence 64 and 96.
+- Block Shadows 2 and 4 now cost the same (each surface stops at the first light that is seen), so every preset
+  takes 4. Before begin2 gathered each region's lights once, shadows 2 cost 724 us at Potato and about 1.3 ms at
+  Low/Medium, and 8 cost 3.75 ms at Medium; 8 was dropped.
+- Outdoors at noon coloured light costs more than the cave view's figures suggest: GPU +13% Potato (128),
+  +14% Low (96), +7% Medium, +5% High, +2.5% Ultra. Part of it is water and other forward-shaded surfaces reading the
+  light, part a fixed cost of the begin dispatch and its barrier (100-150 us at Range 128, about 25 us at 64, even
+  with an empty begin shader). At Low most of the extra is idle GPU time between passes, not any pass, and it is
+  not yet explained.
+- The filling costs nothing standing still once the window is full (slowest fill 22 us; `-Dafterglow.blockVolumeStats`).
+  Moving, a warmed full refill peaks at 290-318 us of render-thread time (Task 5), within the 0.3 ms limit.
+- No preset needed a level above Ultra.

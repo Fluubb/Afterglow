@@ -41,9 +41,9 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // Coloured block light (lib/blocklight.glsl): light that takes its source's colour and flows round blocks, through a
 // copy of the blocks around the camera that the mod fills from the level. LIGHT_RANGE is its width in blocks.
 #define COLORED_LIGHT 1 // [0 1]
-#define LIGHT_RANGE 128 // [64 96 128 192]
+#define LIGHT_RANGE 192 // [64 96 128 192]
 // Sharp shadows from block light (lib/blockshadows.glsl): how many of the nearest lights each surface traces.
-#define BLOCK_SHADOWS 0 // [0 2 4]
+#define BLOCK_SHADOWS 4 // [0 2 4]
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
 #if defined NETHER || defined END
 #undef SHADOWS
