@@ -41,10 +41,11 @@ void main() {
     vec4 current = imageLoad(cloud_raw_img, texel);
     float currentD = imageLoad(cloud_rawd_img, texel).r;
     // What this frame's march found round the texel, where it saw the clouds: the least and most of each channel, and
-    // the nearest cloud.
+    // the nearest and farthest cloud.
     vec4 lo = vec4(1e9);
     vec4 hi = vec4(-1e9);
     float nearest = 1e6;
+    float farthest = 0.0;
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             ivec2 t = clamp(texel + ivec2(x, y), ivec2(0), size - 1);
@@ -56,6 +57,9 @@ void main() {
             lo = min(lo, c);
             hi = max(hi, c);
             nearest = min(nearest, d);
+            if (cloudHasDistance(d)) {
+                farthest = max(farthest, d);
+            }
         }
     }
 
@@ -75,6 +79,12 @@ void main() {
                           : texelFetch(cloud_histd0_sampler, nearestTexel, 0).r;
     if (any(isnan(history)) || any(isinf(history))) {
         reset = true;
+    }
+    // The history's distance is held to what the march found round the texel too, as its colour is. Moving, a texel
+    // below a ridge takes its history from beside the ridge, where the cloud seen lies far beyond it, and that
+    // distance would keep coming back: deferred1 would take the cloud for one behind the ridge and lay none over it.
+    if (cloudHasDistance(historyD) && cloudHasDistance(nearest)) {
+        historyD = clamp(historyD, nearest, farthest);
     }
 
     vec4 result;
