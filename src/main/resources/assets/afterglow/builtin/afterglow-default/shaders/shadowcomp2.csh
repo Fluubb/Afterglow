@@ -19,7 +19,8 @@ uniform uimage2D cloud_flags_img;
 #endif
 #ifdef CLOUD_GROUND
 uniform uimage2D cloud_ground_img;
-uniform sampler2D shadowtex1;
+// With the water in it: a lake's surface is the ground the low mountain cloud lies over, not its floor.
+uniform sampler2D shadowtex0;
 uniform mat4 shadowProjectionInverse;
 uniform mat4 shadowModelViewInverse;
 
@@ -37,7 +38,7 @@ void main() {
 #endif
 #ifdef CLOUD_GROUND
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy) * (shadowMapResolution / 512);
-    float depth = texelFetch(shadowtex1, texel, 0).r;
+    float depth = texelFetch(shadowtex0, texel, 0).r;
     if (depth >= 0.9999) {
         return;
     }

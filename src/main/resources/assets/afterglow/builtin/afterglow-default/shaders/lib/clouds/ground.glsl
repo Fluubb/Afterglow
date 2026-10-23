@@ -2,16 +2,16 @@
 #define CLOUDS_GROUND_GLSL
 // The ground under the clouds near the player, so Cumulus clouds part round mountains and tall builds that reach into
 // them instead of swallowing them. shadowcomp2 finds it again every frame from the shadow map: each texel of
-// cloud_ground_img holds the highest block top the shadow map saw in its 2x2 columns, plus 64 (0: nothing seen). The
-// texels wrap round the world (column modulo the map's size), so the map covers 128 blocks each way round the camera,
-// about as far as the shadow map reaches. shadowcomp3 holds it from frame to frame in cloud_held_img (a top rises at
+// cloud_ground_img holds the highest block top the shadow map saw in its 4x4 columns, plus 64 (0: nothing seen). The
+// texels wrap round the world (column modulo the map's size), so the map covers 256 blocks each way round the camera
+// (past the shadow map's reach, the land the camera sees fills it in), far enough for the low mountain cloud. shadowcomp3 holds it from frame to frame in cloud_held_img (a top rises at
 // once and sinks over a few seconds, so the shadow map moving does not make it flicker), shadowcomp4 and 5 widen each
 // top by the gap's reach, and shadowcomp6 and 7 soften it into cloud_smooth_img, which the clouds read.
 // Defined only with CLOUD_GROUND (lib/settings.glsl). Needs GLSL 430.
 #ifdef CLOUD_GROUND
 // Texels each way, and blocks to a texel.
 const float CLOUD_GROUND_SIZE = 128.0;
-const float CLOUD_GROUND_CELL = 2.0;
+const float CLOUD_GROUND_CELL = 4.0;
 // How far round the camera the map holds each column, in blocks: half its repeat. A column further out shares its
 // texel with one on the far side of the camera.
 const float CLOUD_GROUND_HALF = CLOUD_GROUND_SIZE * CLOUD_GROUND_CELL * 0.5;
@@ -20,7 +20,7 @@ ivec2 cloudGroundTexel(vec2 xz) {
     return ivec2(mod(floor(xz / CLOUD_GROUND_CELL), CLOUD_GROUND_SIZE));
 }
 
-// The world column (in texels, two blocks each) that texel t of the map holds now: of all the columns sharing it,
+// The world column (in texels, four blocks each) that texel t of the map holds now: of all the columns sharing it,
 // the one in the window round the camera.
 ivec2 cloudGroundColumn(ivec2 t) {
     ivec2 start = ivec2(floor(cameraPosition.xz / CLOUD_GROUND_CELL)) - ivec2(int(CLOUD_GROUND_SIZE) / 2);

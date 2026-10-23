@@ -5,7 +5,8 @@
 // between biomes; the slopes decide where it forms), from the evening through the dawn (mountainMorning, in
 // lib/clouds/cumulus.glsl), and only in clear weather. deferred1_a marches it where each ray crosses the heights it
 // forms at, over the ground the clouds part round (the held ground map, lib/clouds/ground.glsl), so it is seen from
-// below against the sky as well as from above. It keeps to that map, about 128 blocks round the camera, and fades
+// below against the sky as well as from above, and thins away within about a hundred blocks of the camera, so it is
+// a distant sight that is never walked into. It keeps to that map, about 256 blocks round the camera, and fades
 // out toward its edge: beyond it the ground is not known (and reaching farther cost Medium more than its budget
 // allows, the second give-way agreed for C4). Lit like the rest, through its own cloud only. Needs CLOUD_GROUND and
 // march.glsl.
@@ -32,7 +33,7 @@ float mountainLevel() {
 }
 
 // How steep the ground is round a world column: its rise per block, from the softened map (lib/clouds/ground.glsl)
-// four blocks to each side, so it changes smoothly from column to column. A side where nothing was seen counts as level.
+// two texels to each side, so it changes smoothly from column to column. A side where nothing was seen counts as level.
 float mountainSteepness(vec2 xz) {
     ivec2 t = cloudGroundTexel(xz);
     int m = int(CLOUD_GROUND_SIZE) - 1;
@@ -45,7 +46,7 @@ float mountainSteepness(vec2 xz) {
     w = w < -100.0 ? c : w;
     n = n < -100.0 ? c : n;
     s = s < -100.0 ? c : s;
-    return length(vec2(e - w, n - s)) / 8.0;
+    return length(vec2(e - w, n - s)) / (4.0 * CLOUD_GROUND_CELL);
 }
 
 // How much mountain cloud there is at a world point whose ground (or treetops) lie at height ground, on land this
@@ -132,16 +133,18 @@ vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float 
     }
     if (leave > enter) {
         marched = true;
-        float ds = (leave - enter) / 8.0;
-        for (int i = 0; i < 8; i++) {
+        float ds = (leave - enter) / 10.0;
+        for (int i = 0; i < 10; i++) {
             float t = enter + (float(i) + jitter) * ds;
             vec3 p = cameraPosition + dir * t;
             vec2 rel = p.xz - cameraPosition.xz;
             // The band thins out toward the map's edge.
             float inMap = 1.0 - smoothstep(reach - 24.0, reach, max(abs(rel.x), abs(rel.y)));
             float held = mountainGroundHeld(p.xz);
-            if (held > -100.0) {
-                mountainStep(viewDir, p, t, held, mountainSteepness(p.xz), inMap, ds, T, color, distSum);
+            // A distant sight: it thins away as it comes near, so it is never walked into.
+            float far = smoothstep(48.0, 112.0, t);
+            if (held > -100.0 && far > 0.0) {
+                mountainStep(viewDir, p, t, held, mountainSteepness(p.xz), inMap * far, ds, T, color, distSum);
             }
         }
     }
