@@ -22,12 +22,13 @@ float cumulusTime() {
 }
 
 // The slow noise the whole cloud field follows at a point (wind included): x how much it grows towers, y a broad
-// swing in how cloudy the sky is, so the clouds gather in some parts of the sky and thin in others.
-vec2 cumulusField(vec2 xz) {
+// swing in how cloudy the sky is, so the clouds gather in some parts of the sky and thin in others, z which region of
+// the noise volume the shapes there are read from (cumulusRegion).
+vec3 cumulusField(vec2 xz) {
     vec4 n = texture2D(noisetex, (xz + cloudWind()) / (32000.0 * agCumulus.x));
     // Tower Amount (agCumulus.y) moves where the towers start: 0 none, 1 about a third of the world, 2 nearly all.
     float t = 1.0 - 0.45 * agCumulus.y;
-    return vec2(smoothstep(t - 0.12, t + 0.12, n.r), n.g - 0.5);
+    return vec3(smoothstep(t - 0.12, t + 0.12, n.r), n.g - 0.5, n.b);
 }
 
 float cumulusTowers(vec2 xz) {
@@ -35,19 +36,45 @@ float cumulusTowers(vec2 xz) {
 }
 
 // The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
-// (Tower Height, agCumulus.z), half as tall again in a thunderstorm.
-float cumulusTop(float towers) {
-    return mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
+// (Tower Height, agCumulus.z), half as tall again in a thunderstorm. A noise a few clouds wide, drifting with them,
+// raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling.
+float cumulusTop(float towers, vec2 xz) {
+    float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
+    float vary = texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
+    return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
 
-// The top of the tallest tower there can be, for the layer the march goes through.
+// The top of the tallest tower there can be, for the layer the march goes through (the most cumulusTop raises it).
 float cumulusLayerTop() {
-    return cloudAltitude() + max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
+    return cloudAltitude() + 1.15 * max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
 }
 
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
 float cumulusHeightIn(vec3 worldPos) {
-    return clamp((worldPos.y - cloudAltitude()) / cumulusTop(cumulusTowers(worldPos.xz)), 0.0, 1.0);
+    return clamp((worldPos.y - cloudAltitude()) / cumulusTop(cumulusTowers(worldPos.xz), worldPos.xz), 0.0, 1.0);
+}
+
+// The region of the noise volume a part of the sky reads, from the field's z: the sky is cut into bands at 8 levels
+// of it, a few hundred blocks across, and each band reads the volume turned about the vertical and shifted, so the
+// billows' repeat never lines up from one band to the next. x: the band; y: how far to blend toward the next band's
+// read, over only the last quarter before the border, so most of the sky reads one volume at its full contrast.
+vec2 cumulusRegion(float fieldZ) {
+    float r = clamp(fieldZ, 0.0, 1.0) * 8.0;
+    float k = floor(r);
+    return vec2(k, smoothstep(0.75, 1.0, r - k));
+}
+
+// The volume coordinate c (in billow cells) as band k reads it: turned by the golden angle per band and shifted.
+vec3 cumulusRegionRead(vec3 c, float k) {
+    float a = k * 2.39996;
+    float s = sin(a);
+    float co = cos(a);
+    return vec3(co * c.x - s * c.z, c.y, s * c.x + co * c.z) + fract(k * vec3(0.618034, 0.414214, 0.732051)) * 8.0;
+}
+
+// Two reads mixed with the contrast of one: mixed plainly, the shapes would thin along the borders.
+vec4 cumulusRegionBlend(vec4 a, vec4 b, float w) {
+    return clamp((mix(a, b, w) - 0.5) * inversesqrt(w * w + (1.0 - w) * (1.0 - w)) + 0.5, 0.0, 1.0);
 }
 
 // The noise volume, from the pack's 2D noise: c is in units of the billows' cell (32 to a tile of noisetex). The
@@ -72,23 +99,24 @@ vec4 cumulusNoise2D(vec3 c) {
 }
 
 #if defined CUMULUS_NOISE_3D && !defined CLOUDS_NO_MARCH
-// The volume shadowcomp1 bakes: 4 billow cells to a 64-texel tile, stored 65 wide so a clamped read still repeats.
+// The volume shadowcomp1 bakes: 8 billow cells to a 128-texel tile (768 blocks at Cumulus Size 1), stored 129 wide so
+// a clamped read still repeats.
 uniform sampler3D cloud_noise_sampler;
 
 vec3 cumulusVolumeAt(vec3 c) {
-    return (0.5 + fract(c / 4.0) * 64.0) / 65.0;
+    return (0.5 + fract(c / 8.0) * 128.0) / 129.0;
 }
 
-float cumulusBase(vec3 c) {
+float cumulusBaseAt(vec3 c) {
     return texture3D(cloud_noise_sampler, cumulusVolumeAt(c)).r;
 }
 
-vec4 cumulusNoise(vec3 c) {
+vec4 cumulusNoiseAt(vec3 c) {
     return texture3D(cloud_noise_sampler, cumulusVolumeAt(c));
 }
 #else
 // The billows alone, for the light's reads toward the sun and wide steps.
-float cumulusBase(vec3 c) {
+float cumulusBaseAt(vec3 c) {
     float z = c.y * 4.0;
     float iz = floor(z);
     float fz = z - iz;
@@ -98,10 +126,27 @@ float cumulusBase(vec3 c) {
                texture2D(noisetex, uv + vec2(23.0, 29.0) * mod(iz + 1.0, 128.0) / 256.0).r, fz);
 }
 
-vec4 cumulusNoise(vec3 c) {
+vec4 cumulusNoiseAt(vec3 c) {
     return cumulusNoise2D(c);
 }
 #endif
+
+// The billows at c (in billow cells) as the sky's region reads them (cumulusRegion), blended across its border.
+float cumulusBase(vec3 c, vec2 region) {
+    float v = cumulusBaseAt(cumulusRegionRead(c, region.x));
+    if (region.y > 0.0) {
+        v = cumulusRegionBlend(vec4(v), vec4(cumulusBaseAt(cumulusRegionRead(c, region.x + 1.0))), region.y).x;
+    }
+    return v;
+}
+
+vec4 cumulusNoise(vec3 c, vec2 region) {
+    vec4 v = cumulusNoiseAt(cumulusRegionRead(c, region.x));
+    if (region.y > 0.0) {
+        v = cumulusRegionBlend(v, cumulusNoiseAt(cumulusRegionRead(c, region.x + 1.0)), region.y);
+    }
+    return v;
+}
 
 // A hash of a number, 0..1.
 float cumulusHash(float n) {
@@ -135,9 +180,9 @@ vec3 cloudLightning(vec3 worldPos) {
 // hit or missed from one read to the next (bands when turning), so each part of the shape gives way to its average
 // as the reads spread past it, the wear first, then the puffs, then the towers.
 float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
-    vec2 field = cumulusField(worldPos.xz);
+    vec3 field = cumulusField(worldPos.xz);
     float towers = field.x;
-    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers);
+    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, worldPos.xz);
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
@@ -161,10 +206,11 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // pull in as they rise instead of standing as one outline drawn upward.
     // Puff-sized billows everywhere; where towers grow, a column four times as wide carries them, so a tower's sides
     // bulge with billows of their own instead of rising as smooth walls.
-    float billows = mix(cumulusBase(p / feature), 0.5, puffFade);
+    vec2 region = cumulusRegion(field.z);
+    float billows = mix(cumulusBase(p / feature, region), 0.5, puffFade);
     float base = billows;
     if (towers > 0.001) {
-        float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature)), 0.5, towerFade);
+        float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
         base = mix(billows, 0.6 * column + 0.4 * billows, towers);
     }
     // Reads further apart than the billows see the share of the sky they cover, not single billows. The noise's spread
@@ -174,6 +220,9 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float keep = 1.0 - mix(puffFade, towerFade, towers);
     float spread = sqrt(0.0693 - 0.0597 * keep * keep);
     float density = smoothstep(threshold - spread, threshold + spread, base);
+    // Thinned away over the top fifth of the local top, so even the densest billows round off before it instead of
+    // being cut flat there.
+    density *= 1.0 - smoothstep(0.8, 1.0, h);
     if (density <= 0.0) {
         return 0.0;
     }
@@ -186,7 +235,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // Wear: the edges eaten into billows, more toward the base (wispy undersides) than at the head. It rises through
     // the cloud with the boiling. Each octave gives way when the reads spread past half its size.
     vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
-    vec4 n = cumulusNoise(q);
+    vec4 n = cumulusNoise(q, region);
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
     float wear = w * 0.85 * detail * mix(1.0, 0.7, h);

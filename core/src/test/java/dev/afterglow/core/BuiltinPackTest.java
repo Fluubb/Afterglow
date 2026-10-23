@@ -338,6 +338,16 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusTopsFadeAndTheVolumeIsLarger() throws Exception {
+        String cumulus = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(cumulus.contains("1.0 - smoothstep(0.8, 1.0, h)"), "tops fade out");
+        assertTrue(cumulus.contains("cumulusRegionRead("), "reads vary by region");
+        ImageDirectives.Image volume = compile(Map.of("CLOUDS", "4")).images().images().stream()
+            .filter(i -> i.name().equals("cloud_noise_img")).findFirst().orElseThrow();
+        assertArrayEquals(new int[] {129, 129, 129}, volume.size(1920, 1080));
+    }
+
+    @Test
     void cumulusIsMarchedAtLowResolutionWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),

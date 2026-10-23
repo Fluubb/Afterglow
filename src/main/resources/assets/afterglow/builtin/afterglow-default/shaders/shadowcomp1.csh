@@ -2,17 +2,18 @@
 // Bakes the noise Cumulus clouds are shaped from (lib/clouds/cumulus.glsl) into a 3D pack image, once: while the flag
 // image still holds 0, which a new image does (the pack loaded, or the screen resized). shadowcomp2 sets the flag
 // after this has run, so no part of the volume sees it early and skips its share.
-//   r     the billows: value noise, 4 cells to a tile and two finer octaves, made a little lumpier by cellular noise;
-//   g b a the wear: inverted cellular noise (1 at a cell's centre) at 8, 16 and 32 cells to a tile, each with two
+//   r     the billows: value noise, 8 cells to a tile and two finer octaves, made a little lumpier by cellular noise;
+//   g b a the wear: inverted cellular noise (1 at a cell's centre) at 16, 32 and 64 cells to a tile, each with two
 //         finer octaves.
-// The tile is 64 texels each way. The image is 65: texel 64 holds texel 0 again, since pack images are read clamped to
-// their edge, so a read between texel 63 and 64 blends across the seam as a repeating tile should.
+// The tile is 128 texels each way. The image is 129: texel 128 holds texel 0 again, since pack images are read clamped
+// to their edge, so a read between texel 127 and 128 blends across the seam as a repeating tile should.
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 
 layout (local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
-// 65 / 4 each way, rounded up.
-const ivec3 workGroups = ivec3(17, 17, 17);
+// Each invocation bakes a block of 4 texels each way, so after the bake the frames that only find the flag set start
+// few groups: 129 / 16 each way, rounded up.
+const ivec3 workGroups = ivec3(9, 9, 9);
 
 #ifdef CUMULUS_NOISE_3D
 uniform image3D cloud_noise_img;
@@ -66,17 +67,21 @@ float cellularFbm(vec3 x, int cells) {
 }
 
 void main() {
-    ivec3 texel = ivec3(gl_GlobalInvocationID);
-    if (any(greaterThanEqual(texel, ivec3(65)))) {
-        return;
-    }
     if (imageLoad(cloud_flags_img, ivec2(0)).r != 0u) {
         return;
     }
-    vec3 x = vec3(texel % 64) / 64.0;
-    float billows = valueNoise(x * 4.0, 4) * 0.5714 + valueNoise(x * 8.0, 8) * 0.2857 + valueNoise(x * 16.0, 16) * 0.1429;
-    billows += (cellular(x * 4.0, 4) - 0.5) * 0.15;
-    imageStore(cloud_noise_img, texel, vec4(clamp(billows, 0.0, 1.0), cellularFbm(x, 8), cellularFbm(x, 16), cellularFbm(x, 32)));
+    for (int k = 0; k < 64; k++) {
+        ivec3 texel = ivec3(gl_GlobalInvocationID) * 4 + ivec3(k & 3, (k >> 2) & 3, k >> 4);
+        if (any(greaterThanEqual(texel, ivec3(129)))) {
+            continue;
+        }
+        vec3 x = vec3(texel % 128) / 128.0;
+        float billows = valueNoise(x * 8.0, 8) * 0.5714 + valueNoise(x * 16.0, 16) * 0.2857
+                      + valueNoise(x * 32.0, 32) * 0.1429;
+        billows += (cellular(x * 8.0, 8) - 0.5) * 0.15;
+        imageStore(cloud_noise_img, texel,
+            vec4(clamp(billows, 0.0, 1.0), cellularFbm(x, 16), cellularFbm(x, 32), cellularFbm(x, 64)));
+    }
 }
 #else
 void main() {}
