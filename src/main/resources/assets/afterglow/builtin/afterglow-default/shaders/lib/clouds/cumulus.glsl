@@ -227,7 +227,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         return 0.0;
     }
 #ifdef CLOUD_GROUND
-    density *= cloudWrap(worldPos);
+    // The gap round the ground frays with the billows.
+    density *= cloudWrap(worldPos, 16.0 * clamp(billows - 0.5, -0.25, 0.25));
 #endif
     if (density <= 0.0 || detail <= 0.0) {
         return density;

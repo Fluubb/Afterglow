@@ -280,12 +280,25 @@ class BuiltinPackTest {
     @Test
     void cumulusPartsRoundTheGroundWhereTheShadowMapReaches() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2"),
-            pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertTrue(pack.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp2")), "the scatter");
         assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_ground_img") && i.clear()),
             "found again every frame");
         assertTrue(cumulusMarchSource(Map.of()).contains("cloudWrap("));
         assertFalse(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudWrap("), "no map, no wrap");
+    }
+
+    @Test
+    void theGroundMapIsHeldAndSmoothed() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2", "shadowcomp3", "shadowcomp4",
+                "shadowcomp5", "shadowcomp6", "shadowcomp7"),
+            pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_held_img") && !i.clear()),
+            "held from frame to frame");
+        assertTrue(cumulusMarchSource(Map.of()).contains("cloudGroundSmooth("));
+        assertEquals(java.util.List.of("shadowcomp"),
+            compile(Map.of()).computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
+            "Blocky has no ground map");
     }
 
     @Test
