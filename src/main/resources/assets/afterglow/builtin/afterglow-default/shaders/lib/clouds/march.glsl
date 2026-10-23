@@ -12,7 +12,10 @@
 //                        colour further out (none by default);
 //   CLOUD_LIGHTNING      add cloudLightning(p), light from flashes inside the clouds;
 //   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does;
-//   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest.
+//   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest;
+//   CLOUD_NEAR_CLEAR     no haze over clouds closer than a few hundred blocks, so near clouds stand out crisp;
+//   CLOUD_LIGHT_DETAIL_READS  how many of the first reads toward the sun see the cloud's full detail (default 0), so
+//                        one lobe shades the next.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -42,10 +45,27 @@ const int CLOUD_LIGHT_READS = 3;
 const float CLOUD_DETAIL = 1.0;
 #endif
 
-// Interleaved gradient noise, moved on every frame so TAAU blends the march's steps together.
-float cloudDither() {
-    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+// The pixel the march is for: the fragment's own, unless the program including this defines another first (a compute
+// program has no fragment; deferred1_a marches a different pixel of each block every frame).
+#ifndef CLOUD_PIXEL
+#define CLOUD_PIXEL ivec2(gl_FragCoord.xy)
+#endif
+
+#ifdef CLOUD_MARCHER
+// How far away the clouds the march found are, in blocks, each bit weighted by how much of it shows; 1e6 when it found
+// none. Kept with the march's colour for the history (lib/clouds/temporal.glsl).
+float cloudMarchDistance = 1e6;
+#endif
+
+// Blue noise (noisetex's alpha, a 64-texel tile), moved on every frame by the golden ratio so the history and TAAU
+// blend the march's steps together into fine grain, not slices.
+float cloudDither(ivec2 pixel) {
+    float n = texelFetch(noisetex, pixel & 63, 0).a;
     return fract(n + mod(float(frameCounter), 1024.0) * 0.618034);
+}
+
+float cloudDither() {
+    return cloudDither(CLOUD_PIXEL);
 }
 
 // How much cloud lies between a point and the sun, as optical depth: reads at growing distances toward it.
@@ -55,16 +75,20 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
     float last = 0.0;
     for (int i = 0; i < CLOUD_LIGHT_READS; i++) {
         float at = AT[i] * CLOUD_LIGHT_REACH;
-        tau += CLOUD_DENSITY(worldPos + toSun * at, 0.0, at - last) * (at - last);
+#ifdef CLOUD_LIGHT_DETAIL_READS
+        float detail = i < CLOUD_LIGHT_DETAIL_READS ? CLOUD_DETAIL : 0.0;
+#else
+        float detail = 0.0;
+#endif
+        tau += CLOUD_DENSITY(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
     return tau * CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
 }
 
 // The light a bit of cloud at worldPos (its height above the curved ground in y) sends toward the eye, where it is
-// this dense.
-vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
-    float tau = cloudDepthToSun(worldPos, toSun);
+// this dense and tau deep (optical depth) from the sun.
+vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     float v = CLOUD_HEIGHT_IN(worldPos);
     float c = dot(viewDir, normalize(shadowLightPosition));
     // Light that has bounced inside the cloud: three ever weaker, ever wider rounds (an approximation of the light
@@ -99,6 +123,11 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
         + cloudLightning(worldPos)
 #endif
         ;
+}
+
+// The light a bit of cloud at worldPos sends toward the eye, where it is this dense: the cloud toward the sun read.
+vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
+    return cloudLightThrough(viewDir, worldPos, density, cloudDepthToSun(worldPos, toSun));
 }
 
 // How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the
@@ -145,6 +174,9 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         return vec4(0.0);
     }
     float d = distSum / max(alpha, 1e-4);
+#ifdef CLOUD_MARCHER
+    cloudMarchDistance = d;
+#endif
 #ifdef CLOUD_FAR_FADE
     // Thinned away over the last part of the distance they are drawn to, so they end in the haze, not at a ring.
     float keep = 1.0 - smoothstep(0.85 * CLOUD_FAR, CLOUD_FAR, d);
@@ -155,6 +187,9 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     }
 #endif
     vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
+#ifdef CLOUD_NEAR_CLEAR
+    seen = mix(color * agCloudTint, seen, smoothstep(150.0, 600.0, d));
+#endif
 #ifdef CLOUD_FAR_FADE
     // Far clouds take on the colour of the sky behind them, so the horizon reads as deep air.
     seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.7 * smoothstep(0.35 * CLOUD_FAR, CLOUD_FAR, d));

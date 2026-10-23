@@ -16,6 +16,12 @@ final class AutoScreenshot {
     static final boolean ENABLED = AFTER_SECONDS > 0;
     private static final boolean COMPARE = Boolean.getBoolean("afterglow.screenshotCompare");
     private static final float SPIN = Float.parseFloat(System.getProperty("afterglow.testSpin", "0"));
+    /**
+     * -Dafterglow.testMove=BLOCKS_PER_SECOND moves the player along the view at that speed from when the
+     * screenshotLater commands run until the last picture (best in spectator mode): for checking trails while moving.
+     */
+    private static final double MOVE = parse(System.getProperty("afterglow.testMove", "0"));
+    private long lastMoveNanos;
     private static final double COMPARE_DELAY_SECONDS = 2;
     /**
      * The picture is a quarter of the window in each direction: enough to judge, small enough to read back.
@@ -59,6 +65,13 @@ final class AutoScreenshot {
             return false;
         }
         long now = System.nanoTime();
+        var player = Minecraft.getInstance().player;
+        if (MOVE != 0 && laterRun && player != null) {
+            if (lastMoveNanos != 0) {
+                player.setPos(player.position().add(player.getLookAngle().scale(MOVE * (now - lastMoveNanos) / 1.0e9)));
+            }
+            lastMoveNanos = now;
+        }
         if (firstFrameNanos == 0) {
             firstFrameNanos = now;
             // -Dafterglow.screenshotPitch=DEGREES turns the player's head first (negative looks up), to get sky

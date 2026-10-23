@@ -12,6 +12,10 @@ import java.util.Set;
 public final class ShaderPackLoader {
     private ShaderPackLoader() {}
 
+    /** A compute program attached to a deferred or composite pass, at the shaders root or in a dimension folder. */
+    private static final java.util.regex.Pattern PASS_COMPUTE =
+        java.util.regex.Pattern.compile("shaders/([^/]+/)?((?:deferred|composite)(?:[1-9][0-9]?)?)_[a-z]\\.csh");
+
     public static ShaderPack load(String name, PackFiles files) throws PackException, IOException {
         return load(name, files, LoadContext.DEFAULT);
     }
@@ -162,6 +166,41 @@ public final class ShaderPackLoader {
         for (String program : stageNames("begin", false)) {
             readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, begin);
         }
+        // 3c. Compute programs run just before a deferred or composite pass, as Iris names them: deferred1_a.csh to
+        // deferred1_z.csh before deferred1. Only the passes that have such a file are looked at.
+        Set<String> loadedPasses = new HashSet<>();
+        deferred.forEach(p -> loadedPasses.add(p.name()));
+        programs.forEach(p -> loadedPasses.add(p.name()));
+        Set<String> withCompute = new HashSet<>();
+        for (String path : sources.keySet()) {
+            java.util.regex.Matcher m = PASS_COMPUTE.matcher(path);
+            if (m.matches() && (m.group(1) == null || m.group(1).equals(folder + "/"))) {
+                withCompute.add(m.group(2));
+            }
+        }
+        Map<String, List<ShaderPack.ComputeSource>> passCompute = new LinkedHashMap<>();
+        List<String> passNames = new ArrayList<>(stageNames("deferred", false));
+        passNames.addAll(stageNames("composite", false));
+        for (String pass : passNames) {
+            if (!withCompute.contains(pass)) {
+                continue;
+            }
+            List<ShaderPack.ComputeSource> attached = new ArrayList<>();
+            for (char letter = 'a'; letter <= 'z'; letter++) {
+                readCompute(prefetched, files, folder, pass + "_" + letter, customImages, switches, context, warnings,
+                    usedFolder, attached);
+            }
+            if (attached.isEmpty()) {
+                continue;
+            }
+            if (!loadedPasses.contains(pass)) {
+                for (ShaderPack.ComputeSource program : attached) {
+                    warnings.add(program.name() + " is not run: the pack has no " + pass + " program for it to run before");
+                }
+                continue;
+            }
+            passCompute.put(pass, List.copyOf(attached));
+        }
 
         // 4. block.properties, with the options as its macros.
         String blockProperties = files.read("shaders/block.properties").orElse("");
@@ -196,7 +235,7 @@ public final class ShaderPackLoader {
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
             usedFolder[0] ? folder : "", textures, shadow, geometryStates, settings, customUniforms, entityIds,
-            List.copyOf(compute), images, nativePasses, List.copyOf(begin));
+            List.copyOf(compute), images, nativePasses, List.copyOf(begin), java.util.Collections.unmodifiableMap(passCompute));
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */

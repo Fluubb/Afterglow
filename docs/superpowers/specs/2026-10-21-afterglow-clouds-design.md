@@ -248,7 +248,34 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
      | Cumulus High at distance 8000 | 0.71 ms |
 
      These include 0.07 ms of `shadowcomp` for the ground map.)
-4. **C4 World effects:** cloud shadows, shafts through gaps, cheap reflections.
+3b. **C4 Cumulus polish:** built 2026-10-22/23 on `clouds-c4` (design `2026-10-22-afterglow-clouds-c4-polish-design.md`,
+   plan `docs/superpowers/plans/2026-10-22-afterglow-clouds-c4-polish.md`; it took the C4 slot, and the world effects
+   below moved on).
+   - Cumulus is marched at Cloud Resolution (Quarter, Half default, Full) by a compute pass before `deferred1` and
+     built up over frames in a history; the history's distance is held to what the march finds, so land stays fogged
+     while moving.
+   - Blue-noise dither and eased noise slices. Adaptive steps through empty air were tried and dropped: they doubled
+     the cost.
+   - Tops round off; the baked volume is 129 cubed (repeat 768 blocks) and read turned and shifted by region.
+   - Billows on billows, sharp near edges, no near haze, denser cores; billows and detailed light reads from High up
+     (Medium gave way for its budget).
+   - Cloud Wrap reads a held, widened and softened ground map (4-block columns, 256 blocks each way, from the shadow
+     map with water in it and the land the camera sees).
+   - Mountain cloud (Mountain Clouds): streaks hanging off steep slopes, thickest about a level set each day, from the
+     evening through the dawn, thinning away within about 110 blocks of the camera; everywhere but hot, dry places and
+     the sea. In mountain biomes Cumulus is held back in the morning and builds towers in the afternoon.
+   - Cost at 1080p over no clouds, measured on 2026-10-23 with other processes running (rough, whole-frame; to be
+     measured again on a quiet machine):
+
+     | View and setting | Frame over no clouds | Cloud passes |
+     |---|---|---|
+     | Lake, Cumulus Medium, Quarter | +1.0 ms | march 0.26, history 0.05, ground map 0.10 |
+     | Lake, Cumulus Medium, Half (default) | +1.7 ms | march 0.74, history 0.06, ground map 0.10 |
+     | Lake, Cumulus Medium, Full | +4.2 ms | march 2.75, history 0.25 |
+     | Lake, Cumulus High, Half | +2.2 ms | march 1.08 |
+     | Lake, Blocky Medium | +2.8 ms | deferred1 2.1 (0.42 ms over none when built: check) |
+     | Dawn mountain view, Cumulus Medium, Half | +1.3 ms | march 0.9, ground map 0.05 |
+4. **C4 World effects:** cloud shadows, shafts through gaps, cheap reflections (now after the C4 polish).
 5. **C5 High clouds and weather:** the cirrus shell, Layered, eased biome and weather coverage.
 6. **C6 Tuning:** cost measurement against the budgets, profile defaults, comparison shots with the user.
 

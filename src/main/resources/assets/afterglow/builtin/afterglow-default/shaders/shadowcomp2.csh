@@ -19,7 +19,8 @@ uniform uimage2D cloud_flags_img;
 #endif
 #ifdef CLOUD_GROUND
 uniform uimage2D cloud_ground_img;
-uniform sampler2D shadowtex1;
+// With the water in it: a lake's surface is the ground the low mountain cloud lies over, not its floor.
+uniform sampler2D shadowtex0;
 uniform mat4 shadowProjectionInverse;
 uniform mat4 shadowModelViewInverse;
 
@@ -37,7 +38,7 @@ void main() {
 #endif
 #ifdef CLOUD_GROUND
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy) * (shadowMapResolution / 512);
-    float depth = texelFetch(shadowtex1, texel, 0).r;
+    float depth = texelFetch(shadowtex0, texel, 0).r;
     if (depth >= 0.9999) {
         return;
     }
@@ -46,8 +47,9 @@ void main() {
     vec4 view = shadowProjectionInverse * clip;
     vec3 rel = (shadowModelViewInverse * vec4(view.xyz / view.w, 1.0)).xyz;
     vec3 world = rel + cameraPosition;
-    // Only what could reach the clouds, and only columns the map holds without a far one taking their texel.
-    if (world.y < cloudAltitude() - 64.0 || max(abs(rel.x), abs(rel.z)) >= CLOUD_GROUND_HALF) {
+    // Only what could reach the clouds or the low mountain cloud below them (lib/clouds/mountain.glsl), and only
+    // columns the map holds without a far one taking their texel.
+    if (world.y < cloudAltitude() - 160.0 || max(abs(rel.x), abs(rel.z)) >= CLOUD_GROUND_HALF) {
         return;
     }
     imageAtomicMax(cloud_ground_img, cloudGroundTexel(world.xz), uint(max(floor(world.y) + 65.0, 1.0)));

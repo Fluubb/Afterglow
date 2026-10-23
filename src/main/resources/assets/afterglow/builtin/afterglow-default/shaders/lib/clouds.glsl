@@ -4,6 +4,11 @@
 // the wind and lit by the sun. Each style lives in lib/clouds/; this picks the one the Cloud Style option (CLOUDS)
 // asks for. Drawn by deferred1 over the sky and over land farther away than the clouds, and seen in water.
 #include "/lib/clouds/common.glsl"
+// Where Cumulus is marched at low resolution (CLOUD_LOWRES), only deferred1_a marches it (CLOUD_MARCHER); deferred1
+// and composite read the history it is built up into (lib/clouds/temporal.glsl) instead.
+#if CLOUDS == 4 && defined CLOUD_LOWRES && !defined CLOUD_MARCHER && !defined CLOUDS_NO_MARCH && !defined NETHER && !defined END
+#define CLOUDS_FROM_HISTORY
+#endif
 #if CLOUDS == 2
 #include "/lib/clouds/soft.glsl"
 #elif CLOUDS == 3
@@ -16,14 +21,20 @@
 #include "/lib/clouds/cumulus.glsl"
 #define CLOUD_DENSITY(p, detail, stepSize) cumulusDensity(p, detail, stepSize)
 #define CLOUD_HEIGHT_IN(p) cumulusHeightIn(p)
-#define CLOUD_STYLE_SIGMA 0.2
+#define CLOUD_STYLE_SIGMA 0.3
 #define CLOUD_LIGHT_REACH 2.2
+#define CLOUD_NEAR_CLEAR
+#if CLOUD_QUALITY >= 3
+#define CLOUD_LIGHT_DETAIL_READS 2
+#endif
 #define CLOUD_FAR_FADE
 #define CLOUD_FAR CUMULUS_FAR
 #define CLOUD_LIGHTNING
 #define CLOUD_AFTERGLOW_SHADED
 #define CLOUD_SUN_BY_HEIGHT
-#ifndef CLOUDS_NO_MARCH
+#ifdef CLOUDS_FROM_HISTORY
+#include "/lib/clouds/temporal.glsl"
+#elif !defined CLOUDS_NO_MARCH && !defined CLOUD_LOWRES || defined CLOUD_MARCHER
 #include "/lib/clouds/march.glsl"
 #endif
 #endif
@@ -38,6 +49,13 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
 #if CLOUDS >= 3 && defined CLOUDS_NO_MARCH
     return vec4(0.0);
+#elif defined CLOUDS_FROM_HISTORY
+    // Cumulus from the history: read where this direction lands on the screen.
+    vec4 clip = gbufferProjection * vec4(viewDir, 1.0);
+    if (clip.w <= 0.0) {
+        return vec4(0.0);
+    }
+    return cloudsUpsampled(clip.xy / clip.w * 0.5 + 0.5, sceneDistance);
 #elif CLOUDS == 4
     // Cumulus: a layer from the bases up to the tallest tower, marched as Blocky is, as far as Cumulus Distance.
     vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());

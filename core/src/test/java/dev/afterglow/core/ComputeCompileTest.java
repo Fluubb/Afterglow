@@ -231,4 +231,86 @@ class ComputeCompileTest {
         assertEquals(java.util.List.of("begin"), beginNames(c));
         assertEquals(java.util.List.of(), c.warnings());
     }
+
+    static final String DEPTH_READER = """
+        #version 430
+        layout(local_size_x = 8, local_size_y = 8) in;
+        const vec2 workGroupsRender = vec2(0.5, 0.5);
+        uniform sampler2D depthtex0;
+        writeonly uniform image2D clouds_img;
+        void main() {
+            ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+            imageStore(clouds_img, p, vec4(texelFetch(depthtex0, p * 2, 0).r));
+        }
+        """;
+
+    /**
+     * A pack in a fresh folder with deferred1.fsh, final.fsh and a half-size relative image, plus the given files;
+     * compiled with custom images on unless customImages is false.
+     */
+    static PackCompiler.CompiledPack compileTestPack(Map<String, String> extra, boolean customImages) throws Exception {
+        Path root = java.nio.file.Files.createTempDirectory("afterglow-pass-compute");
+        ShadowCompileTest.write(root, "shaders/shaders.properties",
+            "image.clouds_img = clouds_sampler rgba rgba16f half_float false true 0.5 0.5\n");
+        ShadowCompileTest.write(root, "shaders/deferred1.fsh", """
+            uniform sampler2D clouds_sampler;
+            void main() { gl_FragData[0] = texture(clouds_sampler, vec2(0.5)); }
+            """);
+        ShadowCompileTest.write(root, "shaders/final.fsh", ShadowCompileTest.FINAL);
+        for (Map.Entry<String, String> file : extra.entrySet()) {
+            ShadowCompileTest.write(root, file.getKey(), file.getValue());
+        }
+        return compile(root, customImages ? Map.of(IrisFeatures.CUSTOM_IMAGES, "") : Map.of());
+    }
+
+    static PackCompiler.CompiledPack compileTestPack(Map<String, String> extra) throws Exception {
+        return compileTestPack(extra, true);
+    }
+
+    @Test
+    void computeProgramsRunBeforeTheirPass() throws Exception {
+        PackCompiler.CompiledPack pack = compileTestPack(Map.of(
+            "shaders/deferred1_b.csh", "#version 430\nlayout(local_size_x=8,local_size_y=8) in;\nvoid main(){}\n",
+            "shaders/deferred1_a.csh", "#version 430\nlayout(local_size_x=8,local_size_y=8) in;\nconst vec2 workGroupsRender = vec2(0.5, 0.5);\nvoid main(){}\n"));
+        assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),
+            pack.passComputePrograms().get("deferred1").stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertEquals(0.5f, pack.passComputePrograms().get("deferred1").get(0).dispatch().renderX());
+        assertEquals(java.util.Set.of("deferred1"), pack.passComputePrograms().keySet());
+        assertTrue(pack.computePrograms().isEmpty() && pack.beginPrograms().isEmpty());
+    }
+
+    @Test
+    void passComputeProgramsCanReadTheDepth() throws Exception {
+        PackCompiler.CompiledPack pack = compileTestPack(Map.of("shaders/deferred1_a.csh", DEPTH_READER));
+        assertNull(pack.passComputeError(), pack.passComputeError());
+        PackCompiler.ComputeProgram program = pack.passComputePrograms().get("deferred1").get(0);
+        assertTrue(program.samplers().contains("depthtex0"), program.samplers().toString());
+        assertTrue(program.source().contains("uniform image2D clouds_img;"), program.source());
+    }
+
+    @Test
+    void passComputeProgramsNeedImages() throws Exception {
+        PackCompiler.CompiledPack pack = compileTestPack(Map.of("shaders/deferred1_a.csh", DEPTH_READER), false);
+        assertTrue(pack.passComputePrograms().isEmpty());
+        assertEquals(1, pack.warnings().stream().filter(w -> w.contains("deferred1_a")).count(), pack.warnings().toString());
+    }
+
+    @Test
+    void aDisabledPassComputeProgramIsNotLoaded() throws Exception {
+        PackCompiler.CompiledPack pack = compileTestPack(Map.of(
+            "shaders/composite_a.csh", DEPTH_READER,
+            "shaders/composite_c.csh", DEPTH_READER,
+            "shaders/composite.fsh", ShadowCompileTest.FINAL,
+            "shaders/shaders.properties", "image.clouds_img = clouds_sampler rgba rgba16f half_float false true 0.5 0.5\n"
+                + "program.composite_a.enabled = false\n"));
+        assertEquals(java.util.List.of("composite_c"),
+            pack.passComputePrograms().get("composite").stream().map(PackCompiler.ComputeProgram::name).toList());
+    }
+
+    @Test
+    void aPassComputeProgramWithoutItsPassIsReported() throws Exception {
+        PackCompiler.CompiledPack pack = compileTestPack(Map.of("shaders/composite7_a.csh", DEPTH_READER));
+        assertTrue(pack.passComputePrograms().isEmpty());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.startsWith("composite7_a is not run")), pack.warnings().toString());
+    }
 }

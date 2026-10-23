@@ -101,7 +101,11 @@ void main() {
         color = applyFog(color, viewPos, data.a);
 #if CLOUDS >= 2
         // Clouds nearer than the land (far hills under a low layer, everything below when flying above it) cover it.
+#ifdef CLOUDS_FROM_HISTORY
+        vec4 clouds = cloudsUpsampled(texcoord, length(viewPos));
+#else
         vec4 clouds = cloudsTo(normalize(viewPos), length(viewPos));
+#endif
         color = color * (1.0 - clouds.a) + clouds.rgb;
 #endif
     }
@@ -113,7 +117,10 @@ void main() {
         if (dot(dir, normalize(upPosition)) < 0.1 && all(lessThan(abs(color - fogColor), vec3(0.002)))) {
             color = skyColor(dir) * agSkyStrength;
         }
-#if CLOUDS >= 2
+#if CLOUDS >= 2 && defined CLOUDS_FROM_HISTORY
+        vec4 clouds = cloudsUpsampled(texcoord, 1e9);
+        color = color * (1.0 - clouds.a) + clouds.rgb;
+#elif CLOUDS >= 2
         vec4 clouds = cloudsTo(dir);
         color = color * (1.0 - clouds.a) + clouds.rgb;
 #endif
