@@ -10,6 +10,14 @@
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
 
+// How many sizes of billows grow on the billows' edges (Cloud Quality), each half the one before. They all come from
+// one more read of the noise volume per step, which Medium cannot afford within its budget: from High up only.
+#if CLOUD_QUALITY <= 2
+const int CUMULUS_BILLOW_OCTAVES = 0;
+#else
+const int CUMULUS_BILLOW_OCTAVES = 3;
+#endif
+
 // The width of a puff's billows, in blocks (the noise's largest cell), scaled by Cumulus Size (agCumulus.x); the
 // towers' are four times as wide.
 float cumulusFeature() {
@@ -187,9 +195,10 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         return 0.0;
     }
     // Flat bases, and the cloud drawn in as it rises: only the densest billows reach high, so the heads come out
-    // rounded. Puffs are domed hard; towers keep their width far up and round off only near the top.
+    // rounded. Puffs keep their width most of the way up and round off over the top, so they come out wider than
+    // they are deep; towers keep their width further up still.
     // The billows above the threshold span about 0.15 of the noise's range, so the dome climbs about that far.
-    float dome = mix(0.05 * h + 0.13 * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
+    float dome = mix(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
     float cover = clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength
         + 0.12 * towers + 0.3 * field.y, 0.02, 0.95);
@@ -216,9 +225,32 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // Reads further apart than the billows see the share of the sky they cover, not single billows. The noise's spread
     // (about 0.13) is taken from the billows as they fade, so the edge widens by as much: together they stay the
     // normal curve the near reads see (about 0.14 wide), and the sky keeps the same cover at every distance instead
-    // of thinning into a band where the fade is half done.
+    // of thinning into a band where the fade is half done. Close by, where the reads are a few blocks apart and the
+    // history steadies them, the edge is drawn sharp.
     float keep = 1.0 - mix(puffFade, towerFade, towers);
-    float spread = sqrt(0.0693 - 0.0597 * keep * keep);
+    float spread = mix(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
+    // Billows on the billows: rounded bumps half, a quarter and an eighth their size (the volume's cellular noise,
+    // highest at each cell's middle and creased between), so the edges grow lobes of their own. They only move the
+    // edge, so they are read only where it is within their reach; each gives way to its average as the reads spread
+    // past half its size, as the wear does.
+    vec4 n = vec4(0.5);
+    bool read = false;
+    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
+    // The cellular noise seldom strays past 0.2 and 0.8, so the bumps reach about 0.12 either way.
+    if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12) {
+        n = cumulusNoise(q, region);
+        read = true;
+        float size = 0.5;
+        float amount = 0.12;
+        float bumps = 0.0;
+        for (int k = 0; k < CUMULUS_BILLOW_OCTAVES; k++) {
+            float octave = k == 0 ? n.y : (k == 1 ? n.z : n.w);
+            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * feature)));
+            size *= 0.5;
+            amount *= 0.5;
+        }
+        base += bumps * detail;
+    }
     float density = smoothstep(threshold - spread, threshold + spread, base);
     // Thinned away over the top fifth of the local top, so even the densest billows round off before it instead of
     // being cut flat there.
@@ -233,13 +265,15 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     if (density <= 0.0 || detail <= 0.0) {
         return density;
     }
-    // Wear: the edges eaten into billows, more toward the base (wispy undersides) than at the head. It rises through
-    // the cloud with the boiling. Each octave gives way when the reads spread past half its size.
-    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
-    vec4 n = cumulusNoise(q, region);
+    if (!read) {
+        n = cumulusNoise(q, region);
+    }
+    // Wear: the edges torn into scraps and wisps, mostly at the base (ragged undersides), little at the head, where
+    // the billows grown above keep it round. It rises through the cloud with the boiling. Each octave gives way when
+    // the reads spread past half its size.
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
-    float wear = w * 0.85 * detail * mix(1.0, 0.7, h);
+    float wear = w * 0.43 * detail * mix(1.0, 0.3, h);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 #endif

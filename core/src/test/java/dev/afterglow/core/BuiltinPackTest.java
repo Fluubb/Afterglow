@@ -361,6 +361,16 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusEdgesGrowBillowsAndSharpenNearby() throws Exception {
+        String cumulus = cumulusMarchSource(Map.of());
+        assertTrue(cumulus.contains("CUMULUS_BILLOW_OCTAVES"), "billows on billows");
+        assertTrue(cumulus.contains("CLOUD_NEAR_CLEAR"), "no haze over near clouds");
+        for (String q : java.util.List.of("1", "2", "3", "4")) {
+            compile(Map.of("CLOUDS", "4", "CLOUD_QUALITY", q));
+        }
+    }
+
+    @Test
     void cumulusIsMarchedAtLowResolutionWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),

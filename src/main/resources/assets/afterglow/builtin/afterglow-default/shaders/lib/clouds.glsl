@@ -21,8 +21,12 @@
 #include "/lib/clouds/cumulus.glsl"
 #define CLOUD_DENSITY(p, detail, stepSize) cumulusDensity(p, detail, stepSize)
 #define CLOUD_HEIGHT_IN(p) cumulusHeightIn(p)
-#define CLOUD_STYLE_SIGMA 0.2
+#define CLOUD_STYLE_SIGMA 0.3
 #define CLOUD_LIGHT_REACH 2.2
+#define CLOUD_NEAR_CLEAR
+#if CLOUD_QUALITY >= 3
+#define CLOUD_LIGHT_DETAIL_READS 2
+#endif
 #define CLOUD_FAR_FADE
 #define CLOUD_FAR CUMULUS_FAR
 #define CLOUD_LIGHTNING

@@ -12,7 +12,10 @@
 //                        colour further out (none by default);
 //   CLOUD_LIGHTNING      add cloudLightning(p), light from flashes inside the clouds;
 //   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does;
-//   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest.
+//   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest;
+//   CLOUD_NEAR_CLEAR     no haze over clouds closer than a few hundred blocks, so near clouds stand out crisp;
+//   CLOUD_LIGHT_DETAIL_READS  how many of the first reads toward the sun see the cloud's full detail (default 0), so
+//                        one lobe shades the next.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -72,7 +75,12 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
     float last = 0.0;
     for (int i = 0; i < CLOUD_LIGHT_READS; i++) {
         float at = AT[i] * CLOUD_LIGHT_REACH;
-        tau += CLOUD_DENSITY(worldPos + toSun * at, 0.0, at - last) * (at - last);
+#ifdef CLOUD_LIGHT_DETAIL_READS
+        float detail = i < CLOUD_LIGHT_DETAIL_READS ? CLOUD_DETAIL : 0.0;
+#else
+        float detail = 0.0;
+#endif
+        tau += CLOUD_DENSITY(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
     return tau * CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
@@ -175,6 +183,9 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     }
 #endif
     vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
+#ifdef CLOUD_NEAR_CLEAR
+    seen = mix(color * agCloudTint, seen, smoothstep(150.0, 600.0, d));
+#endif
 #ifdef CLOUD_FAR_FADE
     // Far clouds take on the colour of the sky behind them, so the horizon reads as deep air.
     seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.7 * smoothstep(0.35 * CLOUD_FAR, CLOUD_FAR, d));
