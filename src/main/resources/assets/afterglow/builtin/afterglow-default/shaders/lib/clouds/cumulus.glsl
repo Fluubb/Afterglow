@@ -50,12 +50,12 @@ float mountainDayHash(float salt) {
 }
 
 // How much low cloud the time of day and the day allow: 1 through the night and at dawn, gone by late morning, back
-// in part by the evening. Some days thick, some light, about one in four clear; more while the ground is wet.
+// in part by the evening. Each day brings its own amount, from about half to full; more while the ground is wet.
 float mountainMorning() {
     float t = float(worldTime);
     float hour = t < 11000.0 ? 1.0 - smoothstep(1000.0, 4500.0, t)
                              : 0.6 * smoothstep(11000.0, 14000.0, t) + 0.4 * smoothstep(15000.0, 19000.0, t);
-    float day = smoothstep(0.2, 0.7, mountainDayHash(0.0));
+    float day = 0.45 + 0.55 * mountainDayHash(0.0);
     return hour * clamp(day + 0.6 * wetness, 0.0, 1.0);
 }
 
