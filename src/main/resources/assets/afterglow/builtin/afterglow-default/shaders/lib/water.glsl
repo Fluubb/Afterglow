@@ -166,9 +166,10 @@ vec2 crestSlope(vec3 worldPos, float distance, vec2 flow, float room) {
     if (crests <= 0.0) {
         return vec2(0.0);
     }
-    // Wider swells are the same swells stretched: their slope falls by as much as they widen.
+    // Wider swells grow taller as much as they widen, as the sea's do: Wave Width makes them longer, never flatter, so
+    // they still show at the widest.
     float size = agWaterStyle.z * crestSize();
-    float height = agWaterMix.z * agWaterStyle.w * crestHeight() / size * room;
+    float height = agWaterMix.z * agWaterStyle.w * crestHeight() / crestSize() * room;
     return crestWaves(worldPos.xz / size, frameTimeCounter * agWaterMix.w).xy * crests * height
         * (1.0 + 0.5 * rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
 #else
