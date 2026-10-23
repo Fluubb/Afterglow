@@ -307,8 +307,8 @@ class BuiltinPackTest {
 
     @Test
     void cumulusWrapReadsOnlyColumnsTheGroundMapHolds() throws Exception {
-        // The map repeats every 256 blocks: a read further than 128 - r out, plus its taps r round it, would find a
-        // column on the far side of the camera and cut a gap where no ground is.
+        // The map repeats every 512 blocks: a read further than 256 - r out would find ground the widening by r could
+        // not see past the map's edge, or a column on the far side of the camera.
         assertTrue(cumulusMarchSource(Map.of()).contains("CLOUD_GROUND_HALF - r - 2.0"), "reach shrinks with the taps");
     }
 
@@ -383,6 +383,17 @@ class BuiltinPackTest {
         assertTrue(kinds.isMood("MOUNTAIN_CLOUDS"));
         assertFalse(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("mountainDensity("),
             "no ground map, no mountain clouds");
+    }
+
+    @Test
+    void theLandTheCameraSeesIsFoundAfterTheWater() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        assertEquals(java.util.List.of("composite_a"),
+            pack.passComputePrograms().get("composite").stream().map(PackCompiler.ComputeProgram::name).toList(),
+            "found before composite, once the water is drawn");
+        assertFalse(cumulusMarchSource(Map.of()).contains("cloud_view_img"), "not by the march, before the water");
+        assertNull(compile(Map.of("CLOUDS", "4", "SHADOWS", "false")).passComputePrograms().get("composite"),
+            "no ground map, nothing to find");
     }
 
     @Test

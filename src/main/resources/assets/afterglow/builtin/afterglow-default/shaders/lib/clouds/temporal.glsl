@@ -69,7 +69,8 @@ vec2 cloudLowCoord(vec2 uv) {
 }
 
 // Whether a distance from the images is a cloud's: not none (1e6), not covered (-1), and not a history never written
-// (0).
+// (0). Land nearer than the Cumulus layer is covered, unless the low mountain cloud could lie in front of it
+// (lib/clouds/mountain.glsl): then a frame that found none of it records none, so the history builds the band up.
 bool cloudHasDistance(float d) {
     return d > 0.0 && d < 1e5;
 }

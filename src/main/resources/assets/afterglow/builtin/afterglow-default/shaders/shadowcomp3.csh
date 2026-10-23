@@ -2,9 +2,10 @@
 // Holds the ground under Cumulus clouds (lib/clouds/ground.glsl) from frame to frame: this frame's scatter
 // (cloud_ground_img, from shadowcomp2) goes into cloud_held_img, where a top that rises is taken at once and one that
 // sinks or is no longer seen eases down over about three seconds. The land the camera saw (cloud_view_img, from
-// deferred1_a) is taken in too, where the shadow map misses it. The shadow map moving with the camera and the sun
+// composite_a) is taken in too, where the shadow map misses it. The shadow map moving with the camera and the sun
 // sees a column one frame and misses it the next; held, the gap the clouds part round stays still. Each texel also
-// keeps which world column it holds (g, b), and starts again from this frame's when the window moves it to another.
+// keeps which world column it holds (g, b, a half more, so a new image's zeros never pass for column 0), and starts
+// again from this frame's when the window moves it to another.
 #define CLOUD_GROUND_WRITER
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
@@ -30,12 +31,13 @@ void main() {
     float seen = v == 0u ? -200.0 : float(v) - 64.0;
     vec4 held = imageLoad(cloud_held_img, t);
     float h;
-    if (held.g != float(column.x) || held.b != float(column.y) || seen > held.r) {
+    vec2 stamp = vec2(column) + 0.5;
+    if (held.g != stamp.x || held.b != stamp.y || seen > held.r) {
         h = seen;
     } else {
         h = mix(held.r, seen, 1.0 - exp(-frameTime / 3.0));
     }
-    imageStore(cloud_held_img, t, vec4(h, vec2(column), 0.0));
+    imageStore(cloud_held_img, t, vec4(h, stamp, 0.0));
 }
 #else
 void main() {}

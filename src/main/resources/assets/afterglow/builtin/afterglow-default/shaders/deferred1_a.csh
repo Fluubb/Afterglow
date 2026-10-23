@@ -29,9 +29,6 @@ ivec2 cloudPixel;
 uniform sampler2D depthtex0;
 layout (rgba16f) uniform image2D cloud_raw_img;
 layout (r32f) uniform image2D cloud_rawd_img;
-#ifdef CLOUD_GROUND
-layout (r32ui) uniform uimage2D cloud_view_img;
-#endif
 
 vec3 viewPosition(vec2 uv, float depth) {
     vec4 p = gbufferProjectionInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
@@ -60,17 +57,6 @@ void main() {
     vec3 viewDir = normalize(viewPosition(uv, 1.0));
     float sceneDistance = depth >= 1.0 ? 1e9 : length(viewPosition(uv, depth));
 
-#ifdef CLOUD_GROUND
-    // The land the block shows, for the ground map (shadowcomp3 takes it in next frame): at a low sun the shadow map
-    // misses the ground in the mountains' lee.
-    if (depth < 1.0) {
-        vec3 land = cameraPosition + mat3(gbufferModelViewInverse) * viewPosition(uv, depth);
-        vec2 rel = land.xz - cameraPosition.xz;
-        if (land.y >= cloudAltitude() - 160.0 && max(abs(rel.x), abs(rel.y)) < CLOUD_GROUND_HALF) {
-            imageAtomicMax(cloud_view_img, cloudGroundTexel(land.xz), uint(max(floor(land.y) + 65.0, 1.0)));
-        }
-    }
-#endif
     vec4 clouds = cloudsTo(viewDir, sceneDistance);
     float d = clouds.a > 0.0 ? cloudMarchDistance : 1e6;
     // Land covering the whole block nearer than where the ray meets the cloud layer: the march saw nothing of the

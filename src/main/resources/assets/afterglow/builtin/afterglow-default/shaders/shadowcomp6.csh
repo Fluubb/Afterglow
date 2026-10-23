@@ -1,6 +1,6 @@
 #version 430 compatibility
 // Softens the widened ground under Cumulus clouds across x (lib/clouds/ground.glsl), so the gap they part in has
-// smooth sides instead of the map's two-block steps. shadowcomp7 does the same across z.
+// smooth sides instead of the map's four-block steps. shadowcomp7 does the same across z.
 #define CLOUD_GROUND_WRITER
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"

@@ -49,7 +49,8 @@ void main() {
     vec3 world = rel + cameraPosition;
     // Only what could reach the clouds or the low mountain cloud below them (lib/clouds/mountain.glsl), and only
     // columns the map holds without a far one taking their texel.
-    if (world.y < cloudAltitude() - 160.0 || max(abs(rel.x), abs(rel.z)) >= CLOUD_GROUND_HALF) {
+    if (world.y < cloudAltitude() - 160.0
+        || cloudGroundColumn(cloudGroundTexel(world.xz)) != ivec2(floor(world.xz / CLOUD_GROUND_CELL))) {
         return;
     }
     imageAtomicMax(cloud_ground_img, cloudGroundTexel(world.xz), uint(max(floor(world.y) + 65.0, 1.0)));

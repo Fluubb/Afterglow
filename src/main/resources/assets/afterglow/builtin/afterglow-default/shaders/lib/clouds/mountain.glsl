@@ -14,7 +14,8 @@
 uniform sampler2D cloud_held_sampler;
 
 // The held ground's top at a world column (not widened or softened, so the band sits on the slope itself), filtered
-// between texels by hand; far below everything where nothing was seen.
+// between texels by hand; far below everything (unknown) where any of the four texels has seen nothing, so a filtered
+// value between real ground and nothing never passes for ground.
 float mountainGroundHeld(vec2 xz) {
     vec2 q = xz / CLOUD_GROUND_CELL - 0.5;
     ivec2 b = ivec2(floor(q));
@@ -24,6 +25,9 @@ float mountainGroundHeld(vec2 xz) {
     float c = texelFetch(cloud_held_sampler, (b + ivec2(1, 0)) & m, 0).r;
     float d = texelFetch(cloud_held_sampler, (b + ivec2(0, 1)) & m, 0).r;
     float e = texelFetch(cloud_held_sampler, (b + ivec2(1, 1)) & m, 0).r;
+    if (min(min(a, c), min(d, e)) < -100.0) {
+        return -1e4;
+    }
     return mix(mix(a, c, f.x), mix(d, e, f.x), f.y);
 }
 
@@ -32,21 +36,20 @@ float mountainLevel() {
     return cloudAltitude() - 80.0 + 40.0 * (mountainDayHash(7.0) - 0.5);
 }
 
-// How steep the ground is round a world column: its rise per block, from the softened map (lib/clouds/ground.glsl)
-// two texels to each side, so it changes smoothly from column to column. A side where nothing was seen counts as level.
-float mountainSteepness(vec2 xz) {
-    ivec2 t = cloudGroundTexel(xz);
-    int m = int(CLOUD_GROUND_SIZE) - 1;
-    float c = texelFetch(cloud_smooth_sampler, t, 0).r;
-    float e = texelFetch(cloud_smooth_sampler, (t + ivec2(2, 0)) & m, 0).r;
-    float w = texelFetch(cloud_smooth_sampler, (t - ivec2(2, 0)) & m, 0).r;
-    float n = texelFetch(cloud_smooth_sampler, (t + ivec2(0, 2)) & m, 0).r;
-    float s = texelFetch(cloud_smooth_sampler, (t - ivec2(0, 2)) & m, 0).r;
-    e = e < -100.0 ? c : e;
-    w = w < -100.0 ? c : w;
-    n = n < -100.0 ? c : n;
-    s = s < -100.0 ? c : s;
-    return length(vec2(e - w, n - s)) / (4.0 * CLOUD_GROUND_CELL);
+// How steep the ground is round a world column whose own held ground is centre: its rise per block, from the held
+// ground (not widened by Cloud Wrap, which would move the slopes out over the valley floors) two texels to each side,
+// filtered, so it changes smoothly from column to column. A side not known counts as level with the column.
+float mountainSteepness(vec2 xz, float centre) {
+    float span = 2.0 * CLOUD_GROUND_CELL;
+    float e = mountainGroundHeld(xz + vec2(span, 0.0));
+    float w = mountainGroundHeld(xz - vec2(span, 0.0));
+    float n = mountainGroundHeld(xz + vec2(0.0, span));
+    float s = mountainGroundHeld(xz - vec2(0.0, span));
+    e = e < -100.0 ? centre : e;
+    w = w < -100.0 ? centre : w;
+    n = n < -100.0 ? centre : n;
+    s = s < -100.0 ? centre : s;
+    return length(vec2(e - w, n - s)) / (2.0 * span);
 }
 
 // How much mountain cloud there is at a world point whose ground (or treetops) lie at height ground, on land this
@@ -55,7 +58,8 @@ float mountainSteepness(vec2 xz) {
 // level (where the air saturates, as such cloud tends to form at one height along a range) and thinner up and down
 // the slopes from it, between the lowlands and the Cumulus bases. The streaks are drawn out along the wind, four times
 // as long as they are wide.
-float mountainDensity(vec3 worldPos, float ground, float steep) {
+// The band's shape at a point, before its streaks: where it can be at all, and how thick there.
+float mountainShape(vec3 worldPos, float ground, float steep) {
     float strength = agMountain * mountainMorning() * (1.0 - rainStrength);
     if (strength <= 0.0) {
         return 0.0;
@@ -68,23 +72,35 @@ float mountainDensity(vec3 worldPos, float ground, float steep) {
         * smoothstep(cloudAltitude() - 150.0, cloudAltitude() - 120.0, y) * (1.0 - smoothstep(cloudAltitude() - 30.0, cloudAltitude() - 10.0, y));
     float above = y - ground;
     float cling = smoothstep(5.0, 11.0, above) * (1.0 - smoothstep(20.0, 34.0, above)) * smoothstep(0.25, 0.7, steep);
-    if (layer * cling <= 0.0) {
-        return 0.0;
-    }
+    return layer * cling * strength;
+}
+
+// The streaks the band comes in at a point.
+float mountainStreaks(vec3 worldPos) {
+    float y = worldPos.y;
     float a = radians(agClouds.z);
     vec2 along = vec2(cos(a), sin(a));
     vec2 xz = worldPos.xz + cloudWind();
     vec3 c = vec3(dot(xz, along) * 0.25, (y + 0.3 * cumulusTime()) * 2.5, dot(xz, vec2(-along.y, along.x)))
         / (cumulusFeature() / 3.0);
-    float streaks = smoothstep(0.46, 0.64, cumulusBaseAt(c));
-    return layer * cling * streaks * strength;
+    return smoothstep(0.46, 0.64, cumulusBaseAt(c));
+}
+
+float mountainDensity(vec3 worldPos, float ground, float steep) {
+    float shape = mountainShape(worldPos, ground, steep);
+    return shape > 0.0 ? shape * mountainStreaks(worldPos) : 0.0;
 }
 
 // One read of the band at distance t along the ray, over ground at height ground, ds blocks of it, laid behind what
-// the reads before it found.
+// the reads before it found. possible is set when the band could be at the point, whether its streaks are there or not.
 void mountainStep(vec3 viewDir, vec3 p, float t, float ground, float steep, float fade, float ds,
-                  inout float T, inout vec3 color, inout float distSum) {
-    float density = mountainDensity(p, ground, steep) * fade;
+                  inout float T, inout vec3 color, inout float distSum, inout bool possible) {
+    float shape = mountainShape(p, ground, steep) * fade;
+    if (shape <= 0.0) {
+        return;
+    }
+    possible = true;
+    float density = shape * mountainStreaks(p);
     if (density > 0.0) {
         float stepT = exp(-0.15 * density * ds);
         // Lit through its own few blocks of cloud only: it lies low and thin under the Cumulus, and reading them
@@ -100,7 +116,8 @@ void mountainStep(vec3 viewDir, vec3 p, float t, float ground, float steep, floa
 // sky): premultiplied colour with the haze laid over it, cover in alpha, and in distance how far away it lies, weighted
 // by how much of it shows (1e6 when there is none). It is read where the ray crosses the heights the band forms at,
 // over the ground map (toward land, over the last 80 blocks), so it shows against the sky as well as on the slopes it
-// hangs off. marched says whether any of the ray was read, cloud found or not.
+// hangs off. marched says whether the band could have been along the ray at all (its shape there, streaks or not):
+// only then does deferred1_a record a block that found none as clear rather than covered.
 vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float distance, out bool marched) {
     distance = 1e6;
     marched = false;
@@ -132,7 +149,6 @@ vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float 
         enter = max(enter, sceneDistance - 80.0);
     }
     if (leave > enter) {
-        marched = true;
         float ds = (leave - enter) / 10.0;
         for (int i = 0; i < 10; i++) {
             float t = enter + (float(i) + jitter) * ds;
@@ -144,7 +160,8 @@ vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float 
             // A distant sight: it thins away as it comes near, so it is never walked into.
             float far = smoothstep(48.0, 112.0, t);
             if (held > -100.0 && far > 0.0) {
-                mountainStep(viewDir, p, t, held, mountainSteepness(p.xz), inMap * far, ds, T, color, distSum);
+                mountainStep(viewDir, p, t, held, mountainSteepness(p.xz, held), inMap * far, ds, T, color, distSum,
+                    marched);
             }
         }
     }
