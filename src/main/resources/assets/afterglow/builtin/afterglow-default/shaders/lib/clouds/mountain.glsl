@@ -1,8 +1,8 @@
 #ifndef CLOUDS_MOUNTAIN_GLSL
 #define CLOUDS_MOUNTAIN_GLSL
 // Mountain clouds: a low cloud of its own that lies in streaks along the slopes a little below the Cumulus bases,
-// drifting with the wind. It comes in mountain, hill and cold-forest biomes (agMountain, eased as the camera moves
-// between biomes), from the evening through the dawn (mountainMorning, lib/clouds/cumulus.glsl), and only in clear
+// drifting with the wind. It comes everywhere but hot, dry places and the sea (agMountain, eased as the camera moves
+// between biomes; the slopes decide where it forms), from the evening through the dawn (mountainMorning, lib/clouds/cumulus.glsl), and only in clear
 // weather. It is marched by deferred1_a where each ray crosses the layer it forms in, over the ground the clouds part
 // round (the held ground map, lib/clouds/ground.glsl), so it is seen from below against the sky as well as from
 // above; from High up it also reaches mountains beyond the map, laid over the height of the land the ray ends on. Medium keeps to the map, fading

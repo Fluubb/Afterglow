@@ -26,7 +26,8 @@ class BuiltinPackTest {
             "DEEP_FROZEN_OCEAN", "LUSH_CAVES", "JUNGLE", "BAMBOO_JUNGLE", "SPARSE_JUNGLE", "DARK_FOREST", "PALE_GARDEN",
             "JAGGED_PEAKS", "FROZEN_PEAKS", "STONY_PEAKS", "SNOWY_SLOPES", "GROVE", "MEADOW", "CHERRY_GROVE", "WINDSWEPT_HILLS",
             "WINDSWEPT_GRAVELLY_HILLS", "WINDSWEPT_FOREST", "TAIGA", "SNOWY_TAIGA", "OLD_GROWTH_PINE_TAIGA",
-            "OLD_GROWTH_SPRUCE_TAIGA"};
+            "OLD_GROWTH_SPRUCE_TAIGA", "DESERT", "BADLANDS", "ERODED_BADLANDS", "WOODED_BADLANDS", "SAVANNA",
+            "SAVANNA_PLATEAU", "WINDSWEPT_SAVANNA", "OCEAN"};
         for (int i = 0; i < biomes.length; i++) {
             macros.put("BIOME_" + biomes[i], String.valueOf(i + 1));
         }

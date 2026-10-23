@@ -39,7 +39,7 @@ vec3 cumulusField(vec2 xz) {
     return vec3(smoothstep(t - 0.12, t + 0.12, n.r), n.g - 0.5, n.b);
 }
 
-// Mountain weather, where the camera is in a mountain biome (agMountain): low cloud lies on the slopes from the evening
+// Mountain weather, where the camera is in a mountain biome (agMountainRange; the low cloud itself, agMountain): low cloud lies on the slopes from the evening
 // through the night and the dawn, and burns off over the morning, as valley and slope cloud does once the sun warms
 // the ground; by the afternoon the same warmth builds Cumulus over the peaks instead. Each day brings its own amount
 // and its own level for the low cloud. A day here runs from noon to noon, when the low cloud is gone, so a new day's
@@ -67,7 +67,7 @@ float mountainAfternoon() {
 
 // How much a point grows towers: the field's, and more over the mountains in the afternoon (as cumulusDensity has it).
 float cumulusTowers(vec2 xz) {
-    return clamp(cumulusField(xz).x + 0.35 * clamp(agMountain, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
+    return clamp(cumulusField(xz).x + 0.35 * clamp(agMountainRange, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
 }
 
 // The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
@@ -217,7 +217,7 @@ vec3 cloudLightning(vec3 worldPos) {
 float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     vec3 field = cumulusField(worldPos.xz);
     // In the mountains the morning's stable air holds the clouds back, and the afternoon's warmth builds them up.
-    float mountain = clamp(agMountain, 0.0, 1.0);
+    float mountain = clamp(agMountainRange, 0.0, 1.0);
     float building = mountain * mountainAfternoon();
     float towers = clamp(field.x + 0.35 * building, 0.0, 1.0);
     float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, worldPos.xz);

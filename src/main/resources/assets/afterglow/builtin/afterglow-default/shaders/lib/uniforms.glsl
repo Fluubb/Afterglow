@@ -85,6 +85,8 @@ uniform vec4 agCumulus;
 uniform float agCloudWrap;
 // How much low cloud lies on the high slopes (lib/clouds/mountain.glsl): the camera's biome, eased, by Mountain Clouds.
 uniform float agMountain;
+// The same for the mountain weather Cumulus takes part in (mountain biomes only).
+uniform float agMountainRange;
 // The water's surface style, its preset folded in: x how much of the game's water texture shows, y how clear the
 // water is, z how wide its waves are, w how high; and x the style (0 pillow, 1 glass, 2 vivid), y foam, z how
 // mirror-like it may get at a slant, w how much fine detail the waves carry.
