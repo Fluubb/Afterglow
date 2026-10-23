@@ -752,7 +752,7 @@ class BuiltinPackTest {
 
     @Test
     void blockShadowsCompileAtEveryCount() throws Exception {
-        for (String count : java.util.List.of("0", "2", "4", "8")) {
+        for (String count : java.util.List.of("0", "2", "4")) {
             PackCompiler.CompiledPack compiled = compile(Map.of("BLOCK_SHADOWS", count));
             java.util.List<String> begin = compiled.beginPrograms().stream().map(PackCompiler.ComputeProgram::name).toList();
             String deferred1 = compiled.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
@@ -761,9 +761,11 @@ class BuiltinPackTest {
                 assertEquals(java.util.List.of("begin"), begin);
                 assertFalse(deferred1.contains("traceBlockLight"), "no tracing without block shadows");
             } else {
-                assertEquals(java.util.List.of("begin", "begin1"), begin, "the light list for " + count);
-                assertArrayEquals(new int[] {16, 12, 16}, image(compiled, "light_list_img").size(1920, 1080));
-                assertEquals(ImageFormat.RGBA32UI, image(compiled, "light_list_img").format());
+                assertEquals(java.util.List.of("begin", "begin1", "begin2"), begin, "the light lists for " + count);
+                for (String list : java.util.List.of("light_list_img", "light_near_img")) {
+                    assertArrayEquals(new int[] {16, 12, 16}, image(compiled, list).size(1920, 1080));
+                    assertEquals(ImageFormat.RGBA32UI, image(compiled, list).format());
+                }
                 assertTrue(deferred1.contains("traceBlockLight"), "deferred1 traces " + count + " lights");
             }
         }
@@ -775,7 +777,7 @@ class BuiltinPackTest {
     void blockShadowsNeedColouredLight() throws Exception {
         PackCompiler.CompiledPack off = compile(Map.of("BLOCK_SHADOWS", "4", "COLORED_LIGHT", "0"));
         assertTrue(off.beginPrograms().isEmpty());
-        assertTrue(off.images().images().stream().noneMatch(i -> i.name().equals("light_list_img")));
+        assertTrue(off.images().images().stream().noneMatch(i -> i.name().startsWith("light_list") || i.name().equals("light_near_img")));
     }
 
     static int id(BlockProperties table, String block, Map<String, String> state) {

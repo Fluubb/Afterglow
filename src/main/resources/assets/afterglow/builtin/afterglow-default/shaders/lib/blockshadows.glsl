@@ -1,10 +1,11 @@
 #ifndef BLOCKSHADOWS_GLSL
 #define BLOCKSHADOWS_GLSL
 // Sharp shadows from block light: begin1 lists up to four light-giving cells per 8x8x8 region of the block copy
-// (lib/blocklight.glsl) in light_list_img; deferred1 takes the BLOCK_SHADOWS nearest lights in the 27 regions around a
-// surface and traces a ray to each through the copy, cell by cell. A block that stops light shadows; the flowing
-// light gives the colour. The light's point moves about inside its block each frame and TAAU averages it, so the edges
-// are soft. Defined only with BLOCK_SHADOWS above 0 and coloured light (lib/settings.glsl).
+// (lib/blocklight.glsl) in light_list_img; begin2 gathers for each region the four lights that can shine most strongly
+// inside it, from its own list and the 26 around, into light_near_img; deferred1 takes the BLOCK_SHADOWS strongest
+// of a surface's region and traces a ray to each through the copy, cell by cell. A block that stops light shadows;
+// the flowing light gives the colour. The light's point moves about inside its block each frame and TAAU averages it,
+// so the edges are soft. Defined only with BLOCK_SHADOWS above 0 and coloured light (lib/settings.glsl).
 #ifdef BLOCK_SHADOWS_ON
 #include "/lib/blocklight.glsl"
 
@@ -13,11 +14,14 @@ uint blockLightEntry(ivec3 local, uint emission, uint id) {
     return (emission << 28) | (id << 20) | uint(local.x) | (uint(local.y) << 3) | (uint(local.z) << 6);
 }
 
-#ifndef LIGHT_WRITER
-uniform usampler3D light_list_sampler;
+// A gathered light: bits 28-31 its light (1-15), 0-14 its cell from the region's first, -8 to 15 on each axis, plus 8.
+uint nearLightEntry(ivec3 local, uint emission) {
+    uvec3 u = uvec3(local + 8);
+    return (emission << 28) | u.x | (u.y << 5) | (u.z << 10);
+}
 
-// Furthest a sharp shadow is traced, in blocks: past it a light's own reach is nearly spent.
-const float BLOCK_SHADOW_REACH = 14.0;
+#ifndef LIGHT_WRITER
+uniform usampler3D light_near_sampler;
 
 // Whether a light's cell is seen from a point, through the copy cell by cell: 0 where a block that stops light stands
 // between them, 1 otherwise (glass too: the flowing light gives it its colour). from and to are in world cells,
@@ -72,55 +76,35 @@ void blockShadow(vec3 playerPos, vec3 worldNormal, float jitter, out float direc
     if (!inWindow(here, start)) {
         return;
     }
-    // The BLOCK_SHADOWS strongest lights of the 27 regions around, as cells, and what each gives here.
-    vec3 chosen[BLOCK_SHADOWS];
-    float chosenWeight[BLOCK_SHADOWS];
-    for (int k = 0; k < BLOCK_SHADOWS; k++) {
-        chosen[k] = vec3(0.0);
-        chosenWeight[k] = 0.0;
-    }
+    // The region's gathered lights, with what each gives here.
     ivec3 region = here >> 3;
-    for (int r = 0; r < 27; r++) {
-        ivec3 offset = ivec3(r % 3, (r / 3) % 3, r / 9) - 1;
-        ivec3 origin = (region + offset) * 8;
-        if (!inWindow(origin, start)) {
-            continue;
-        }
-        uvec4 list = texelFetch(light_list_sampler, positiveMod(region + offset, LIGHT_SIZE / 8), 0);
-        for (int j = 0; j < 4; j++) {
-            uint entry = list[j];
-            if (entry == 0u) {
-                break;
-            }
-            ivec3 cell = origin + ivec3(int(entry & 7u), int((entry >> 3) & 7u), int((entry >> 6) & 7u));
-            float d = distance(vec3(cell) + 0.5, p);
-            if (d > BLOCK_SHADOW_REACH) {
-                continue;
-            }
-            float w = max(float(entry >> 28) / 15.0 - d / 15.0, 0.0);
-            // Keep the strongest: replace the weakest chosen if this one beats it.
-            int weakest = 0;
-            for (int k = 1; k < BLOCK_SHADOWS; k++) {
-                if (chosenWeight[k] < chosenWeight[weakest]) {
-                    weakest = k;
-                }
-            }
-            if (w > chosenWeight[weakest]) {
-                chosen[weakest] = vec3(cell);
-                chosenWeight[weakest] = w;
-            }
-        }
+    uvec4 near = texelFetch(light_near_sampler, positiveMod(region, LIGHT_SIZE / 8), 0);
+    vec3 cells[4];
+    float weights[4];
+    for (int j = 0; j < 4; j++) {
+        uint entry = near[j];
+        cells[j] = vec3(region * 8 + ivec3(int(entry & 31u), int((entry >> 5) & 31u), int((entry >> 10) & 31u)) - 8);
+        weights[j] = entry == 0u ? 0.0 : max(float(entry >> 28) / 15.0 - distance(cells[j] + 0.5, p) / 15.0, 0.0);
     }
+    // The strongest first: once one is seen, a weaker one cannot change the answer.
     for (int k = 0; k < BLOCK_SHADOWS; k++) {
-        // A light weaker than one already seen cannot change the answer.
-        if (chosenWeight[k] <= direct) {
-            continue;
+        int strongest = 0;
+        for (int j = 1; j < 4; j++) {
+            if (weights[j] > weights[strongest]) {
+                strongest = j;
+            }
         }
-        reach = max(reach, chosenWeight[k]);
+        float w = weights[strongest];
+        if (w <= 0.0) {
+            break;
+        }
+        weights[strongest] = 0.0;
+        reach = max(reach, w);
         // A point in the middle part of the light's block, moved each frame for a soft edge.
         vec3 wobble = fract(vec3(jitter, jitter * 7.13, jitter * 3.71) + float(k) * 0.37) - 0.5;
-        if (traceBlockLight(p, chosen[k] + 0.5 + wobble * 0.5) > 0.0) {
-            direct = chosenWeight[k];
+        if (traceBlockLight(p, cells[strongest] + 0.5 + wobble * 0.5) > 0.0) {
+            direct = w;
+            break;
         }
     }
 }

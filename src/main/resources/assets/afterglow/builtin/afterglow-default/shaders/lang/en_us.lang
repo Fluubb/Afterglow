@@ -67,7 +67,6 @@ option.BLOCK_SHADOWS.comment=Torches and other lights cast sharp shadows, from t
 value.BLOCK_SHADOWS.0=Off
 value.BLOCK_SHADOWS.2=2 Lights
 value.BLOCK_SHADOWS.4=4 Lights
-value.BLOCK_SHADOWS.8=8 Lights
 option.GLASS_TINT=Glass Tint
 option.GLASS_TINT.comment=How strongly stained glass colours the light of the sun and of torches shining through it.
 option.AO_SAMPLES=Ambient Occlusion
