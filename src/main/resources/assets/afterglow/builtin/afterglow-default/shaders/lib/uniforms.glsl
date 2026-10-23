@@ -29,6 +29,9 @@ uniform ivec2 eyeBrightnessSmooth;
 uniform vec3 fogColor;
 uniform float frameTime;
 uniform int frameCounter;
+// The time of day (0 at sunrise, 6000 noon, 24000 a day) and the day.
+uniform int worldTime;
+uniform int worldDay;
 uniform int heldBlockLightValue;
 uniform int heldBlockLightValue2;
 // Mood: see the uniform.* lines of shaders.properties.

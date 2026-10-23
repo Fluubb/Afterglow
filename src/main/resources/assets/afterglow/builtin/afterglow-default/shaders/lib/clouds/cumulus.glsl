@@ -39,8 +39,35 @@ vec3 cumulusField(vec2 xz) {
     return vec3(smoothstep(t - 0.12, t + 0.12, n.r), n.g - 0.5, n.b);
 }
 
+// Mountain weather, where the camera is in a mountain biome (agMountain): low cloud lies on the slopes from the evening
+// through the night and the dawn, and burns off over the morning, as valley and slope cloud does once the sun warms
+// the ground; by the afternoon the same warmth builds Cumulus over the peaks instead. Each day brings its own amount
+// and its own level for the low cloud. A day here runs from noon to noon, when the low cloud is gone, so a new day's
+// never shows arriving.
+float mountainDayHash(float salt) {
+    float day = float(worldDay) + (worldTime >= 6000 ? 1.0 : 0.0);
+    return fract(sin(day * 91.345 + salt) * 47453.5453);
+}
+
+// How much low cloud the time of day and the day allow: 1 through the night and at dawn, gone by late morning, back
+// in part by the evening. Some days thick, some light, about one in four clear; more while the ground is wet.
+float mountainMorning() {
+    float t = float(worldTime);
+    float hour = t < 11000.0 ? 1.0 - smoothstep(1000.0, 4500.0, t)
+                             : 0.6 * smoothstep(11000.0, 14000.0, t) + 0.4 * smoothstep(15000.0, 19000.0, t);
+    float day = smoothstep(0.2, 0.7, mountainDayHash(0.0));
+    return hour * clamp(day + 0.6 * wetness, 0.0, 1.0);
+}
+
+// How far the afternoon's building has gone: from early afternoon to the late afternoon.
+float mountainAfternoon() {
+    float t = float(worldTime);
+    return smoothstep(5000.0, 8000.0, t) * (1.0 - smoothstep(10500.0, 12500.0, t));
+}
+
+// How much a point grows towers: the field's, and more over the mountains in the afternoon (as cumulusDensity has it).
 float cumulusTowers(vec2 xz) {
-    return cumulusField(xz).x;
+    return clamp(cumulusField(xz).x + 0.35 * clamp(agMountain, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
 }
 
 // The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
@@ -189,7 +216,10 @@ vec3 cloudLightning(vec3 worldPos) {
 // as the reads spread past it, the wear first, then the puffs, then the towers.
 float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     vec3 field = cumulusField(worldPos.xz);
-    float towers = field.x;
+    // In the mountains the morning's stable air holds the clouds back, and the afternoon's warmth builds them up.
+    float mountain = clamp(agMountain, 0.0, 1.0);
+    float building = mountain * mountainAfternoon();
+    float towers = clamp(field.x + 0.35 * building, 0.0, 1.0);
     float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, worldPos.xz);
     if (h < 0.0 || h > 1.0) {
         return 0.0;
@@ -201,7 +231,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float dome = mix(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
     float cover = clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength
-        + 0.12 * towers + 0.3 * field.y, 0.02, 0.95);
+        + 0.12 * towers + 0.3 * field.y + 0.1 * building - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
     float threshold = 1.0 - cover + dome;
 
     float feature = cumulusFeature();

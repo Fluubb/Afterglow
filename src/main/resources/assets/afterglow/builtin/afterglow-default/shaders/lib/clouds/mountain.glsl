@@ -1,9 +1,9 @@
 #ifndef CLOUDS_MOUNTAIN_GLSL
 #define CLOUDS_MOUNTAIN_GLSL
-// Mountain clouds: a low, flat cloud of its own that lies along the high slopes a little below the Cumulus bases, in
-// banks with clear gaps between them, drifting with the wind, its top soft and its bottom dissolving into the slope.
-// It comes in mountain, hill and cold-forest biomes (agMountain, eased as the camera moves between biomes) and only in
-// clear weather. It is marched by deferred1_a over the last stretch of each ray that ends on land. Near the camera it
+// Mountain clouds: a low cloud of its own that lies in streaks along the slopes a little below the Cumulus bases,
+// drifting with the wind. It comes in mountain, hill and cold-forest biomes (agMountain, eased as the camera moves
+// between biomes), from the evening through the dawn (mountainMorning, lib/clouds/cumulus.glsl), and only in clear
+// weather. It is marched by deferred1_a over the last stretch of each ray that ends on land. Near the camera it
 // lies over the ground the clouds part round (the held ground map, lib/clouds/ground.glsl); from High up it also
 // reaches mountains beyond the map, laid over the height of the land the ray ends on. Medium keeps to the map, fading
 // out toward its edge: the far reach cost it more than its budget allows (the second give-way agreed for C4). Lit
@@ -28,23 +28,31 @@ float mountainGroundHeld(vec2 xz) {
     return mix(mix(a, c, f.x), mix(d, e, f.x), f.y);
 }
 
-// How much mountain cloud there is at a world point whose ground lies at height ground: dense from a few blocks above
-// the ground to about twenty, only where that ground is high (from 90 blocks below the cloud base up), and in banks.
+// How much mountain cloud there is at a world point whose ground (or treetops) lie at height ground. It forms where the
+// air saturates, about one level for the whole range (a little below the Cumulus bases, set anew each day), so it lies
+// in streaks along the slopes where they cross that level rather than over every slope alike; a few blocks clear of
+// the ground and the trees, and only where the land is near below it, so there is never a sheet over a valley. The
+// streaks are drawn out along the wind, four times as long as they are wide.
 float mountainDensity(vec3 worldPos, float ground) {
-    float strength = agMountain * (1.0 - rainStrength);
+    float strength = agMountain * mountainMorning() * (1.0 - rainStrength);
     if (strength <= 0.0) {
         return 0.0;
     }
-    float above = worldPos.y - ground;
-    float band = smoothstep(0.0, 4.0, above) * (1.0 - smoothstep(12.0, 28.0, above));
-    float high = smoothstep(cloudAltitude() - 90.0, cloudAltitude() - 40.0, ground);
-    if (band * high <= 0.0) {
+    float level = cloudAltitude() - 55.0 + 24.0 * (mountainDayHash(7.0) - 0.5);
+    float y = worldPos.y;
+    float layer = smoothstep(level - 14.0, level - 4.0, y) * (1.0 - smoothstep(level + 2.0, level + 12.0, y));
+    float above = y - ground;
+    float cling = smoothstep(5.0, 11.0, above) * (1.0 - smoothstep(28.0, 56.0, above));
+    if (layer * cling <= 0.0) {
         return 0.0;
     }
-    // Banks a third of a puff wide, flattened, carried by the wind and boiling slowly with the clouds above.
-    vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y) + vec3(0.0, 0.3, 0.0) * cumulusTime();
-    float banks = smoothstep(0.46, 0.64, cumulusBaseAt(p * vec3(1.0, 2.5, 1.0) / (cumulusFeature() / 3.0)));
-    return band * high * banks * strength;
+    float a = radians(agClouds.z);
+    vec2 along = vec2(cos(a), sin(a));
+    vec2 xz = worldPos.xz + cloudWind();
+    vec3 c = vec3(dot(xz, along) * 0.25, (y + 0.3 * cumulusTime()) * 2.5, dot(xz, vec2(-along.y, along.x)))
+        / (cumulusFeature() / 3.0);
+    float streaks = smoothstep(0.46, 0.64, cumulusBaseAt(c));
+    return layer * cling * streaks * strength;
 }
 
 // The mountain cloud along a ray (view direction viewDir, world direction dir) that ends on land at sceneDistance,
@@ -52,7 +60,7 @@ float mountainDensity(vec3 worldPos, float ground) {
 // how far away it lies, weighted by how much of it shows (1e6 when there is none).
 vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float distance) {
     distance = 1e6;
-    if (agMountain <= 0.0 || rainStrength >= 1.0 || sceneDistance >= CUMULUS_FAR) {
+    if (agMountain <= 0.0 || rainStrength >= 1.0 || sceneDistance >= CUMULUS_FAR || mountainMorning() <= 0.0) {
         return vec4(0.0);
     }
     float start = max(0.0, sceneDistance - 96.0);
