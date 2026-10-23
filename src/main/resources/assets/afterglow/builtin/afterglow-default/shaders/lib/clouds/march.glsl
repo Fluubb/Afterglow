@@ -87,9 +87,8 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
 }
 
 // The light a bit of cloud at worldPos (its height above the curved ground in y) sends toward the eye, where it is
-// this dense.
-vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
-    float tau = cloudDepthToSun(worldPos, toSun);
+// this dense and tau deep (optical depth) from the sun.
+vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     float v = CLOUD_HEIGHT_IN(worldPos);
     float c = dot(viewDir, normalize(shadowLightPosition));
     // Light that has bounced inside the cloud: three ever weaker, ever wider rounds (an approximation of the light
@@ -124,6 +123,11 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
         + cloudLightning(worldPos)
 #endif
         ;
+}
+
+// The light a bit of cloud at worldPos sends toward the eye, where it is this dense: the cloud toward the sun read.
+vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
+    return cloudLightThrough(viewDir, worldPos, density, cloudDepthToSun(worldPos, toSun));
 }
 
 // How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the

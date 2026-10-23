@@ -24,6 +24,7 @@ ivec2 cloudPixel;
 #define CLOUD_PIXEL cloudPixel
 #include "/lib/clouds.glsl"
 #include "/lib/clouds/temporal.glsl"
+#include "/lib/clouds/mountain.glsl"
 
 uniform sampler2D depthtex0;
 layout (rgba16f) uniform image2D cloud_raw_img;
@@ -61,6 +62,23 @@ void main() {
     if (span.x >= 0.0 && sceneDistance < span.x) {
         d = -1.0;
     }
+#ifdef CLOUD_GROUND
+    // The low cloud on the high slopes, in front of the land the block ends on: laid with the clouds front to back by
+    // their distances, the distance kept weighted by how much of each shows. Over land below the cloud layer it is
+    // all there is, and the block is no longer covered.
+    float bandD;
+    vec4 band = marchMountainClouds(viewDir, dir, sceneDistance, bandD);
+    if (band.a > 0.0) {
+        if (d < 0.0 || clouds.a <= 0.0) {
+            clouds = band;
+            d = bandD;
+        } else {
+            float weight = band.a + clouds.a;
+            d = (band.a * bandD + clouds.a * d) / weight;
+            clouds = bandD < cloudMarchDistance ? band + clouds * (1.0 - band.a) : clouds + band * (1.0 - clouds.a);
+        }
+    }
+#endif
     imageStore(cloud_raw_img, texel, clouds);
     imageStore(cloud_rawd_img, texel, vec4(d));
 }

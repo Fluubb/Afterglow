@@ -23,7 +23,10 @@ class BuiltinPackTest {
         // The mod numbers every biome the game declares; these stand in for the ones the pack names.
         String[] biomes = {"SWAMP", "MANGROVE_SWAMP", "RIVER", "FROZEN_RIVER", "BEACH", "SNOWY_BEACH", "WARM_OCEAN",
             "LUKEWARM_OCEAN", "DEEP_LUKEWARM_OCEAN", "DEEP_OCEAN", "COLD_OCEAN", "DEEP_COLD_OCEAN", "FROZEN_OCEAN",
-            "DEEP_FROZEN_OCEAN", "LUSH_CAVES", "JUNGLE", "BAMBOO_JUNGLE", "SPARSE_JUNGLE", "DARK_FOREST", "PALE_GARDEN"};
+            "DEEP_FROZEN_OCEAN", "LUSH_CAVES", "JUNGLE", "BAMBOO_JUNGLE", "SPARSE_JUNGLE", "DARK_FOREST", "PALE_GARDEN",
+            "JAGGED_PEAKS", "FROZEN_PEAKS", "STONY_PEAKS", "SNOWY_SLOPES", "GROVE", "MEADOW", "CHERRY_GROVE", "WINDSWEPT_HILLS",
+            "WINDSWEPT_GRAVELLY_HILLS", "WINDSWEPT_FOREST", "TAIGA", "SNOWY_TAIGA", "OLD_GROWTH_PINE_TAIGA",
+            "OLD_GROWTH_SPRUCE_TAIGA"};
         for (int i = 0; i < biomes.length; i++) {
             macros.put("BIOME_" + biomes[i], String.valueOf(i + 1));
         }
@@ -182,7 +185,7 @@ class BuiltinPackTest {
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CUMULUS_SETTINGS")), "the Cumulus page is reached from it");
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
-            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION")) {
+            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -368,6 +371,24 @@ class BuiltinPackTest {
         for (String q : java.util.List.of("1", "2", "3", "4")) {
             compile(Map.of("CLOUDS", "4", "CLOUD_QUALITY", q));
         }
+    }
+
+    @Test
+    void mountainCloudsComeWithCumulusAndChangeLive() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        String march = pack.passComputePrograms().get("deferred1").get(0).source();
+        assertTrue(march.contains("marchMountainClouds("), "the low-res march lays the band");
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        assertTrue(kinds.isMood("MOUNTAIN_CLOUDS"));
+        assertFalse(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("mountainDensity("),
+            "no ground map, no mountain clouds");
+    }
+
+    @Test
+    void waterDoesNotShowMountainClouds() throws Exception {
+        String water = compile(Map.of("CLOUDS", "4")).gbufferPrograms().stream()
+            .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
+        assertFalse(water.contains("mountainDensity("));
     }
 
     @Test
@@ -668,7 +689,7 @@ class BuiltinPackTest {
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
                 "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS", "CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT",
-                "CLOUD_TURBULENCE", "CLOUD_WRAP", "FOAM_STYLE", "WATER_CRESTS")) {
+                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "FOAM_STYLE", "WATER_CRESTS")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
