@@ -54,10 +54,15 @@ const float CLOUD_DETAIL = 1.0;
 float cloudMarchDistance = 1e6;
 #endif
 
-// Interleaved gradient noise, moved on every frame so TAAU blends the march's steps together.
-float cloudDither() {
-    float n = fract(52.9829189 * fract(dot(vec2(CLOUD_PIXEL) + 0.5, vec2(0.06711056, 0.00583715))));
+// Blue noise (noisetex's alpha, a 64-texel tile), moved on every frame by the golden ratio so the history and TAAU
+// blend the march's steps together into fine grain, not slices.
+float cloudDither(ivec2 pixel) {
+    float n = texelFetch(noisetex, pixel & 63, 0).a;
     return fract(n + mod(float(frameCounter), 1024.0) * 0.618034);
+}
+
+float cloudDither() {
+    return cloudDither(CLOUD_PIXEL);
 }
 
 // How much cloud lies between a point and the sun, as optical depth: reads at growing distances toward it.

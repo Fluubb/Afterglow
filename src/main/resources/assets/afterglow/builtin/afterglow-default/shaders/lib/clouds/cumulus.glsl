@@ -58,6 +58,8 @@ vec4 cumulusNoise2D(vec3 c) {
     float z = c.y * 4.0;
     float iz = floor(z);
     float fz = z - iz;
+    // Eased between the slices, so the step from one to the next never shows as a crease.
+    fz = fz * fz * (3.0 - 2.0 * fz);
     vec2 a = vec2(23.0, 29.0) * mod(iz, 128.0) / 256.0;
     vec2 b = vec2(23.0, 29.0) * mod(iz + 1.0, 128.0) / 256.0;
     vec2 uv = c.xz / 32.0;
@@ -89,9 +91,11 @@ vec4 cumulusNoise(vec3 c) {
 float cumulusBase(vec3 c) {
     float z = c.y * 4.0;
     float iz = floor(z);
+    float fz = z - iz;
+    fz = fz * fz * (3.0 - 2.0 * fz);
     vec2 uv = c.xz / 32.0;
     return mix(texture2D(noisetex, uv + vec2(23.0, 29.0) * mod(iz, 128.0) / 256.0).r,
-               texture2D(noisetex, uv + vec2(23.0, 29.0) * mod(iz + 1.0, 128.0) / 256.0).r, z - iz);
+               texture2D(noisetex, uv + vec2(23.0, 29.0) * mod(iz + 1.0, 128.0) / 256.0).r, fz);
 }
 
 vec4 cumulusNoise(vec3 c) {
@@ -163,8 +167,12 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature)), 0.5, towerFade);
         base = mix(billows, 0.6 * column + 0.4 * billows, towers);
     }
-    // Reads further apart than the billows see the share of the sky they cover, not single billows.
-    float spread = 0.1 + 0.12 * mix(puffFade, towerFade, towers);
+    // Reads further apart than the billows see the share of the sky they cover, not single billows. The noise's spread
+    // (about 0.13) is taken from the billows as they fade, so the edge widens by as much: together they stay the
+    // normal curve the near reads see (about 0.14 wide), and the sky keeps the same cover at every distance instead
+    // of thinning into a band where the fade is half done.
+    float keep = 1.0 - mix(puffFade, towerFade, towers);
+    float spread = sqrt(0.0693 - 0.0597 * keep * keep);
     float density = smoothstep(threshold - spread, threshold + spread, base);
     if (density <= 0.0) {
         return 0.0;

@@ -331,6 +331,13 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theMarchDithersWithBlueNoiseAndBlendsSlicesSmoothly() throws Exception {
+        String cumulus = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(cumulus.contains("float cloudDither(ivec2 pixel)"));
+        assertTrue(cumulus.contains("fz * fz * (3.0 - 2.0 * fz)"), "slices blend smoothly");
+    }
+
+    @Test
     void cumulusIsMarchedAtLowResolutionWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),
