@@ -85,6 +85,7 @@ uniform float agCloudWrap;
 // mirror-like it may get at a slant, w how much fine detail the waves carry.
 uniform vec4 agWaterStyle;
 uniform vec4 agWaterLook;
-// x how much the crests show (0 with Crests off or on the glass style), y 1 for pixelated foam, 0 for smooth.
+// x how much the crests show (0 with Crests off or on the glass style), y 1 for pixelated foam, 0 for smooth, z how far
+// the shore's foam reaches (Foam Width), w how big the water by the camera is (1 the sea, 0 a lake or river; eased).
 uniform vec4 agWaterFoam;
 #endif

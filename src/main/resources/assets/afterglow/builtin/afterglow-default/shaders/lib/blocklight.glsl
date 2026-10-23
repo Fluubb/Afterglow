@@ -3,7 +3,8 @@
 // Coloured block light. The mod keeps a copy of the blocks around the camera (afterglow.blockVolume in
 // shaders.properties), filled from the level itself, so caves and the Nether are in it as well as what the sun sees:
 //   blocks_img    one cell per block: bits 0-7 the block's material id (lib/materials.glsl), 8-11 the light it gives
-//                 (0-15), bit 12 set where it stops light;
+//                 (0-15), bit 12 set where it stops light, bit 13 where it stands solid though light passes it
+//                 (slabs, stairs, glass, ice, fences, leaves);
 //   sections_img  one texel per 16x16x16 section: the stamp of the section held there now (blockStamp), 0 if none.
 // Both are a window of whole sections around the camera's section, kept toroidally: a world cell lives at its
 // coordinates modulo the size, so as the camera moves only the sections coming in are written, over those that left.
@@ -73,6 +74,11 @@ uint blockAt(ivec3 cell) {
 
 bool stopsLight(uint block) {
     return (block & 0x1000u) != 0u;
+}
+
+// A block water breaks against: any solid one, whether or not light passes it (not water, plants or air).
+bool standsSolid(uint block) {
+    return (block & 0x3000u) != 0u;
 }
 
 #ifdef LIGHT_WRITER

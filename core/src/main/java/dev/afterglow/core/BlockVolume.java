@@ -14,7 +14,8 @@ import java.util.Set;
  * texel holds the section it wants by the stamp written beside it.
  *
  * <p>Cells, one per block, as the pack reads them (r16ui): bits 0-7 the pack's id for the block (0 for none or an id
- * above 255), bits 8-11 the light it gives (0-15), bit 12 set where it stops light.
+ * above 255), bits 8-11 the light it gives (0-15), bit 12 set where it stops light, bit 13 where it stands solid
+ * though light passes it (slabs, stairs, glass, ice, fences, leaves: water breaks against it).
  */
 public final class BlockVolume {
     private final int sectionsX;
@@ -44,8 +45,13 @@ public final class BlockVolume {
     }
 
     public static int cell(int packId, int emission, boolean opaque) {
+        return cell(packId, emission, opaque, false);
+    }
+
+    public static int cell(int packId, int emission, boolean opaque, boolean solid) {
         int id = packId > 0 && packId <= 0xFF ? packId : 0;
-        return id | (Math.max(0, Math.min(15, emission)) << 8) | (opaque ? 1 << 12 : 0);
+        return id | (Math.max(0, Math.min(15, emission)) << 8) | (opaque ? 1 << 12 : 0)
+            | (solid && !opaque ? 1 << 13 : 0);
     }
 
     /** What a section's texel of the sections image holds once the section is written there; never 0. */
