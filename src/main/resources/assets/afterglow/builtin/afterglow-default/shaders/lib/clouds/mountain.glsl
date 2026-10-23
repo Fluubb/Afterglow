@@ -3,9 +3,9 @@
 // Mountain clouds: a low cloud of its own that lies in streaks along the slopes a little below the Cumulus bases,
 // drifting with the wind. It comes in mountain, hill and cold-forest biomes (agMountain, eased as the camera moves
 // between biomes), from the evening through the dawn (mountainMorning, lib/clouds/cumulus.glsl), and only in clear
-// weather. It is marched by deferred1_a over the last stretch of each ray that ends on land. Near the camera it
-// lies over the ground the clouds part round (the held ground map, lib/clouds/ground.glsl); from High up it also
-// reaches mountains beyond the map, laid over the height of the land the ray ends on. Medium keeps to the map, fading
+// weather. It is marched by deferred1_a where each ray crosses the layer it forms in, over the ground the clouds part
+// round (the held ground map, lib/clouds/ground.glsl), so it is seen from below against the sky as well as from
+// above; from High up it also reaches mountains beyond the map, laid over the height of the land the ray ends on. Medium keeps to the map, fading
 // out toward its edge: the far reach cost it more than its budget allows (the second give-way agreed for C4). Lit
 // like the rest, through its own cloud only. Needs CLOUD_GROUND and march.glsl.
 #if CLOUD_QUALITY >= 3
@@ -28,21 +28,47 @@ float mountainGroundHeld(vec2 xz) {
     return mix(mix(a, c, f.x), mix(d, e, f.x), f.y);
 }
 
-// How much mountain cloud there is at a world point whose ground (or treetops) lie at height ground. It forms where the
-// air saturates, about one level for the whole range (a little below the Cumulus bases, set anew each day), so it lies
-// in streaks along the slopes where they cross that level rather than over every slope alike; a few blocks clear of
-// the ground and the trees, and only where the land is near below it, so there is never a sheet over a valley. The
-// streaks are drawn out along the wind, four times as long as they are wide.
-float mountainDensity(vec3 worldPos, float ground) {
+// The level the low cloud forms at today: across the middle slopes of most mountains, some days lower, some higher.
+float mountainLevel() {
+    return cloudAltitude() - 80.0 + 40.0 * (mountainDayHash(7.0) - 0.5);
+}
+
+// How steep the held ground is round a world column: its rise per block, from the nearest texels four blocks away.
+float mountainSteepness(vec2 xz) {
+    ivec2 t = cloudGroundTexel(xz);
+    int m = int(CLOUD_GROUND_SIZE) - 1;
+    float e = texelFetch(cloud_held_sampler, (t + ivec2(2, 0)) & m, 0).r;
+    float w = texelFetch(cloud_held_sampler, (t - ivec2(2, 0)) & m, 0).r;
+    float n = texelFetch(cloud_held_sampler, (t + ivec2(0, 2)) & m, 0).r;
+    float s = texelFetch(cloud_held_sampler, (t - ivec2(0, 2)) & m, 0).r;
+    // A side where nothing was seen counts as level with the column.
+    float c = texelFetch(cloud_held_sampler, t, 0).r;
+    e = e < -100.0 ? c : e;
+    w = w < -100.0 ? c : w;
+    n = n < -100.0 ? c : n;
+    s = s < -100.0 ? c : s;
+    return length(vec2(e - w, n - s)) / 8.0;
+}
+
+// How much mountain cloud there is at a world point whose ground (or treetops) lie at height ground, on land this
+// steep (rise per block). It hangs off the slopes, a few blocks clear of the ground and the trees out to about thirty
+// from them, and only over slopes, never as a sheet over a valley floor or a plateau. It is thickest about the day's
+// level (where the air saturates, as such cloud tends to form at one height along a range) and thinner up and down
+// the slopes from it, between the lowlands and the Cumulus bases. The streaks are drawn out along the wind, four times
+// as long as they are wide.
+float mountainDensity(vec3 worldPos, float ground, float steep) {
     float strength = agMountain * mountainMorning() * (1.0 - rainStrength);
     if (strength <= 0.0) {
         return 0.0;
     }
-    float level = cloudAltitude() - 55.0 + 24.0 * (mountainDayHash(7.0) - 0.5);
+    float level = mountainLevel();
     float y = worldPos.y;
-    float layer = smoothstep(level - 14.0, level - 4.0, y) * (1.0 - smoothstep(level + 2.0, level + 12.0, y));
+    // Thickest about the day's level, thinner up and down the slopes from it, and none in the lowlands or up among
+    // the Cumulus bases.
+    float layer = mix(0.35, 1.0, 1.0 - smoothstep(6.0, 30.0, abs(y - level)))
+        * smoothstep(cloudAltitude() - 150.0, cloudAltitude() - 120.0, y) * (1.0 - smoothstep(cloudAltitude() - 30.0, cloudAltitude() - 10.0, y));
     float above = y - ground;
-    float cling = smoothstep(5.0, 11.0, above) * (1.0 - smoothstep(28.0, 56.0, above));
+    float cling = smoothstep(5.0, 11.0, above) * (1.0 - smoothstep(20.0, 34.0, above)) * smoothstep(0.25, 0.7, steep);
     if (layer * cling <= 0.0) {
         return 0.0;
     }
@@ -55,60 +81,88 @@ float mountainDensity(vec3 worldPos, float ground) {
     return layer * cling * streaks * strength;
 }
 
-// The mountain cloud along a ray (view direction viewDir, world direction dir) that ends on land at sceneDistance,
-// over the last 96 blocks before it: premultiplied colour with the haze laid over it, cover in alpha, and in distance
-// how far away it lies, weighted by how much of it shows (1e6 when there is none).
+// One read of the band at distance t along the ray, over ground at height ground, ds blocks of it, laid behind what
+// the reads before it found.
+void mountainStep(vec3 viewDir, vec3 p, float t, float ground, float steep, float fade, float ds,
+                  inout float T, inout vec3 color, inout float distSum) {
+    float density = mountainDensity(p, ground, steep) * fade;
+    if (density > 0.0) {
+        float stepT = exp(-0.15 * density * ds);
+        // Lit through its own few blocks of cloud only: it lies low and thin under the Cumulus, and reading them
+        // toward the sun at every step would cost more than it shows.
+        vec3 S = cloudLightThrough(viewDir, p, density, 0.15 * density * 6.0);
+        color += T * S * (1.0 - stepT);
+        distSum += t * T * (1.0 - stepT);
+        T *= stepT;
+    }
+}
+
+// The mountain cloud along a ray (view direction viewDir, world direction dir) short of sceneDistance (1e9 for the
+// sky): premultiplied colour with the haze laid over it, cover in alpha, and in distance how far away it lies, weighted
+// by how much of it shows (1e6 when there is none). It is read where the ray crosses the heights the band forms at,
+// over the ground map (toward land, over the last 80 blocks), so it shows against the sky as well as on the slopes it
+// hangs off; and from High up, also just before land beyond the map, hugging the surface the ray meets.
 vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float distance) {
     distance = 1e6;
-    if (agMountain <= 0.0 || rainStrength >= 1.0 || sceneDistance >= CUMULUS_FAR || mountainMorning() <= 0.0) {
+    if (agMountain <= 0.0 || rainStrength >= 1.0 || mountainMorning() <= 0.0) {
         return vec4(0.0);
     }
-    float start = max(0.0, sceneDistance - 96.0);
-    // Nowhere along the stretch is high enough for the band.
-    float lowest = cloudAltitude() - 90.0;
-    if (max(cameraPosition.y + dir.y * start, cameraPosition.y + dir.y * sceneDistance) < lowest) {
-        return vec4(0.0);
-    }
-    float reach = CLOUD_GROUND_HALF - 4.0;
-    vec3 hit = cameraPosition + dir * sceneDistance;
-#ifndef MOUNTAIN_CLOUDS_FAR
-    // Land beyond the ground map: nothing to lay the band on.
-    if (max(abs(hit.x - cameraPosition.x), abs(hit.z - cameraPosition.z)) > reach) {
-        return vec4(0.0);
-    }
-#endif
-    float ds = (sceneDistance - start) / 8.0;
     float jitter = cloudDither();
     float T = 1.0;
     vec3 color = vec3(0.0);
     float distSum = 0.0;
-    for (int i = 0; i < 8; i++) {
-        float t = start + (float(i) + jitter) * ds;
-        vec3 p = cameraPosition + dir * t;
-        // The ground under the point, from the held map near the camera.
-        vec2 rel = p.xz - cameraPosition.xz;
-        float inMap = 1.0 - smoothstep(reach - 24.0, reach, max(abs(rel.x), abs(rel.y)));
-        float held = inMap > 0.0 ? mountainGroundHeld(p.xz) : -1e4;
-#ifdef MOUNTAIN_CLOUDS_FAR
-        // Beyond it, the height of the land the ray ends on, blended in across the map's edge.
-        float density = mountainDensity(p, held > -100.0 ? mix(hit.y, held, inMap) : hit.y);
-#else
-        // The band thins out toward the map's edge.
-        if (inMap <= 0.0 || held < -100.0) {
-            continue;
-        }
-        float density = mountainDensity(p, held) * inMap;
-#endif
-        if (density > 0.0) {
-            float stepT = exp(-0.15 * density * ds);
-            // Lit through its own few blocks of cloud only: it lies low and thin under the Cumulus, and reading
-            // them toward the sun at every step would cost more than it shows.
-            vec3 S = cloudLightThrough(viewDir, p, density, 0.15 * density * 6.0);
-            color += T * S * (1.0 - stepT);
-            distSum += t * T * (1.0 - stepT);
-            T *= stepT;
+    float reach = CLOUD_GROUND_HALF - 4.0;
+    // Where the ray leaves the ground map, and where it is within the layer.
+    float mapEnd = reach / max(max(abs(dir.x), abs(dir.z)), 1e-4);
+    float lo = cloudAltitude() - 150.0 - cameraPosition.y;
+    float hi = cloudAltitude() - 10.0 - cameraPosition.y;
+    float enter = 0.0;
+    float leave = 1e9;
+    if (abs(dir.y) > 1e-4) {
+        float a = lo / dir.y;
+        float b = hi / dir.y;
+        enter = max(min(a, b), 0.0);
+        leave = max(a, b);
+    } else if (lo > 0.0 || hi < 0.0) {
+        leave = -1.0;
+    }
+    leave = min(min(leave, sceneDistance), mapEnd);
+    // Toward land the band hangs off the slopes the ray ends on: the last 80 blocks are enough, read finely.
+    if (sceneDistance < 1e8) {
+        enter = max(enter, sceneDistance - 80.0);
+    }
+    if (leave > enter) {
+        float ds = (leave - enter) / 8.0;
+        for (int i = 0; i < 8; i++) {
+            float t = enter + (float(i) + jitter) * ds;
+            vec3 p = cameraPosition + dir * t;
+            vec2 rel = p.xz - cameraPosition.xz;
+            // The band thins out toward the map's edge.
+            float inMap = 1.0 - smoothstep(reach - 24.0, reach, max(abs(rel.x), abs(rel.y)));
+            float held = mountainGroundHeld(p.xz);
+            if (held > -100.0) {
+                mountainStep(viewDir, p, t, held, mountainSteepness(p.xz), inMap, ds, T, color, distSum);
+            }
         }
     }
+#ifdef MOUNTAIN_CLOUDS_FAR
+    // Land beyond the map, where its slopes cross the layer: the band hugs the surface the ray meets, over the last
+    // few dozen blocks before it (whatever the ground under them, which the map does not hold out there).
+    if (sceneDistance < CUMULUS_FAR && sceneDistance > mapEnd) {
+        vec3 hit = cameraPosition + dir * sceneDistance;
+        float start = max(sceneDistance - 48.0, mapEnd);
+        if (hit.y > cloudAltitude() - 160.0 && hit.y < cloudAltitude() - 10.0) {
+            float ds = (sceneDistance - start) / 8.0;
+            for (int i = 0; i < 8; i++) {
+                float t = start + (float(i) + jitter) * ds;
+                vec3 p = cameraPosition + dir * t;
+                float toLand = sceneDistance - t;
+                mountainStep(viewDir, p, t, p.y - 14.0, 1.0, 1.0 - smoothstep(16.0, 40.0, toLand), ds, T, color,
+                    distSum);
+            }
+        }
+    }
+#endif
     float alpha = 1.0 - T;
     if (alpha <= 0.0) {
         return vec4(0.0);
