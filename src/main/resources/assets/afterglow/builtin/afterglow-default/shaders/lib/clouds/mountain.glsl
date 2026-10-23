@@ -1,16 +1,14 @@
 #ifndef CLOUDS_MOUNTAIN_GLSL
 #define CLOUDS_MOUNTAIN_GLSL
-// Mountain clouds: a low cloud of its own that lies in streaks along the slopes a little below the Cumulus bases,
+// Mountain clouds: a low cloud of its own that hangs in streaks off the mountain slopes below the Cumulus bases,
 // drifting with the wind. It comes everywhere but hot, dry places and the sea (agMountain, eased as the camera moves
-// between biomes; the slopes decide where it forms), from the evening through the dawn (mountainMorning, lib/clouds/cumulus.glsl), and only in clear
-// weather. It is marched by deferred1_a where each ray crosses the layer it forms in, over the ground the clouds part
-// round (the held ground map, lib/clouds/ground.glsl), so it is seen from below against the sky as well as from
-// above; from High up it also reaches mountains beyond the map, laid over the height of the land the ray ends on. Medium keeps to the map, fading
-// out toward its edge: the far reach cost it more than its budget allows (the second give-way agreed for C4). Lit
-// like the rest, through its own cloud only. Needs CLOUD_GROUND and march.glsl.
-#if CLOUD_QUALITY >= 3
-#define MOUNTAIN_CLOUDS_FAR
-#endif
+// between biomes; the slopes decide where it forms), from the evening through the dawn (mountainMorning, in
+// lib/clouds/cumulus.glsl), and only in clear weather. deferred1_a marches it where each ray crosses the heights it
+// forms at, over the ground the clouds part round (the held ground map, lib/clouds/ground.glsl), so it is seen from
+// below against the sky as well as from above. It keeps to that map, about 128 blocks round the camera, and fades
+// out toward its edge: beyond it the ground is not known (and reaching farther cost Medium more than its budget
+// allows, the second give-way agreed for C4). Lit like the rest, through its own cloud only. Needs CLOUD_GROUND and
+// march.glsl.
 #ifdef CLOUD_GROUND
 uniform sampler2D cloud_held_sampler;
 
@@ -33,16 +31,16 @@ float mountainLevel() {
     return cloudAltitude() - 80.0 + 40.0 * (mountainDayHash(7.0) - 0.5);
 }
 
-// How steep the held ground is round a world column: its rise per block, from the nearest texels four blocks away.
+// How steep the ground is round a world column: its rise per block, from the softened map (lib/clouds/ground.glsl)
+// four blocks to each side, so it changes smoothly from column to column. A side where nothing was seen counts as level.
 float mountainSteepness(vec2 xz) {
     ivec2 t = cloudGroundTexel(xz);
     int m = int(CLOUD_GROUND_SIZE) - 1;
-    float e = texelFetch(cloud_held_sampler, (t + ivec2(2, 0)) & m, 0).r;
-    float w = texelFetch(cloud_held_sampler, (t - ivec2(2, 0)) & m, 0).r;
-    float n = texelFetch(cloud_held_sampler, (t + ivec2(0, 2)) & m, 0).r;
-    float s = texelFetch(cloud_held_sampler, (t - ivec2(0, 2)) & m, 0).r;
-    // A side where nothing was seen counts as level with the column.
-    float c = texelFetch(cloud_held_sampler, t, 0).r;
+    float c = texelFetch(cloud_smooth_sampler, t, 0).r;
+    float e = texelFetch(cloud_smooth_sampler, (t + ivec2(2, 0)) & m, 0).r;
+    float w = texelFetch(cloud_smooth_sampler, (t - ivec2(2, 0)) & m, 0).r;
+    float n = texelFetch(cloud_smooth_sampler, (t + ivec2(0, 2)) & m, 0).r;
+    float s = texelFetch(cloud_smooth_sampler, (t - ivec2(0, 2)) & m, 0).r;
     e = e < -100.0 ? c : e;
     w = w < -100.0 ? c : w;
     n = n < -100.0 ? c : n;
@@ -101,9 +99,10 @@ void mountainStep(vec3 viewDir, vec3 p, float t, float ground, float steep, floa
 // sky): premultiplied colour with the haze laid over it, cover in alpha, and in distance how far away it lies, weighted
 // by how much of it shows (1e6 when there is none). It is read where the ray crosses the heights the band forms at,
 // over the ground map (toward land, over the last 80 blocks), so it shows against the sky as well as on the slopes it
-// hangs off; and from High up, also just before land beyond the map, hugging the surface the ray meets.
-vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float distance) {
+// hangs off. marched says whether any of the ray was read, cloud found or not.
+vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float distance, out bool marched) {
     distance = 1e6;
+    marched = false;
     if (agMountain <= 0.0 || rainStrength >= 1.0 || mountainMorning() <= 0.0) {
         return vec4(0.0);
     }
@@ -132,6 +131,7 @@ vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float 
         enter = max(enter, sceneDistance - 80.0);
     }
     if (leave > enter) {
+        marched = true;
         float ds = (leave - enter) / 8.0;
         for (int i = 0; i < 8; i++) {
             float t = enter + (float(i) + jitter) * ds;
@@ -145,24 +145,6 @@ vec4 marchMountainClouds(vec3 viewDir, vec3 dir, float sceneDistance, out float 
             }
         }
     }
-#ifdef MOUNTAIN_CLOUDS_FAR
-    // Land beyond the map, where its slopes cross the layer: the band hugs the surface the ray meets, over the last
-    // few dozen blocks before it (whatever the ground under them, which the map does not hold out there).
-    if (sceneDistance < CUMULUS_FAR && sceneDistance > mapEnd) {
-        vec3 hit = cameraPosition + dir * sceneDistance;
-        float start = max(sceneDistance - 48.0, mapEnd);
-        if (hit.y > cloudAltitude() - 160.0 && hit.y < cloudAltitude() - 10.0) {
-            float ds = (sceneDistance - start) / 8.0;
-            for (int i = 0; i < 8; i++) {
-                float t = start + (float(i) + jitter) * ds;
-                vec3 p = cameraPosition + dir * t;
-                float toLand = sceneDistance - t;
-                mountainStep(viewDir, p, t, p.y - 14.0, 1.0, 1.0 - smoothstep(16.0, 40.0, toLand), ds, T, color,
-                    distSum);
-            }
-        }
-    }
-#endif
     float alpha = 1.0 - T;
     if (alpha <= 0.0) {
         return vec4(0.0);

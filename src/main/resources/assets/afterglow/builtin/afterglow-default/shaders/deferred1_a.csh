@@ -47,9 +47,13 @@ void main() {
     // The farthest thing in the block.
     ivec2 last = ivec2(cloudScreenSize()) - 1;
     float depth = 0.0;
+    // And the nearest, for the low mountain cloud (below).
+    float nearDepth = 1.0;
     for (int y = 0; y < CLOUD_STEP; y++) {
         for (int x = 0; x < CLOUD_STEP; x++) {
-            depth = max(depth, texelFetch(depthtex0, min(texel * CLOUD_STEP + ivec2(x, y), last), 0).r);
+            float z = texelFetch(depthtex0, min(texel * CLOUD_STEP + ivec2(x, y), last), 0).r;
+            depth = max(depth, z);
+            nearDepth = min(nearDepth, z);
         }
     }
     vec2 uv = (vec2(cloudPixel) + cloudJitterOffset()) / cloudScreenSize();
@@ -77,12 +81,20 @@ void main() {
         d = -1.0;
     }
 #ifdef CLOUD_GROUND
-    // The low cloud on the high slopes, in front of the land the block ends on: laid with the clouds front to back by
-    // their distances, the distance kept weighted by how much of each shows. Over land below the cloud layer it is
-    // all there is, and the block is no longer covered.
+    // The low cloud on the mountain slopes, in front of the land: laid with the clouds front to back by their
+    // distances, the distance kept weighted by how much of each shows. Over land below the cloud layer it is all there
+    // is, and the block is no longer covered. It hangs right against the slopes, so it is marched only to the nearest
+    // land in the block: to the farthest, its distance would lie past the block's nearer pixels and deferred1 would
+    // leave it off them, in a patchwork.
     float bandD;
-    vec4 band = marchMountainClouds(viewDir, dir, sceneDistance, bandD);
-    if (band.a > 0.0) {
+    bool bandMarched;
+    float nearDistance = nearDepth >= 1.0 ? 1e9 : length(viewPosition(uv, nearDepth));
+    vec4 band = marchMountainClouds(viewDir, dir, nearDistance, bandD, bandMarched);
+    if (band.a <= 0.0 && bandMarched && d < 0.0) {
+        // Read for the band and none found this frame: clear here, not covered, so the history keeps building the
+        // band up from the frames that find it instead of hiding the texel.
+        d = 1e6;
+    } else if (band.a > 0.0) {
         if (d < 0.0 || clouds.a <= 0.0) {
             clouds = band;
             d = bandD;
