@@ -14,6 +14,8 @@ class BlockVolumeTest {
         assertEquals(7 | 15 << 8, BlockVolume.cell(7, 15, false));
         assertEquals(0, BlockVolume.cell(300, 0, false), "an id the cell cannot hold is no id");
         assertEquals(1 << 12, BlockVolume.cell(300, 0, true), "but the block still stops light");
+        assertEquals(7 | 1 << 13, BlockVolume.cell(7, 0, false, true), "glass stands solid though light passes it");
+        assertEquals(1 << 12, BlockVolume.cell(0, 0, true, true), "a block that stops light needs no second bit");
     }
 
     @Test

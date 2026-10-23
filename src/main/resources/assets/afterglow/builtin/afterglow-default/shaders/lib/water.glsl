@@ -96,14 +96,14 @@ void addSwell(vec2 p, float t, float heading, float frequency, float amplitude, 
     crest += e * amplitude;
 }
 
-// How big the swells are by the water the camera is by (agWaterFoam.w): long on the sea, short on a lake or river. The
+// How big the swells are on the sea (sea 1) or on a lake or river (sea 0): long on the sea, short on a lake. The
 // height the waves are given is scaled by crestHeight.
-float crestSize() {
-    return mix(0.6, 1.35, agWaterFoam.w);
+float crestSize(float sea) {
+    return mix(0.6, 1.35, sea);
 }
 
-float crestHeight() {
-    return mix(0.5, 1.7, agWaterFoam.w);
+float crestHeight(float sea) {
+    return mix(0.5, 1.7, sea);
 }
 
 // Crests: seven swells before the wind, fanned either side of it, each shorter and lower than the last, their lengths
@@ -146,9 +146,32 @@ float crestAmount(float distance, vec2 flow) {
 #endif
 }
 
+// The crests at xz on the sea (sea 1) or a lake or river (sea 0): xy their slope for the Wave Height option's height,
+// z as crestWaves. Wider swells grow taller as much as they widen, as the sea's do: Wave Width makes them longer,
+// never flatter, so they still show at the widest.
+vec3 crestsOn(vec2 xz, float t, float sea) {
+    vec3 c = crestWaves(xz / (agWaterStyle.z * crestSize(sea)), t);
+    return vec3(c.xy * crestHeight(sea) / crestSize(sea), c.z);
+}
+
+// The crests at xz (as crestsOn) for the water the camera is by (agWaterFoam.w, eased as it changes). Easing their
+// size would stretch the whole pattern from the world's middle, so the crests streamed across the water while it
+// changed, faster the further out: instead the lake's and the sea's are blended, both worked out only meanwhile.
+vec3 crestField(vec2 xz) {
+    float t = frameTimeCounter * agWaterMix.w;
+    float sea = agWaterFoam.w;
+    if (sea < 0.005) {
+        return crestsOn(xz, t, 0.0);
+    }
+    if (sea > 0.995) {
+        return crestsOn(xz, t, 1.0);
+    }
+    return mix(crestsOn(xz, t, 0.0), crestsOn(xz, t, 1.0), sea);
+}
+
 // How near the top of a crest the water at a point is, 0 to 1.
 float waterCrest(vec2 xz) {
-    return crestWaves(xz / (agWaterStyle.z * crestSize()), frameTimeCounter * agWaterMix.w).z;
+    return crestField(xz).z;
 }
 
 // How much room the water's depth (blocks, straight down to the ground) gives the waves: a pond a block deep holds
@@ -166,11 +189,8 @@ vec2 crestSlope(vec3 worldPos, float distance, vec2 flow, float room) {
     if (crests <= 0.0) {
         return vec2(0.0);
     }
-    // Wider swells grow taller as much as they widen, as the sea's do: Wave Width makes them longer, never flatter, so
-    // they still show at the widest.
-    float size = agWaterStyle.z * crestSize();
-    float height = agWaterMix.z * agWaterStyle.w * crestHeight() / crestSize() * room;
-    return crestWaves(worldPos.xz / size, frameTimeCounter * agWaterMix.w).xy * crests * height
+    float height = agWaterMix.z * agWaterStyle.w * room;
+    return crestField(worldPos.xz).xy * crests * height
         * (1.0 + 0.5 * rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
 #else
     return vec2(0.0);

@@ -173,7 +173,7 @@ const int colortex0Format = R11F_G11F_B10F;
 #define WATER_CLARITY 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0 3.0]
 #define WAVE_WIDTH 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0 3.0]
 #define WATER_FOAM 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
-// How far the shore's foam reaches out over the water, as a share of the widest it goes on a sea beach.
+// How far the shore's foam reaches out over the water on a sea beach, about a block at 1; less on lakes and rivers.
 #define FOAM_WIDTH 0.7 // [0.25 0.4 0.55 0.7 0.85 1.0 1.25 1.5]
 // Foam drawn in crisp squares, sixteen to a block like the game's textures (1), or soft (0).
 #define FOAM_STYLE 1 // [1 0]

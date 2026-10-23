@@ -153,7 +153,7 @@ public final class BlockVolumeFiller implements AutoCloseable {
                     if (state != last) {
                         last = state;
                         cell = (short) (state.isAir() ? 0 : BlockVolume.cell(packId(state), state.getLightEmission(),
-                            state.getLightDampening() >= 15));
+                            state.getLightDampening() >= 15, state.isSolid()));
                     }
                     cells.putShort(base + i * 2, cell);
                     i++;
