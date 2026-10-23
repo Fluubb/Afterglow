@@ -26,6 +26,7 @@ layout (rgba16f) uniform image2D cloud_hist0_img;
 layout (rgba16f) uniform image2D cloud_hist1_img;
 layout (r32f) uniform image2D cloud_histd0_img;
 layout (r32f) uniform image2D cloud_histd1_img;
+uniform sampler2D depthtex0;
 // Last frame's history, read between texels.
 uniform sampler2D cloud_hist0_sampler;
 uniform sampler2D cloud_hist1_sampler;
@@ -111,6 +112,19 @@ void main() {
             resultD = (ha * hd + ca * cd) / (ha + ca);
         } else {
             resultD = nearest;
+        }
+        // Over land, the cloud lies in front of it: a distance beyond the farthest land in the block (history from the
+        // sky beside a ridge, while moving) would make deferred1 take it for cloud behind the land and lay none there.
+        float depth = 0.0;
+        ivec2 last = ivec2(cloudScreenSize()) - 1;
+        for (int y = 0; y < CLOUD_STEP; y++) {
+            for (int x = 0; x < CLOUD_STEP; x++) {
+                depth = max(depth, texelFetch(depthtex0, min(texel * CLOUD_STEP + ivec2(x, y), last), 0).r);
+            }
+        }
+        if (depth < 1.0 && cloudHasDistance(resultD)) {
+            vec4 land = gbufferProjectionInverse * vec4(vec3(cloudLowUv(texel), depth) * 2.0 - 1.0, 1.0);
+            resultD = min(resultD, length(land.xyz / land.w));
         }
         // Cloud with no distance would pass for none over every pixel, near land too: none is kept.
         if (!cloudHasDistance(resultD)) {
