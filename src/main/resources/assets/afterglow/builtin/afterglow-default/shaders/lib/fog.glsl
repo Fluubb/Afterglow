@@ -143,8 +143,9 @@ float hazeHeightShare(vec3 worldRay) {
 }
 #endif
 
-// How much of what lies at viewPos the haze covers, 0 to 1 (the mist laid over it later not counted).
-float fogAmount(vec3 viewPos) {
+// How much of what lies at viewPos the air's haze covers, 0 to 1, short of the edge of the loaded world (the mist
+// laid over it later not counted). The clouds take this too, so they fade into the distance as the land does.
+float hazeAmount(vec3 viewPos) {
     float d = length(viewPos);
     vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
 #if defined NETHER
@@ -169,6 +170,13 @@ float fogAmount(vec3 viewPos) {
         * (1.0 - agTwilight2.z * goldenHour() * awayFromSun) * sqrt(height * agFogMood.x);
     amount = max(amount, 1.0 - exp(-reach * reach));
 #endif
+    return amount;
+}
+
+// How much of what lies at viewPos the haze covers, 0 to 1 (the mist laid over it later not counted).
+float fogAmount(vec3 viewPos) {
+    float amount = hazeAmount(viewPos);
+    vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
     // The edge of the loaded world: the game loads chunks in a cylinder round the player, so the edge is measured
     // across the ground, and a cliff seen far above or below is not faded as if it were further off.
     return max(amount, smoothstep(far * 0.72, far, length(worldRay.xz)));

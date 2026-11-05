@@ -95,10 +95,10 @@ vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     // scattered many times), each scattered mostly onward (silver edges toward the sun) and a little back.
     float energy = 0.0;
     for (int o = 0; o < 3; o++) {
-        float k = pow(0.5, float(o));
+        float k = pow(0.38, float(o));
         // Against light scattered evenly (1), so the edges toward the sun glow without blowing out.
         float phase = mix(scatterPhase(c, 0.6 * k), scatterPhase(c, -0.3 * k), 0.3) * 12.566;
-        energy += k * exp(-tau * k) * phase;
+        energy += k * exp(-tau * pow(0.6, float(o))) * phase;
     }
     // Dark just inside the sunlit edges, as real cumulus is (the powder effect).
     float powder = 1.0 - exp(-2.0 * density * 6.0);
@@ -107,11 +107,11 @@ vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
 #else
     vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
 #endif
-    return sun * energy * mix(1.0, powder, 0.6) * 0.9
+    return sun * energy * mix(1.0, powder, 0.6 * smoothstep(0.0, 0.6, tau)) * 0.9
         // The sky lights the tops more than the bases.
         + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)
         // Light bounced up from the sunlit ground.
-        + sun * 0.06 * (1.0 - v)
+        + sun * 0.015 * (1.0 - v)
         // The afterglow burns on the bases.
 #ifdef CLOUD_AFTERGLOW_SHADED
         // The afterglow comes from the sun's side too: it reaches what faces it, not the heart of a big cloud.
@@ -133,7 +133,8 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
 // How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the
 // cloud round the eye keeps its cells while far reads spread out.
 float marchDistance(float start, float len, float u) {
-    return start + len * u * u;
+    float curve = len / max(start + len, 1.0);
+    return start + len * mix(u, u * u, curve);
 }
 
 // The clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short of
@@ -146,6 +147,7 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     // Long paths through the layer (rays that graze it) get more steps, up to twice the level's.
     int n = int(min(2.0 * float(CLOUD_STEPS), max(float(CLOUD_STEPS), (end - span.x) / 24.0)));
     float len = end - span.x;
+    float curve = len / max(span.x + len, 1.0);
     float jitter = cloudDither();
     vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
     float T = 1.0;
@@ -155,7 +157,7 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         float u = (float(i) + jitter) / float(n);
         float t = marchDistance(span.x, len, u);
         // This read's share of the path: the spacing of the reads round it.
-        float ds = len * 2.0 * max(u, 0.5 / float(n)) / float(n);
+        float ds = len * mix(1.0, 2.0 * max(u, 0.5 / float(n)), curve) / float(n);
         vec3 p = onCurvedSky(cameraPosition + dir * t);
         float density = CLOUD_DENSITY(p, CLOUD_DETAIL, ds);
         if (density > 0.0) {

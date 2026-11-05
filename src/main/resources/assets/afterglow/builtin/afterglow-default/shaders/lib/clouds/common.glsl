@@ -62,9 +62,9 @@ vec3 onCurvedSky(vec3 worldPos) {
     return vec3(worldPos.x, height, worldPos.z);
 }
 
-// How deep a layer of cloud with depth is, in blocks: ten, scaled by the Cloud Thickness option (agClouds.w).
+// How deep a layer of cloud with depth is, in blocks: fifteen, scaled by the Cloud Thickness option (agClouds.w).
 float cloudDepth() {
-    return 10.0 * agClouds.w;
+    return 15.0 * agClouds.w;
 }
 
 // Where a ray from the eye (at height eyeY, going up by dirY per block) is inside the layer between the shells at
@@ -115,7 +115,7 @@ vec3 cloudSunLight() {
 // purple.
 vec3 cloudSkyLight() {
     vec3 skyLight = skyAmbient() * agSkyStrength;
-    return mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.4 + 0.5 * goldenHour());
+    return mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.25 + 0.6 * goldenHour());
 }
 
 // The afterglow: once the sun is below the horizon its last red light still reaches the clouds, from beneath. Their
@@ -138,9 +138,14 @@ vec3 cloudBaseLight() {
 }
 
 // The haze between the eye and a cloud d blocks away, laid over the cloud's premultiplied colour and cover: the same
-// air as the land's haze, but thinning far more slowly, since the land's reaches full by the render distance.
+// air as the land's haze (thinner along the climb to the clouds), so far clouds melt into the sky as far land does,
+// without the land's fade at the edge of the loaded world. Cumulus keeps only the thin haze: it fades out over the
+// distance its Cumulus Distance option sets (CLOUD_FAR_FADE), so far towers stay in sight as far as that reaches.
 vec3 cloudHaze(vec3 premultiplied, float alpha, vec3 viewDir, float d) {
     float amount = 1.0 - exp(-d * 0.00045 * agFogDensity * (1.0 + 6.0 * rainStrength));
+#if CLOUDS != 4
+    amount = max(amount, hazeAmount(viewDir * d));
+#endif
     return premultiplied * (1.0 - amount) + hazeColorTo(viewDir) * alpha * amount;
 }
 #endif

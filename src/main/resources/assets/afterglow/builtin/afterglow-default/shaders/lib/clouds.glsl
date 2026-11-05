@@ -14,6 +14,9 @@
 #elif CLOUDS == 3
 #include "/lib/clouds/blocky.glsl"
 #define CLOUD_DENSITY(p, detail, stepSize) blockyDensity(p, detail, stepSize)
+#define CLOUD_STYLE_SIGMA 0.30
+#define CLOUD_LIGHT_REACH 1.25
+#define CLOUD_AFTERGLOW_SHADED
 #ifndef CLOUDS_NO_MARCH
 #include "/lib/clouds/march.glsl"
 #endif
