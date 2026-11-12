@@ -290,6 +290,9 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
    the rim shows from below. The faint wear on the faces is gone.
    The shade is the colour of the sky behind the cloud, lifted a little toward the cloud's own light (asked for
    by the user, as Complementary's reads), so shaded bases and sides sit in the sky instead of standing grey.
+   Sunset checked in the preview with the pack's own `lib/sky.glsl` (golden hour to dusk, toward and away from the
+   sun): once the sun was down the clouds had a dark rim, since the light left on them was dimmer than the sky; the
+   cloud's light is now never less than the sky's, and the afterglow reaches the rim as well as the base.
    Checked only in `tools/cloud-preview` (the pack's real sources in headless Chromium, stand-in sky and haze):
    clean single frames; noise reads per pixel looking up at Medium 46 (the old march 67), Low 40, High 62.
    Still to do in game: colours and fog strength against the real sky, GPU time against the 0.5 ms budget, the

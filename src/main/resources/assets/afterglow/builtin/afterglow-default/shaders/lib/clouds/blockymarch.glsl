@@ -49,11 +49,14 @@ vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant, vec3 sk
     vec3 lit = sun * (0.07 + 0.42 * s)
         // The sky lights the tops more than the bases.
         + cloudSkyLight() * mix(0.75, 1.15, v) * (1.0 - 0.25 * rainStrength);
+    // Once the sun is down the sky is brighter than the light left on the cloud: the cloud's light is then no less
+    // than the sky's in any colour, or the cloud would be a dark shape with a darker rim against the dusk.
+    lit = max(lit, sky * 1.12);
     // The shade: the sky's own colour, lifted a little toward the cloud's light so the cloud still stands out of it.
     vec3 shade = mix(sky, lit, 0.35) * 1.12;
     return mix(shade, lit, smoothstep(0.1, 0.75, s))
-        // The afterglow burns on the bases, on what faces the sun.
-        + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2 * (0.4 + 0.6 * open);
+        // The afterglow burns most on the bases, on what faces the sun; the rim keeps some, so it is not left dark.
+        + cloudAfterglow(viewDir) * mix(1.0, 0.45, v) * 1.2 * (0.4 + 0.6 * open);
 }
 
 // The Blocky clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short

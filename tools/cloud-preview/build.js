@@ -12,7 +12,13 @@ module.exports = function build(variantDir, quality) {
     if (variantDir && fs.existsSync(path.resolve(__dirname, variantDir, path.basename(inc)))) file = path.resolve(__dirname, variantDir, path.basename(inc));
     return fs.readFileSync(file, 'utf8').replace(/^#include "(.*)"$/gm, (_, f) => load(f));
   }
-  const stub = fs.readFileSync(path.join(__dirname, 'stub.glsl'), 'utf8');
+  // The pack's sky, without the sun's disc and the stars (which need more of the game than the stub gives).
+  let sky = fs.readFileSync(path.join(PACK, 'lib/sky.glsl'), 'utf8');
+  const cut = sky.indexOf('#if !defined NETHER && !defined END\n// The sky turns');
+  const ambient = sky.lastIndexOf('\n\n', sky.indexOf('vec3 skyAmbient()'));
+  const sunSeen = sky.indexOf('\n}\n', sky.indexOf('vec3 skyAmbient()')) + 3;
+  sky = sky.slice(0, cut) + sky.slice(ambient, sunSeen) + '\n#endif\n';
+  const stub = fs.readFileSync(path.join(__dirname, 'stub.glsl'), 'utf8').replace('//SKY', () => sky);
   const defs = variantDir && fs.existsSync(path.resolve(__dirname, variantDir, 'defs.glsl')) ? fs.readFileSync(path.resolve(__dirname, variantDir, 'defs.glsl'), 'utf8')
     : '#define CLOUD_STYLE_SIGMA uSigma\n#define CLOUD_LIGHT_REACH 1.25\n';
   // The pack's Blocky march with everything it includes, counting the reads of the cells' noise.
@@ -35,7 +41,7 @@ void main() {
   rd = vec3(rd.x, rd.y * cp - rd.z * sp, rd.y * sp + rd.z * cp);
   rd = vec3(rd.x * cy + rd.z * sy, rd.y, -rd.x * sy + rd.z * cy);
   vec3 col = skyColor(rd);
-  col += vec3(1.0, 0.9, 0.7) * 20.0 * smoothstep(0.9994, 0.9998, dot(rd, normalize(sunDirW)));
+  col += sunDiscColor() * smoothstep(0.9994, 0.9998, dot(rd, normalize(sunDirW)));
   vec2 span = layerSpan(cameraPosition.y, rd.y, cloudAltitude(), cloudAltitude() + cloudDepth());
   if (span.x >= 0.0) {
     vec4 c = marchBlocky(rd, rd, span, 1e9);
