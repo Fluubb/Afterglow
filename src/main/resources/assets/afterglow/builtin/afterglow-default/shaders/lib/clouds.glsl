@@ -16,9 +16,8 @@
 #define CLOUD_DENSITY(p, detail, stepSize) blockyDensity(p, detail, stepSize)
 #define CLOUD_STYLE_SIGMA 0.30
 #define CLOUD_LIGHT_REACH 1.25
-#define CLOUD_AFTERGLOW_SHADED
 #ifndef CLOUDS_NO_MARCH
-#include "/lib/clouds/march.glsl"
+#include "/lib/clouds/blockymarch.glsl"
 #endif
 #elif CLOUDS == 4
 #include "/lib/clouds/cumulus.glsl"
@@ -67,13 +66,14 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     }
     return marchClouds(viewDir, dir, vec2(span.x, min(span.y, CUMULUS_FAR)), sceneDistance);
 #elif CLOUDS == 3
-    // Blocky: a layer with depth, marched from where the ray enters it (the eye itself when inside) to where it leaves.
+    // Blocky: a layer with depth, marched from where the ray enters it (the eye itself when inside) to where it leaves
+    // (lib/clouds/blockymarch.glsl).
     float bottom = cloudAltitude();
     vec2 span = layerSpan(cameraPosition.y, dir.y, bottom, bottom + cloudDepth());
     if (span.x < 0.0 || span.x > sceneDistance) {
         return vec4(0.0);
     }
-    return marchClouds(viewDir, dir, span, sceneDistance);
+    return marchBlocky(viewDir, dir, span, sceneDistance);
 #else
     // From below the layer, a ray going down meets it only on the far side of the world: no clouds there.
     if (cameraPosition.y < cloudAltitude() && dir.y <= 0.0) {
