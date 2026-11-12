@@ -18,6 +18,9 @@ public final class SamplerBudget {
     public static Optional<String> firstOver(CompiledPack pack, int units) {
         List<CompiledProgram> post = new ArrayList<>(pack.deferredPrograms());
         post.addAll(pack.programs());
+        post.addAll(pack.beginFragmentPrograms());
+        post.addAll(pack.preparePrograms());
+        post.addAll(pack.shadowcompFragmentPrograms());
         for (CompiledProgram program : post) {
             if (program.samplers().size() > units) {
                 return Optional.of(describe(program.name(), program.samplers().size(), units));

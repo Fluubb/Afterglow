@@ -168,6 +168,11 @@ public final class PassRunner implements AutoCloseable {
     private final Map<String, Map<Integer, GpuTextureView>> stageTextures = new HashMap<>();
     private final List<AutoCloseable> packTextureResources = new ArrayList<>();
     private final List<CompiledRenderPipeline> deferredPipelines = new ArrayList<>();
+    /** The pipelines of the pack's begin and prepare fragment programs, run at the start of the frame, in order. */
+    private final List<CompiledRenderPipeline> beginFragmentPipelines = new ArrayList<>();
+    private final List<CompiledRenderPipeline> preparePipelines = new ArrayList<>();
+    /** The pipelines of the pack's fragment shadowcomp programs; empty without a shadow pass. */
+    private final List<CompiledRenderPipeline> shadowcompPipelines = new ArrayList<>();
     private ShadowPass shadowPass;
     /** The pack's own images on Vulkan (image.NAME), or null. Made before any pipeline, which may declare them. */
     private dev.afterglow.mod.vulkan.PackImages images;
@@ -175,7 +180,12 @@ public final class PassRunner implements AutoCloseable {
     private dev.afterglow.mod.vulkan.ComputePrograms compute;
     /** The pack's begin programs on Vulkan, run at the start of every frame, shadow pass or not; or null. */
     private dev.afterglow.mod.vulkan.ComputePrograms beginCompute;
-    /** The compute programs run just before a deferred or composite pass, by that pass's name; empty without images. */
+    /** The pack's setup programs on Vulkan, run once after loading and again when its images are made again; or null. */
+    private dev.afterglow.mod.vulkan.ComputePrograms setupCompute;
+    private boolean setupPending;
+    /** True when this frame's image clears, block volume and begin programs have run already, in beginFrame. */
+    private boolean frameStartDone;
+    /** The compute programs run just before a prepare, deferred or composite pass, by that pass's name; empty without images. */
     private final Map<String, dev.afterglow.mod.vulkan.ComputePrograms> passCompute = new HashMap<>();
     /** Fills the pack's block volume from the level, when it asks for one and its images run; or null. */
     private BlockVolumeFiller blockVolume;
@@ -272,6 +282,8 @@ public final class PassRunner implements AutoCloseable {
     private List<CompiledProgram> allPostPrograms() {
         List<CompiledProgram> all = new ArrayList<>(pack.deferredPrograms());
         all.addAll(pack.programs());
+        all.addAll(pack.beginFragmentPrograms());
+        all.addAll(pack.preparePrograms());
         return all;
     }
 
@@ -305,6 +317,16 @@ public final class PassRunner implements AutoCloseable {
             for (int buffer : program.drawBuffers()) {
                 used[buffer] = true;
             }
+            for (String sampler : program.samplers()) {
+                int buffer = SamplerNames.resolve(sampler);
+                if (buffer >= 0) {
+                    used[buffer] = true;
+                }
+            }
+        }
+
+        // The fragment shadowcomp programs write shadow colour targets, not these buffers; what they read must exist.
+        for (CompiledProgram program : pack.shadowcompFragmentPrograms()) {
             for (String sampler : program.samplers()) {
                 int buffer = SamplerNames.resolve(sampler);
                 if (buffer >= 0) {
@@ -366,6 +388,14 @@ public final class PassRunner implements AutoCloseable {
             programPipelines.add(buildProgramPipeline(program));
             noteMipmaps(program);
         }
+        for (CompiledProgram program : pack.beginFragmentPrograms()) {
+            beginFragmentPipelines.add(buildProgramPipeline(program));
+            noteMipmaps(program);
+        }
+        for (CompiledProgram program : pack.preparePrograms()) {
+            preparePipelines.add(buildProgramPipeline(program));
+            noteMipmaps(program);
+        }
         Map<GpuFormat, CompiledRenderPipeline> blits = new HashMap<>();
         for (int buffer = 0; buffer < SamplerNames.COLOR_BUFFERS; buffer++) {
             if (mipmapped[buffer]) {
@@ -388,11 +418,34 @@ public final class PassRunner implements AutoCloseable {
                 shadowFailure = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
         }
+        if (shadowPass != null && !pack.shadowcompFragmentPrograms().isEmpty()) {
+            try {
+                shadowPass.enableComposites(device);
+                for (CompiledProgram program : pack.shadowcompFragmentPrograms()) {
+                    GpuFormat[] targets = new GpuFormat[program.drawBuffers().length];
+                    for (int i = 0; i < targets.length; i++) {
+                        targets[i] = shadowPass.colorFormat(program.drawBuffers()[i]);
+                    }
+                    List<String> blocks = program.usesUniformBlock() ? List.of(UniformLayout.BLOCK_NAME) : List.of();
+                    shadowcompPipelines.add(buildPipeline("shadowcomp/" + program.name(), program.vertexSource(),
+                        program.fragmentSource(), program.samplers(), blocks, targets));
+                }
+            } catch (PackException | RuntimeException e) {
+                // The shadow pass still runs; its map is read as the shadow program left it.
+                shadowcompPipelines.clear();
+                AfterglowMod.LOGGER.warn("The pack's fragment shadowcomp programs are not run: {}",
+                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            }
+        }
         if (shadowPass != null && images != null && !pack.computePrograms().isEmpty()) {
             compute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.computePrograms(), images);
         }
         if (images != null && !pack.beginPrograms().isEmpty()) {
             beginCompute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.beginPrograms(), images);
+        }
+        if (images != null && !pack.setupPrograms().isEmpty()) {
+            setupCompute = dev.afterglow.mod.vulkan.ComputePrograms.create(pack.setupPrograms(), images);
+            setupPending = true;
         }
         if (images != null) {
             for (Map.Entry<String, List<dev.afterglow.core.PackCompiler.ComputeProgram>> pass
@@ -470,7 +523,7 @@ public final class PassRunner implements AutoCloseable {
         if (textures.noise() != null) {
             noiseView = upload(textures.noise());
         }
-        for (String stage : List.of("gbuffers", "deferred", "composite")) {
+        for (String stage : List.of("gbuffers", "deferred", "composite", "prepare", "begin")) {
             for (Map.Entry<Integer, PackTextures.Texture> entry : textures.forStage(stage).entrySet()) {
                 GpuTextureView view = upload(entry.getValue());
                 if (view != null) {
@@ -578,29 +631,8 @@ public final class PassRunner implements AutoCloseable {
 
     /** Called just before the game opens its main pass. */
     void renderShadows(net.minecraft.client.renderer.LevelRenderer level, CommandEncoder encoder) {
-        if (currentState != null) {
-            // Once a frame, shadow pass or not: the images a pack clears, then its begin programs.
-            if (images != null) {
-                images.clearForFrame();
-            }
-            if (blockVolume != null) {
-                if (timer != null) {
-                    timer.begin("blockVolume");
-                }
-                blockVolume.fill(images, net.minecraft.client.Minecraft.getInstance().level, cameraX, cameraY, cameraZ);
-                if (timer != null) {
-                    timer.end("blockVolume");
-                }
-            }
-            if (beginCompute != null) {
-                if (timer != null) {
-                    timer.begin("begin");
-                }
-                beginCompute.dispatch(uniforms, this::computeTexture, width, height);
-                if (timer != null) {
-                    timer.end("begin");
-                }
-            }
+        if (currentState != null && !frameStartDone) {
+            frameStart();
         }
         if (shadowPass != null && currentState != null && !NO_SHADOW_PASS) {
             if (timer != null) {
@@ -618,6 +650,66 @@ public final class PassRunner implements AutoCloseable {
                 if (timer != null) {
                     timer.end("shadowcomp");
                 }
+            }
+            if (!shadowcompPipelines.isEmpty() && shadowPass.drawn()) {
+                timeBegin("shadowcomp_f");
+                runShadowComposites(encoder);
+                timeEnd("shadowcomp_f");
+            }
+        }
+    }
+
+    /**
+     * Once a frame, shadow pass or not: the images a pack clears, the block volume, then its begin compute programs.
+     * Just before the main pass opens; for a pack with begin or prepare fragment programs, in beginFrame instead,
+     * so that those programs come after it.
+     */
+    private void frameStart() {
+        if (images != null) {
+            images.clearForFrame();
+        }
+        if (blockVolume != null) {
+            if (timer != null) {
+                timer.begin("blockVolume");
+            }
+            blockVolume.fill(images, net.minecraft.client.Minecraft.getInstance().level, cameraX, cameraY, cameraZ);
+            if (timer != null) {
+                timer.end("blockVolume");
+            }
+        }
+        if (beginCompute != null) {
+            if (timer != null) {
+                timer.begin("begin");
+            }
+            beginCompute.dispatch(uniforms, this::computeTexture, width, height);
+            if (timer != null) {
+                timer.end("begin");
+            }
+        }
+    }
+
+    /**
+     * The pack's fragment shadowcomp programs: each draws over the whole shadow map into the spare copy of the
+     * shadow colour targets it writes, reading the current ones, and the copies then change places.
+     */
+    private void runShadowComposites(CommandEncoder encoder) {
+        List<CompiledProgram> programs = pack.shadowcompFragmentPrograms();
+        for (int p = 0; p < programs.size(); p++) {
+            CompiledProgram program = programs.get(p);
+            RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(PROGRAM_LABEL);
+            for (int target : program.drawBuffers()) {
+                descriptor.withColorAttachment(shadowPass.backView(target));
+            }
+            try (RenderPass pass = encoder.createRenderPass(descriptor.build())) {
+                pass.setPipeline(shadowcompPipelines.get(p));
+                if (program.usesUniformBlock()) {
+                    pass.setUniform(UniformLayout.BLOCK_NAME, uniforms);
+                }
+                bindSamplers(pass, program, Map.of(), false);
+                pass.draw(3, 1, 0, 0);
+            }
+            for (int target : program.drawBuffers()) {
+                shadowPass.flip(target);
             }
         }
     }
@@ -730,7 +822,7 @@ public final class PassRunner implements AutoCloseable {
 
     /**
      * Adds the extra buffers of one stage as attachments 1.. of its pass. Only the opaque stage's first opening
-     * clears them, and not a buffer the sky stage has already written this frame.
+     * clears them, and not a buffer the sky stage or the begin and prepare programs have already written this frame.
      */
     void attachExtras(RenderPassDescriptor.Builder descriptor, GpuTextureView mainColor, dev.afterglow.core.PassStage stage,
                       boolean firstOpen) {
@@ -740,7 +832,8 @@ public final class PassRunner implements AutoCloseable {
         }
         int[] targets = pack.targets(stage);
         for (int slot = 1; slot < targets.length; slot++) {
-            boolean clear = firstOpen && stage == dev.afterglow.core.PassStage.OPAQUE && !contains(pack.skyTargets(), targets[slot]);
+            boolean clear = firstOpen && stage == dev.afterglow.core.PassStage.OPAQUE && !contains(pack.skyTargets(), targets[slot])
+                && !contains(pack.prepareTargets(), targets[slot]);
             if (clear) {
                 descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
             } else {
@@ -801,14 +894,15 @@ public final class PassRunner implements AutoCloseable {
             LevelColor.begin(levelTarget().getColorTexture(), levelTexture, levelTextureView);
             levelRedirected = true;
         }
-        // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage writes must be
-        // clear before that, and one only a later stage attaches is never cleared there (clearing it at the split
+        // The opaque stage clears its extra buffers when the main pass opens. A buffer the sky stage or the begin and
+        // prepare programs write must be clear before that, and one only a later stage attaches is never cleared there (clearing it at the split
         // would wipe what a deferred program wrote): both are cleared here.
         timeBegin("clears");
         for (int buffer = 1; buffer < SamplerNames.COLOR_BUFFERS; buffer++) {
             boolean later = contains(pack.translucentTargets(), buffer) || contains(pack.handTargets(), buffer);
             if (front[buffer] != null
-                    && (contains(pack.skyTargets(), buffer) || (later && !contains(pack.gbufferTargets(), buffer)))) {
+                    && (contains(pack.skyTargets(), buffer) || contains(pack.prepareTargets(), buffer)
+                        || (later && !contains(pack.gbufferTargets(), buffer)))) {
                 device.createCommandEncoder().clearColorTexture(front[buffer], ZERO);
             }
         }
@@ -829,6 +923,25 @@ public final class PassRunner implements AutoCloseable {
                 UniformLayout.STANDARD.writeViewSize(data, windowTarget.width, windowTarget.height);
                 device.createCommandEncoder().writeToBuffer(finalUniforms.slice(), data);
             }
+        }
+        frameStartDone = false;
+        if (setupPending && setupCompute != null) {
+            // Once the first frame's uniforms are there, and again whenever the images were made anew and are empty.
+            setupPending = false;
+            timeBegin("setup");
+            setupCompute.dispatch(uniforms, this::computeTexture, width, height);
+            timeEnd("setup");
+        }
+        if (!beginFragmentPipelines.isEmpty() || !preparePipelines.isEmpty()) {
+            // Before the sky: what these programs write is there for every program that draws the level.
+            frameStart();
+            frameStartDone = true;
+            // runStage ends the "level" timing at its first program; here the level has not begun.
+            boolean timed = levelTimed;
+            levelTimed = true;
+            runStage(pack.beginFragmentPrograms(), beginFragmentPipelines, "begin", false);
+            runStage(pack.preparePrograms(), preparePipelines, "prepare", false);
+            levelTimed = timed;
         }
     }
 
@@ -927,7 +1040,10 @@ public final class PassRunner implements AutoCloseable {
         previousState = null;
         if (images != null) {
             try {
-                images.allocate(w, h);
+                // Only images made anew are empty: ones that were kept still hold what setup wrote.
+                if (images.allocate(w, h) && setupCompute != null) {
+                    setupPending = true;
+                }
             } catch (PackException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             }
@@ -1560,6 +1676,10 @@ public final class PassRunner implements AutoCloseable {
             beginCompute.close();
             beginCompute = null;
         }
+        if (setupCompute != null) {
+            setupCompute.close();
+            setupCompute = null;
+        }
         for (dev.afterglow.mod.vulkan.ComputePrograms programs : passCompute.values()) {
             programs.close();
         }
@@ -1589,6 +1709,9 @@ public final class PassRunner implements AutoCloseable {
         stageTextures.clear();
         noiseView = null;
         deferredPipelines.clear();
+        beginFragmentPipelines.clear();
+        preparePipelines.clear();
+        shadowcompPipelines.clear();
         closeQuietly(whiteView);
         closeQuietly(white);
         closeQuietly(blackView);

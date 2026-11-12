@@ -19,7 +19,12 @@ import java.util.Map;
  * run order; empty unless custom images are available.
  * passComputePrograms are the compute programs run just before a deferred or composite pass, keyed by that pass's
  * name (deferred1_a and deferred1_b under deferred1), each list in letter order; empty unless custom images are
- * available. Only passes whose fragment program is loaded have an entry.
+ * available. Only passes whose fragment program is loaded have an entry. A prepare pass's list may begin with the
+ * unlettered program (prepare1 before prepare1_a).
+ * preparePrograms run at the start of the frame, before the sky; beginFragmentPrograms run just before them.
+ * shadowcompFragmentPrograms are the full-screen programs run on the shadow map after the shadow pass; empty when
+ * the pack has no shadow program.
+ * setupPrograms are compute programs run once after the pack is loaded; empty unless custom images are available.
  */
 public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List<ProgramSource> programs,
                          List<ProgramSource> gbufferPrograms, String blockProperties, PackOptions options,
@@ -28,7 +33,9 @@ public record ShaderPack(String name, List<ProgramSource> deferredPrograms, List
                          GeometryStates geometryStates, PackSettings settings, CustomUniforms customUniforms,
                          EntityIds entityIds, List<ComputeSource> computePrograms,
                          ImageDirectives images, NativePasses nativePasses, List<ComputeSource> beginPrograms,
-                         Map<String, List<ComputeSource>> passComputePrograms) {
+                         Map<String, List<ComputeSource>> passComputePrograms,
+                         List<ProgramSource> preparePrograms, List<ProgramSource> beginFragmentPrograms,
+                         List<ProgramSource> shadowcompFragmentPrograms, List<ComputeSource> setupPrograms) {
     /** vertex is null when a composite or final program has no .vsh. Gbuffer programs always have both. */
     public record ProgramSource(String name, ResolvedSource vertex, ResolvedSource fragment) {}
 
