@@ -266,7 +266,7 @@ class PackSurvey {
         ShaderPack single = new ShaderPack("survey", List.of(),
             shadow ? List.of(new ShaderPack.ProgramSource("final", null, nothing)) : List.of(),
             shadow ? List.of() : List.of(source), "", options, checked.accepted(), macros,
-            List.of(), "", PackTextures.NONE, shadow ? source : null, GeometryStates.NONE, PackSettings.NONE, CustomUniforms.none(), EntityIds.NONE, List.of(), ImageDirectives.NONE, NativePasses.NONE, List.of(), Map.of());
+            List.of(), "", PackTextures.NONE, shadow ? source : null, GeometryStates.NONE, PackSettings.NONE, CustomUniforms.none(), EntityIds.NONE, List.of(), ImageDirectives.NONE, NativePasses.NONE, List.of(), Map.of(), List.of(), List.of(), List.of(), List.of());
         try {
             PackCompiler.CompiledPack compiled = PackCompiler.compile(single, validator, VanillaStandIns.INCLUDES);
             unknownUniforms.addAll(compiled.unknownUniforms());
