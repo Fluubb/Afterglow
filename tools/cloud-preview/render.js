@@ -12,7 +12,7 @@ const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0
   sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55 }, JSON.parse(process.argv[3] || '{}'));
 (async () => {
   const src = build(o.variant, o.quality);
-  const noise = fs.readFileSync(path.join(__dirname, '../../src/main/resources/assets/afterglow/builtin/afterglow-default/shaders/textures/cloud_noise.png')).toString('base64');
+  const noise = fs.readFileSync(o.noise || path.join(__dirname, '../../src/main/resources/assets/afterglow/builtin/afterglow-default/shaders/textures/cloud_noise.png')).toString('base64');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: o.w, height: o.h } });
   page.on('console', m => console.log('page:', m.text()));

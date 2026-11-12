@@ -137,12 +137,36 @@ float marchDistance(float start, float len, float u) {
     return start + len * mix(u, u * u, curve);
 }
 
+// PROTOTYPE. The light on a bit of Blocky cloud, kept simple so the shapes read: every face has one clear tone.
+// The base is evenly shaded, the tone climbs up the sides to a bright top (so the rounded rim outlines each cloud from
+// below), and the cloud toward the sun (tau, softened) dims it gently instead of blotching the base. far (0..1) is
+// how far into the distance fog the cloud is: there the reads toward the sun are left out.
+vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float far) {
+    float v = CLOUD_HEIGHT_IN(worldPos);
+    float form = mix(0.18, 1.0, pow(v, 0.8));
+    float open = 0.75;
+    if (far < 1.0) {
+        open = mix(exp(-0.45 * cloudDepthToSun(worldPos, toSun)), open, far);
+    }
+    float c = dot(viewDir, normalize(shadowLightPosition));
+    // A little more light on what is seen toward the sun.
+    float s = form * mix(0.4, 1.0, open) + 0.12 * max(c, 0.0);
+    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+    return sun * (0.07 + 0.42 * s)
+        + cloudSkyLight() * mix(0.75, 1.15, v) * (1.0 - 0.25 * rainStrength)
+        + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2 * (0.4 + 0.6 * open);
+}
+
+// How far out Blocky clouds are drawn, in blocks: they thin away into the sky before it.
+const float BLOCKY_FAR = 4000.0;
+
 // PROTOTYPE. The clouds along a ray: the empty air is crossed by the shape's own distance (never past a cloud), and
 // once at a cloud the march goes into it in even steps counted from its surface. No dither: every read is tied to
-// the surface, so there are no slices for a dither to hide.
+// the surface, so there are no slices for a dither to hide. Farther off the steps widen and the light is read less,
+// under a fog that takes the clouds toward the sky's colour.
 uniform float uMaxIter;
 vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
-    float end = min(span.y, sceneDistance);
+    float end = min(min(span.y, sceneDistance), BLOCKY_FAR);
     if (end <= span.x) {
         return vec4(0.0);
     }
@@ -156,8 +180,10 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     float t = span.x;
     int lit = 0;
     vec3 S = vec3(0.0);
+    bool spent = true;
     for (int i = 0; i < int(uMaxIter); i++) {
         if (t >= end) {
+            spent = false;
             break;
         }
         vec3 p = onCurvedSky(cameraPosition + dir * t);
@@ -169,11 +195,11 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
             t += max(min(-sd - 0.5 * w, exitT), 0.25 * w);
             continue;
         }
-        float density = smoothstep(-w, w, sd) * mix(CLOUD_RIM, 1.0, core);
-        float ds = min(max(CLOUD_IN_STEP, 2.0 * w), end - t);
+        float density = smoothstep(-w, w, sd);
+        float ds = min(max(CLOUD_IN_STEP * (1.0 + t / 600.0), 2.0 * w), end - t);
         float stepT = exp(-sigma * density * ds);
         if ((lit & 1) == 0) {
-            S = cloudLightAt(viewDir, p, toSun, density);
+            S = blockyLight(viewDir, p, toSun, smoothstep(400.0, 1000.0, t));
         }
         lit++;
         color += T * S * (1.0 - stepT);
@@ -181,17 +207,39 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         T *= stepT;
         if (T < 0.02) {
             T = 0.0;
+            spent = false;
             break;
         }
         t += ds;
+    }
+    if (spent) {
+        // A ray that grazes the layer so long that its reads ran out: what is left of it sees how much of the sky
+        // the cells cover along it (four smooth reads), not single cells, which at that distance are a pixel or two.
+        float cover = blockyCover();
+        float rest = min(end - t, 1500.0);
+        float share = 0.0;
+        for (int k = 0; k < 4; k++) {
+            vec3 at = cameraPosition + dir * (t + rest * (float(k) + 0.5) / 4.0);
+            share += 0.25 * smoothstep(cover - 0.01, cover + 0.10, texture2D(noisetex, (at.xz + cloudWind()) / BLOCKY_CELL / 256.0).r);
+        }
+        vec3 p = cameraPosition + dir * t;
+        float stepT = exp(-sigma * share * rest);
+        color += T * blockyLight(viewDir, vec3(p.x, cloudAltitude() + 0.5 * cloudDepth(), p.z), toSun, 1.0) * (1.0 - stepT);
+        distSum += t * T * (1.0 - stepT);
+        T *= stepT;
     }
     float alpha = 1.0 - T;
     if (alpha <= 0.0) {
         return vec4(0.0);
     }
-    color /= max(alpha, 1e-4) / alpha;
     float d = distSum / max(alpha, 1e-4);
+    // Thinned away toward the distance they are drawn to, so they end in the sky, not at a ring or a jagged horizon.
+    float keep = 1.0 - smoothstep(0.45 * BLOCKY_FAR, BLOCKY_FAR, d);
+    color *= keep;
+    alpha *= keep;
     vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
+    // A subtle fog of the sky's own colour, on top of the land's haze: thin on the clouds overhead, deep far off.
+    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, CLOUD_FOG * (1.0 - exp(-d / 2000.0)));
     return vec4(seen, alpha);
 }
 #endif

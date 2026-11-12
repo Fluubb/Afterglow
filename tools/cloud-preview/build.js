@@ -8,13 +8,13 @@ module.exports = function build(variantDir, quality) {
     if (seen.has(inc)) return '';
     seen.add(inc);
     let file = path.join(PACK, inc);
-    if (variantDir && fs.existsSync(path.join(__dirname, variantDir, path.basename(inc)))) file = path.join(__dirname, variantDir, path.basename(inc));
+    if (variantDir && fs.existsSync(path.resolve(__dirname, variantDir, path.basename(inc)))) file = path.resolve(__dirname, variantDir, path.basename(inc));
     return fs.readFileSync(file, 'utf8').replace(/^#include "(.*)"$/gm, (_, f) => load(f));
   }
   const stub = fs.readFileSync(path.join(__dirname, 'stub.glsl'), 'utf8');
   const blocky = 'int gReads = 0;\n' + load('/lib/clouds/blocky.glsl').replace('return texture2D(noisetex, (cell + 0.5) / 256.0).r;','gReads++; return texture2D(noisetex, (cell + 0.5) / 256.0).r;');
   let march = load('/lib/clouds/march.glsl');
-  let sigma = variantDir && fs.existsSync(path.join(__dirname, variantDir, "defs.glsl")) ? fs.readFileSync(path.join(__dirname, variantDir, 'defs.glsl'), 'utf8')
+  let sigma = variantDir && fs.existsSync(path.resolve(__dirname, variantDir, "defs.glsl")) ? fs.readFileSync(path.resolve(__dirname, variantDir, 'defs.glsl'), 'utf8')
     : '#define CLOUD_STYLE_SIGMA uSigma\n#define CLOUD_LIGHT_REACH 1.25\n';
   return `#version 300 es
 precision highp float; precision highp int;

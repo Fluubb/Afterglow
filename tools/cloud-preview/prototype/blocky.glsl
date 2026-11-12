@@ -102,6 +102,6 @@ float blockyDensity(vec3 worldPos, float detail, float stepSize) {
     float exitT, core;
     float sd = blockySD(worldPos, vec3(1.0, 0.0, 0.0), exitT, core);
     float w = max(0.5 * stepSize, 0.5);
-    return smoothstep(-w, w, sd) * mix(0.25, 1.0, core);
+    return smoothstep(-w, w, sd);
 }
 #endif
