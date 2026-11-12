@@ -207,6 +207,23 @@ class FullscreenStagesCompileTest {
     }
 
     @Test
+    void theSetupTestPackCompiles() throws Exception {
+        CompiledPack c = compile(Path.of(System.getProperty("afterglow.testpacks")).resolve("afterglow-setup-test"),
+            Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.setupError(), c.setupError());
+        assertNull(c.prepareError(), c.prepareError());
+        assertNull(c.shadowError(), c.shadowError());
+        assertNull(c.shadowcompFragmentError(), c.shadowcompFragmentError());
+        assertNull(c.passComputeError(), c.passComputeError());
+        assertEquals(List.of("setup"), c.setupPrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertEquals(List.of("prepare"), names(c.preparePrograms()));
+        assertEquals(List.of("prepare", "prepare_a"),
+            c.passComputePrograms().get("prepare").stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertEquals(List.of("shadowcomp", "shadowcomp1"), names(c.shadowcompFragmentPrograms()));
+        assertTrue(c.warnings().isEmpty(), c.warnings().toString());
+    }
+
+    @Test
     void aBrokenPrepareComputeProgramCostsOnlyThePrepareStage(@TempDir Path tmp) throws Exception {
         ComputeCompileTest.pack(tmp, false);
         write(tmp, "shaders/prepare.fsh", TINT);

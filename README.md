@@ -6,7 +6,7 @@ images and compute programs (see "A pack's own images" below): the game's API ha
 on the game's Vulkan device itself, and they exist on Vulkan only.
 
 Status: slice 10, with later additions described further down; the newest, a pack's `prepare`, `begin`, `setup`
-and fragment `shadowcomp` programs, is written but its mod side is not yet built or run (see that section). Particles, rain and snow, and translucent entities are drawn by the pack's programs
+and fragment `shadowcomp` programs, has been seen running on a software Vulkan device only (see that section). Particles, rain and snow, and translucent entities are drawn by the pack's programs
 (`gbuffers_particles`, `gbuffers_weather`, `gbuffers_entities_translucent`, or the programs packs fall back on), in
 the two stages of the game's main pass; the player seen in third person is one of those translucent entities.
 A program for one of these that cannot be used is skipped with a warning and the game draws that kind. Packs have
@@ -377,8 +377,10 @@ at Ultra as at High, on the 12 texture units the game's OpenGL renderer has.
 
 ## prepare, begin, setup and fragment shadowcomp
 
-**This section's mod side has not been built or run.** It was written where the game could not be compiled; the
-loading and compiling of these programs is covered by unit tests, and running them in the game is not yet seen.
+**Seen running on a software Vulkan device only** (Mesa's llvmpipe, in a window of 854x480 with no screen): the two
+test packs below show what they should there, and the built-in pack and `afterglow-begin-test` look as before. On a
+graphics card, on OpenGL, with a published pack, and the cases where one of these programs fails have not been tried
+in the game; loading and compiling, failures included, are covered by unit tests.
 
 - `prepare.fsh` and `prepare1.fsh` to `prepare99.fsh` (each with an optional `.vsh`) are full-screen programs run at
   the start of the frame, before the sky is drawn, so every program that draws the level can read what they write.
@@ -387,8 +389,9 @@ loading and compiling of these programs is covered by unit tests, and running th
 - `begin.fsh` and its numbered forms are full-screen programs too, run just before the `prepare` programs and after
   the `begin` compute programs. `texture.begin.NAME` lines are read.
 - `setup.csh` and `setup1.csh` to `setup99.csh` are compute programs run once after the pack is loaded (Vulkan, with
-  the pack's images). They run again when the window changes size, because the pack's images are made again then
-  and start empty; Iris runs them once only.
+  the pack's images). When the pack has an image that follows the screen's size they run again when the window
+  changes size, because all its images are made again then and start empty; Iris runs them once only. A pack whose
+  images all have fixed sizes keeps them, and its `setup` programs are not run again.
 - `shadowcomp.fsh` and its numbered forms are full-screen programs run on the shadow map after the shadow pass and
   the `shadowcomp` compute programs. They write `shadowcolor0` and `shadowcolor1` (`DRAWBUFFERS:0`, `1` or `01`)
   and may read the one they write: they read it as it was. Without a shadow program they are not run, with a warning.
@@ -397,8 +400,8 @@ loading and compiling of these programs is covered by unit tests, and running th
   shadow pass before `prepare`; here a `prepare` program that samples the shadow map reads the last frame's. A pack
   with neither keeps the order it had: its image clears and `begin` compute stay just before the main pass.
 - A colour buffer these programs write is cleared at the start of the frame and not again when the level is drawn.
-  A `prepare` program that writes `colortex0` puts it on the game's target before the sky; whether the game clears
-  that target afterwards is not known, so that case is unverified.
+  A `prepare` program that writes `colortex0` puts it on the game's target before the sky, and the game's sky then
+  covers all of it: in a pack with no sky program, nothing of what `prepare` wrote there was left in the picture.
 - Each kind fails on its own: when the `begin` and `prepare` programs, the `setup` programs or the fragment
   `shadowcomp` programs cannot be read or compiled, the pack runs without them and the pack screen says so; one
   the game's own compiler then refuses is only in the log (fragment `shadowcomp`) or stops the pack (`begin`,
@@ -407,6 +410,11 @@ loading and compiling of these programs is covered by unit tests, and running th
 - `testpacks/afterglow-prepare-test` exercises `begin` and `prepare`: a square in the bottom-left corner shows red
   rising to the right and green rising upwards when both ran in order, green alone when `begin` did not run first,
   and black when neither ran.
+- `testpacks/afterglow-setup-test` exercises `setup`, the compute programs of a `prepare` pass and fragment
+  `shadowcomp`, in three squares along the bottom-left: green when `setup` has run once (it stays green when the
+  window changes size), green when `prepare.csh` and `prepare_a.csh` ran in that order before `prepare.fsh`, and
+  the shadow map's colour in four quarters (the blocks' colours, red, blue and black) when `shadowcomp.fsh` and
+  `shadowcomp1.fsh` each read what was there before it. Its `shaders.properties` says what the other colours mean.
 
 ## Trying real packs
 

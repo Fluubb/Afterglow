@@ -1040,11 +1040,13 @@ public final class PassRunner implements AutoCloseable {
         previousState = null;
         if (images != null) {
             try {
-                images.allocate(w, h);
+                // Only images made anew are empty: ones that were kept still hold what setup wrote.
+                if (images.allocate(w, h) && setupCompute != null) {
+                    setupPending = true;
+                }
             } catch (PackException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             }
-            setupPending = setupCompute != null;
         }
         CommandEncoder encoder = device.createCommandEncoder();
         for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
