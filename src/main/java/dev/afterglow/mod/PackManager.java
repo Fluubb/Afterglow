@@ -835,6 +835,15 @@ public final class PackManager {
         if (loadedCompiled.passComputeError() != null) {
             return loadedCompiled.passComputeError();
         }
+        if (loadedCompiled.prepareError() != null) {
+            return loadedCompiled.prepareError();
+        }
+        if (loadedCompiled.setupError() != null) {
+            return loadedCompiled.setupError();
+        }
+        if (loadedCompiled.shadowcompFragmentError() != null) {
+            return loadedCompiled.shadowcompFragmentError();
+        }
         if (loadedCompiled.gbufferError() != null) {
             return loadedCompiled.gbufferError();
         }
@@ -966,6 +975,19 @@ public final class PackManager {
                 pendingMessage = "loaded " + name + " without its shadow pass: " + shadowProblem + " (see the log)";
                 problem = problem == null ? "Runs without its shadow pass: " + shadowProblem
                     : problem + "; and without its shadow pass: " + shadowProblem;
+            }
+            // Programs left out one group at a time: the pack runs, and says what it runs without.
+            String[][] leftOut = {
+                {"its begin and prepare programs", compiled.prepareError()},
+                {"its setup programs", compiled.setupError()},
+                {"its fragment shadowcomp programs", compiled.shadowcompFragmentError()}};
+            for (String[] group : leftOut) {
+                if (group[1] != null) {
+                    AfterglowMod.LOGGER.warn("Pack {} runs without {}: {}", name, group[0], group[1]);
+                    pendingMessage = "loaded " + name + " without " + group[0] + ": " + group[1] + " (see the log)";
+                    problem = problem == null ? "Runs without " + group[0] + ": " + group[1]
+                        : problem + "; and without " + group[0] + ": " + group[1];
+                }
             }
             noteTaauFailure();
         }
