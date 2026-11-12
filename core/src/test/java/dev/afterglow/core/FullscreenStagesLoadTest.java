@@ -144,4 +144,23 @@ class FullscreenStagesLoadTest {
         ShaderPack pack = load(tmp, Map.of());
         assertTrue(pack.warnings().isEmpty(), pack.warnings().toString());
     }
+
+    @Test
+    void aNewProgramThatCannotBeReadIsLeftOutAndThePackLoads(@TempDir Path tmp) throws Exception {
+        String missing = "#include \"/lib/missing.glsl\"\n" + TINT;
+        write(tmp, "shaders/prepare.fsh", missing);
+        write(tmp, "shaders/begin.fsh", missing);
+        write(tmp, "shaders/shadowcomp.fsh", missing);
+        write(tmp, "shaders/shadow.vsh", ShadowCompileTest.VERTEX);
+        write(tmp, "shaders/shadow.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
+        write(tmp, "shaders/final.fsh", TINT);
+        ShaderPack pack = load(tmp, Map.of());
+        assertTrue(pack.preparePrograms().isEmpty());
+        assertTrue(pack.beginFragmentPrograms().isEmpty());
+        assertTrue(pack.shadowcompFragmentPrograms().isEmpty());
+        assertEquals(List.of("final"), DeferredLoadTest.names(pack.programs()));
+        assertTrue(warns(pack, "prepare programs are not run"), pack.warnings().toString());
+        assertTrue(warns(pack, "begin fragment programs are not run"), pack.warnings().toString());
+        assertTrue(warns(pack, "shadowcomp fragment programs are not run"), pack.warnings().toString());
+    }
 }

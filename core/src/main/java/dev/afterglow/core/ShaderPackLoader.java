@@ -162,14 +162,15 @@ public final class ShaderPackLoader {
 
         // 3a. The full-screen programs at the start of the frame, and those run on the shadow map. They are read
         // after the check above: alone they put nothing on the screen.
-        List<ShaderPack.ProgramSource> beginFragment =
-            readStage(prefetched, files, folder, stageNames("begin", false), context, warnings, usedFolder, switches);
-        List<ShaderPack.ProgramSource> prepare =
-            readStage(prefetched, files, folder, stageNames("prepare", false), context, warnings, usedFolder, switches);
+        // A pack loaded before any of these were read: one that cannot be read is left out with its kind.
+        List<ShaderPack.ProgramSource> beginFragment = readStageOrNone(prefetched, files, folder, "begin",
+            "the begin fragment programs", context, warnings, usedFolder, switches);
+        List<ShaderPack.ProgramSource> prepare = readStageOrNone(prefetched, files, folder, "prepare",
+            "the prepare programs", context, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> shadowcompFragment = List.of();
         if (shadow != null) {
-            shadowcompFragment =
-                readStage(prefetched, files, folder, stageNames("shadowcomp", false), context, warnings, usedFolder, switches);
+            shadowcompFragment = readStageOrNone(prefetched, files, folder, "shadowcomp",
+                "the shadowcomp fragment programs", context, warnings, usedFolder, switches);
         } else {
             for (String program : stageNames("shadowcomp", false)) {
                 Optional<String> path = locate(files, folder, program + ".fsh");
@@ -306,6 +307,23 @@ public final class ShaderPackLoader {
         }
         usedFolder[0] |= !folder.isEmpty() && path.get().startsWith("shaders/" + folder + "/");
         into.add(new ShaderPack.ComputeSource(program, read(prefetched, files, path.get(), context, warnings)));
+    }
+
+    /** readStage for a kind of program a pack may lose without failing: a warning and no programs when one cannot be read. */
+    private static List<ShaderPack.ProgramSource> readStageOrNone(Map<String, Read> prefetched, PackFiles files, String folder,
+                                                                  String base, String what, LoadContext context,
+                                                                  List<String> warnings, boolean[] usedFolder,
+                                                                  ProgramSwitches switches) throws IOException {
+        List<String> stageWarnings = new ArrayList<>();
+        try {
+            List<ShaderPack.ProgramSource> programs =
+                readStage(prefetched, files, folder, stageNames(base, false), context, stageWarnings, usedFolder, switches);
+            warnings.addAll(stageWarnings);
+            return programs;
+        } catch (PackException e) {
+            warnings.add(what + " are not run: " + e.getMessage());
+            return List.of();
+        }
     }
 
     /** The programs of one full-screen stage that the pack has: the fragment stage is required, the vertex stage not. */

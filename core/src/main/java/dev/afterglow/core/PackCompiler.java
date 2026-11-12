@@ -160,6 +160,10 @@ public final class PackCompiler {
         String passComputeError = null;
         try {
             for (Map.Entry<String, List<ShaderPack.ComputeSource>> pass : pack.passComputePrograms().entrySet()) {
+                if (pass.getKey().startsWith("prepare")) {
+                    // With the prepare programs below: they stand or fall with their own stage, not with these.
+                    continue;
+                }
                 passCompute.put(pass.getKey(), compileCompute(pack, pass.getValue(), validator, macros, unknown));
             }
         } catch (PackException e) {
@@ -185,6 +189,13 @@ public final class PackCompiler {
                     shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
                 prepare = compilePost(pack.preparePrograms(), validator, macros, stageFormats, stageUnknown,
                     shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
+                Map<String, List<ComputeProgram>> prepareCompute = new java.util.LinkedHashMap<>();
+                for (Map.Entry<String, List<ShaderPack.ComputeSource>> pass : pack.passComputePrograms().entrySet()) {
+                    if (pass.getKey().startsWith("prepare")) {
+                        prepareCompute.put(pass.getKey(), compileCompute(pack, pass.getValue(), validator, macros, stageUnknown));
+                    }
+                }
+                passCompute.putAll(prepareCompute);
                 // A format a later stage also names is that stage's, as it was before these programs were read.
                 stageFormats.forEach(formats::putIfAbsent);
                 unknown.addAll(stageUnknown);

@@ -205,4 +205,29 @@ class FullscreenStagesCompileTest {
         assertArrayEquals(new int[] {4, 5}, c.prepareTargets());
         assertTrue(c.warnings().isEmpty(), c.warnings().toString());
     }
+
+    @Test
+    void aBrokenPrepareComputeProgramCostsOnlyThePrepareStage(@TempDir Path tmp) throws Exception {
+        ComputeCompileTest.pack(tmp, false);
+        write(tmp, "shaders/prepare.fsh", TINT);
+        write(tmp, "shaders/prepare_a.csh", "#version 430\nlayout (local_size_x = 1) in;\nvoid main() { nonsense }\n");
+        write(tmp, "shaders/composite.fsh", TINT);
+        write(tmp, "shaders/composite_a.csh", ComputeCompileTest.COMPUTE);
+        CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNull(c.passComputeError(), c.passComputeError());
+        assertEquals(java.util.Set.of("composite"), c.passComputePrograms().keySet());
+        assertNotNull(c.prepareError());
+        assertTrue(c.preparePrograms().isEmpty());
+    }
+
+    @Test
+    void aBrokenPrepareTakesItsComputeProgramsWithIt(@TempDir Path tmp) throws Exception {
+        ComputeCompileTest.pack(tmp, false);
+        write(tmp, "shaders/prepare.fsh", BROKEN);
+        write(tmp, "shaders/prepare_a.csh", ComputeCompileTest.COMPUTE);
+        CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+        assertNotNull(c.prepareError());
+        assertNull(c.passComputeError(), c.passComputeError());
+        assertFalse(c.passComputePrograms().containsKey("prepare"));
+    }
 }

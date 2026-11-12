@@ -5,7 +5,8 @@ backend-neutral graphics API, so it also works when the game runs on OpenGL. The
 images and compute programs (see "A pack's own images" below): the game's API has neither, so Afterglow makes them
 on the game's Vulkan device itself, and they exist on Vulkan only.
 
-Status: slice 10. Particles, rain and snow, and translucent entities are drawn by the pack's programs
+Status: slice 10, with later additions described further down; the newest, a pack's `prepare`, `begin`, `setup`
+and fragment `shadowcomp` programs, is written but its mod side is not yet built or run (see that section). Particles, rain and snow, and translucent entities are drawn by the pack's programs
 (`gbuffers_particles`, `gbuffers_weather`, `gbuffers_entities_translucent`, or the programs packs fall back on), in
 the two stages of the game's main pass; the player seen in third person is one of those translucent entities.
 A program for one of these that cannot be used is skipped with a warning and the game draws that kind. Packs have
@@ -399,7 +400,10 @@ loading and compiling of these programs is covered by unit tests, and running th
   A `prepare` program that writes `colortex0` puts it on the game's target before the sky; whether the game clears
   that target afterwards is not known, so that case is unverified.
 - Each kind fails on its own: when the `begin` and `prepare` programs, the `setup` programs or the fragment
-  `shadowcomp` programs cannot be used, the pack runs without them and the pack screen says so.
+  `shadowcomp` programs cannot be read or compiled, the pack runs without them and the pack screen says so; one
+  the game's own compiler then refuses is only in the log (fragment `shadowcomp`) or stops the pack (`begin`,
+  `prepare`), as for a composite program. A pack that loses its `setup` programs is loaded again without its images,
+  like one that loses its other compute programs.
 - `testpacks/afterglow-prepare-test` exercises `begin` and `prepare`: a square in the bottom-left corner shows red
   rising to the right and green rising upwards when both ran in order, green alone when `begin` did not run first,
   and black when neither ran.

@@ -835,14 +835,10 @@ public final class PackManager {
         if (loadedCompiled.passComputeError() != null) {
             return loadedCompiled.passComputeError();
         }
-        if (loadedCompiled.prepareError() != null) {
-            return loadedCompiled.prepareError();
-        }
+        // A pack that loses its begin, prepare or fragment shadowcomp programs keeps its images: it ran with them
+        // before those programs were read at all. Its setup programs are compute programs like the three above.
         if (loadedCompiled.setupError() != null) {
             return loadedCompiled.setupError();
-        }
-        if (loadedCompiled.shadowcompFragmentError() != null) {
-            return loadedCompiled.shadowcompFragmentError();
         }
         if (loadedCompiled.gbufferError() != null) {
             return loadedCompiled.gbufferError();
