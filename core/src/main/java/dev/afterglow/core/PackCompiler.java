@@ -68,6 +68,11 @@ public final class PackCompiler {
      * says why. images are the pack's images, passed through. beginPrograms run at the start of every frame, shadow
      * pass or not; beginError likewise. passComputePrograms run just before the deferred or composite pass they are
      * keyed by, in order; passComputeError likewise, and when it is set none of them run.
+     * beginFragmentPrograms and then preparePrograms run at the start of the frame, before the sky; prepareTargets
+     * are the colour buffers they write, rising. prepareError is null unless both were left out, and then says why.
+     * setupPrograms run once after the pack is loaded; setupError likewise.
+     * shadowcompFragmentPrograms run on the shadow map after the shadow pass: their draw buffers name shadow colour
+     * targets. shadowcompFragmentError likewise.
      */
     public record CompiledPack(String name, List<CompiledProgram> deferredPrograms, List<CompiledProgram> programs,
                                Map<Integer, BufferFormat> formats, List<String> unknownUniforms,
@@ -78,7 +83,11 @@ public final class PackCompiler {
                                CustomUniforms customUniforms, EntityIds entityIds,
                                List<ComputeProgram> computePrograms, String computeError, ImageDirectives images,
                                NativePasses nativePasses, List<ComputeProgram> beginPrograms, String beginError,
-                               Map<String, List<ComputeProgram>> passComputePrograms, String passComputeError) {
+                               Map<String, List<ComputeProgram>> passComputePrograms, String passComputeError,
+                               List<CompiledProgram> preparePrograms, List<CompiledProgram> beginFragmentPrograms,
+                               int[] prepareTargets, String prepareError,
+                               List<ComputeProgram> setupPrograms, String setupError,
+                               List<CompiledProgram> shadowcompFragmentPrograms, String shadowcompFragmentError) {
         /** The attachments of one stage: colour buffer numbers in rising order, buffer 0 first when there are any. */
         public int[] targets(PassStage stage) {
             return switch (stage) {
@@ -163,6 +172,61 @@ public final class PackCompiler {
                 pack.customUniforms().slots(), pack.images().bindings());
         List<CompiledProgram> programs = compilePost(pack.programs(), validator, macros, formats, unknown, shadowPass, warnings,
             pack.customUniforms().slots(), pack.images().bindings());
+        // The programs at the start of the frame stand or fall together, and take nothing else down with them.
+        List<CompiledProgram> beginFragment = List.of();
+        List<CompiledProgram> prepare = List.of();
+        String prepareError = null;
+        if (!pack.beginFragmentPrograms().isEmpty() || !pack.preparePrograms().isEmpty()) {
+            Map<Integer, BufferFormat> stageFormats = new HashMap<>();
+            Set<String> stageUnknown = new LinkedHashSet<>();
+            List<String> stageWarnings = new ArrayList<>();
+            try {
+                beginFragment = compilePost(pack.beginFragmentPrograms(), validator, macros, stageFormats, stageUnknown,
+                    shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
+                prepare = compilePost(pack.preparePrograms(), validator, macros, stageFormats, stageUnknown,
+                    shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
+                // A format a later stage also names is that stage's, as it was before these programs were read.
+                stageFormats.forEach(formats::putIfAbsent);
+                unknown.addAll(stageUnknown);
+                warnings.addAll(stageWarnings);
+            } catch (PackException e) {
+                beginFragment = List.of();
+                prepare = List.of();
+                prepareError = e.getMessage();
+            }
+        }
+        java.util.TreeSet<Integer> prepareWrites = new java.util.TreeSet<>();
+        for (CompiledProgram program : beginFragment) {
+            for (int buffer : program.drawBuffers()) {
+                prepareWrites.add(buffer);
+            }
+        }
+        for (CompiledProgram program : prepare) {
+            for (int buffer : program.drawBuffers()) {
+                prepareWrites.add(buffer);
+            }
+        }
+        int[] prepareTargets = prepareWrites.stream().mapToInt(Integer::intValue).toArray();
+        List<ComputeProgram> setup = List.of();
+        String setupError = null;
+        try {
+            setup = compileCompute(pack, pack.setupPrograms(), validator, macros, unknown);
+        } catch (PackException e) {
+            setupError = e.getMessage();
+        }
+        List<CompiledProgram> shadowcompFragment = List.of();
+        String shadowcompFragmentError = null;
+        if (!pack.shadowcompFragmentPrograms().isEmpty()) {
+            if (shadowProgram == null) {
+                warnings.add("the shadowcomp fragment programs are not run: the shadow program could not be used");
+            } else {
+                try {
+                    shadowcompFragment = compileShadowcompFragments(pack, validator, macros, unknown, warnings);
+                } catch (PackException e) {
+                    shadowcompFragmentError = e.getMessage();
+                }
+            }
+        }
         // A pack whose gbuffer programs cannot be used still runs its composite and final programs. With
         // nothing else to run, the gbuffer error is the pack's error.
         Gbuffers gbuffers;
@@ -185,7 +249,33 @@ public final class PackCompiler {
             gbuffers.targets().get(PassStage.TRANSLUCENT), gbuffers.targets().get(PassStage.SKY),
             gbuffers.targets().get(PassStage.HAND), pack.settings(), pack.customUniforms(), pack.entityIds(),
             compute, computeError, pack.images(), pack.nativePasses(), begin, beginError,
-            java.util.Collections.unmodifiableMap(passCompute), passComputeError);
+            java.util.Collections.unmodifiableMap(passCompute), passComputeError,
+            List.copyOf(prepare), List.copyOf(beginFragment), prepareTargets, prepareError,
+            setup, setupError, List.copyOf(shadowcompFragment), shadowcompFragmentError);
+    }
+
+    /**
+     * The full-screen programs run on the shadow map. They are rewritten like any full-screen program, but their
+     * draw buffers are shadow colour targets, and a colour buffer format they declare means nothing here.
+     */
+    private static List<CompiledProgram> compileShadowcompFragments(ShaderPack pack, Validator validator, String macros,
+                                                                    Set<String> unknown, List<String> warnings)
+            throws PackException {
+        Set<String> stageUnknown = new LinkedHashSet<>();
+        List<String> stageWarnings = new ArrayList<>();
+        List<CompiledProgram> programs = compilePost(pack.shadowcompFragmentPrograms(), validator, macros, new HashMap<>(),
+            stageUnknown, true, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
+        for (CompiledProgram program : programs) {
+            for (int buffer : program.drawBuffers()) {
+                if (buffer > 1) {
+                    throw new PackException(program.name() + " writes shadowcolor" + buffer
+                        + "; Afterglow has shadowcolor0 and shadowcolor1", "shaders/" + program.name() + ".fsh", 0);
+                }
+            }
+        }
+        unknown.addAll(stageUnknown);
+        warnings.addAll(stageWarnings);
+        return programs;
     }
 
     /** Every program's text, the shadow program's first: its value for a shadow constant wins. */
@@ -197,6 +287,9 @@ public final class PackCompiler {
         all.addAll(pack.gbufferPrograms());
         all.addAll(pack.deferredPrograms());
         all.addAll(pack.programs());
+        all.addAll(pack.beginFragmentPrograms());
+        all.addAll(pack.preparePrograms());
+        all.addAll(pack.shadowcompFragmentPrograms());
         List<String> texts = new ArrayList<>();
         for (ShaderPack.ProgramSource program : all) {
             if (program.vertex() != null) {
