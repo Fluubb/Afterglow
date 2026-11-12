@@ -1,4 +1,0 @@
-#define CLOUD_STYLE_SIGMA uSigma
-#define CLOUD_LIGHT_REACH 1.25
-#define CLOUD_IN_STEP 2.5
-#define CLOUD_FOG 0.5

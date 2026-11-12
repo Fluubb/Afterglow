@@ -7,6 +7,9 @@ uniform float viewHeight;
 uniform float uSigma;
 uniform float uCoverage;
 const mat4 gbufferModelViewInverse = mat4(1.0);
+uniform float uFov;
+#define gbufferProjection mat4(1.0 / tan(radians(uFov) * 0.5))
+const float far = 256.0;
 #define shadowLightPosition sunDirW
 #define sunPosition sunDirW
 const vec3 upPosition = vec3(0.0, 1.0, 0.0);

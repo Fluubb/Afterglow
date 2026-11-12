@@ -2,8 +2,8 @@
 // lib/clouds sources, with stand-ins for the sky and haze (stub.glsl): for looking at the march's shape and noise,
 // not its final colours.
 //   node render.js out.png '{"pitch":35}'                                   the pack as it is
-//   node render.js out.png '{"pitch":35,"variant":"prototype"}'             with the files in prototype/ in place of the pack's
-// Options: w h quality sigma coverage cam yaw pitch fov sun frames (averaged, as TAAU at its best) maxIter count
+//   node render.js out.png '{"pitch":35,"variant":"dir"}'                   with dir's files of the same name in place of the pack's
+// Options: w h quality sigma coverage cam yaw pitch fov sun frames (averaged, as TAAU at its best) count
 // (count prints the noise texel reads per pixel instead of drawing). Needs Playwright with Chromium.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
@@ -49,7 +49,7 @@ const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0
     gl.uniform3fv(U('cameraPosition'), o.cam);
     const s = o.sun, l = Math.hypot(...s); gl.uniform3f(U('sunDirW'), s[0] / l, s[1] / l, s[2] / l);
     gl.uniform1f(U('viewHeight'), o.h); gl.uniform1f(U('uSigma'), o.sigma); gl.uniform1f(U('uCoverage'), o.coverage);
-    gl.uniform2f(U('uRes'), o.w, o.h); gl.uniform2f(U('uYawPitch'), o.yaw * Math.PI / 180, o.pitch * Math.PI / 180); gl.uniform1f(U('uFov'), o.fov); gl.uniform1f(U('uMaxIter'), o.maxIter || 64); gl.uniform1f(U('uCount'), o.count ? 1 : 0);
+    gl.uniform2f(U('uRes'), o.w, o.h); gl.uniform2f(U('uYawPitch'), o.yaw * Math.PI / 180, o.pitch * Math.PI / 180); gl.uniform1f(U('uFov'), o.fov); gl.uniform1f(U('uCount'), o.count ? 1 : 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     const t0 = performance.now();
     for (let f = 0; f < o.frames; f++) {
