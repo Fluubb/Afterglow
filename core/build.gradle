@@ -20,6 +20,9 @@ def lwjglNatives = os.isWindows() ? 'natives-windows' : (os.isMacOsX() ? 'native
 
 dependencies {
     api 'org.joml:joml:1.10.9'
+    // The game ships Gson; core reads native pass manifests with it.
+    compileOnly 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'com.google.code.gson:gson:2.11.0'
     compileOnly "org.lwjgl:lwjgl:$lwjglVersion"
     compileOnly "org.lwjgl:lwjgl-shaderc:$lwjglVersion"
 
