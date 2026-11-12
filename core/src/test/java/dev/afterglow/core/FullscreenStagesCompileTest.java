@@ -194,4 +194,15 @@ class FullscreenStagesCompileTest {
         assertTrue(c.warnings().stream().anyMatch(w -> w.contains("shadowcomp") && w.contains("shadow program")),
             c.warnings().toString());
     }
+
+    @Test
+    void theTestPackCompiles() throws Exception {
+        CompiledPack c = compile(Path.of(System.getProperty("afterglow.testpacks")).resolve("afterglow-prepare-test"), Map.of());
+        assertNull(c.prepareError(), c.prepareError());
+        assertEquals(List.of("prepare"), names(c.preparePrograms()));
+        assertEquals(List.of("begin"), names(c.beginFragmentPrograms()));
+        assertEquals(List.of("final"), names(c.programs()));
+        assertArrayEquals(new int[] {4, 5}, c.prepareTargets());
+        assertTrue(c.warnings().isEmpty(), c.warnings().toString());
+    }
 }
