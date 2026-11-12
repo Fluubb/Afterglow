@@ -288,6 +288,8 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
    sun. A subtle fog of the sky's colour lies over the clouds and they thin away between 1800 and 4000 blocks;
    steps widen and the reads toward the sun stop with distance. The top and bottom edges round over 3.5 blocks so
    the rim shows from below. The faint wear on the faces is gone.
+   The shade is the colour of the sky behind the cloud, lifted a little toward the cloud's own light (asked for
+   by the user, as Complementary's reads), so shaded bases and sides sit in the sky instead of standing grey.
    Checked only in `tools/cloud-preview` (the pack's real sources in headless Chromium, stand-in sky and haze):
    clean single frames; noise reads per pixel looking up at Medium 46 (the old march 67), Low 40, High 62.
    Still to do in game: colours and fog strength against the real sky, GPU time against the 0.5 ms budget, the

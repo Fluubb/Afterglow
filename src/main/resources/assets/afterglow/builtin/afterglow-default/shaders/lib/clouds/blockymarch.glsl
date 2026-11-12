@@ -32,9 +32,11 @@ const float BLOCKY_FAR = 4000.0;
 
 // The light a bit of Blocky cloud sends toward the eye. The base is evenly shaded and the tone climbs the sides to a
 // bright top, so the rounded rim outlines each cloud from below; the cloud toward the sun dims it gently (softened
-// reads, so the base is not blotched); thin edges seen toward the sun glow a little, as real cloud does. distant
-// (0..1) is how far into the distance fog the cloud is: there the reads toward the sun are left out.
-vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant) {
+// reads, so the base is not blotched); thin edges seen toward the sun glow a little, as real cloud does. What is in shade takes
+// its colour from the sky behind the cloud (sky), a little lighter and nearer the cloud's own light than it, so the
+// shaded bases and sides sit in the sky instead of standing grey against it. distant (0..1) is how far into the
+// distance fog the cloud is: there the reads toward the sun are left out.
+vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant, vec3 sky) {
     float v = CLOUD_HEIGHT_IN(worldPos);
     float form = mix(0.18, 1.0, pow(v, 0.8));
     float open = 0.75;
@@ -44,9 +46,12 @@ vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant) {
     float c = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
     float s = form * mix(0.4, 1.0, open) + 0.25 * open * c * c * c * c;
     vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
-    return sun * (0.07 + 0.42 * s)
+    vec3 lit = sun * (0.07 + 0.42 * s)
         // The sky lights the tops more than the bases.
-        + cloudSkyLight() * mix(0.75, 1.15, v) * (1.0 - 0.25 * rainStrength)
+        + cloudSkyLight() * mix(0.75, 1.15, v) * (1.0 - 0.25 * rainStrength);
+    // The shade: the sky's own colour, lifted a little toward the cloud's light so the cloud still stands out of it.
+    vec3 shade = mix(sky, lit, 0.35) * 1.12;
+    return mix(shade, lit, smoothstep(0.1, 0.75, s))
         // The afterglow burns on the bases, on what faces the sun.
         + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2 * (0.4 + 0.6 * open);
 }
@@ -59,6 +64,7 @@ vec4 marchBlocky(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         return vec4(0.0);
     }
     vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
+    vec3 sky = skyColor(viewDir) * agSkyStrength;
     // How many blocks one pixel spans, per block of distance.
     float pixel = 2.0 / viewHeight / gbufferProjection[1][1];
     float sigma = CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
@@ -88,7 +94,7 @@ vec4 marchBlocky(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         float ds = min(max(BLOCKY_IN_STEP * (1.0 + t / 600.0), 2.0 * w), end - t);
         float stepT = exp(-sigma * density * ds);
         if (lit % BLOCKY_LIGHT_EVERY == 0) {
-            S = blockyLight(viewDir, p, toSun, smoothstep(400.0, 1000.0, t));
+            S = blockyLight(viewDir, p, toSun, smoothstep(400.0, 1000.0, t), sky);
         }
         lit++;
         color += T * S * (1.0 - stepT);
@@ -111,7 +117,7 @@ vec4 marchBlocky(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         }
         vec3 p = cameraPosition + dir * t;
         float stepT = exp(-sigma * share * rest);
-        color += T * blockyLight(viewDir, vec3(p.x, cloudAltitude() + 0.5 * cloudDepth(), p.z), toSun, 1.0) * (1.0 - stepT);
+        color += T * blockyLight(viewDir, vec3(p.x, cloudAltitude() + 0.5 * cloudDepth(), p.z), toSun, 1.0, sky) * (1.0 - stepT);
         distSum += t * T * (1.0 - stepT);
         T *= stepT;
     }
@@ -126,7 +132,7 @@ vec4 marchBlocky(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     alpha *= keep;
     vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
     // A subtle fog of the sky's own colour on top of the land's haze: thin on the clouds overhead, deep far off.
-    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.5 * (1.0 - exp(-d / 2000.0)));
+    seen = mix(seen, sky * alpha, 0.5 * (1.0 - exp(-d / 2000.0)));
     return vec4(seen, alpha);
 }
 #endif
