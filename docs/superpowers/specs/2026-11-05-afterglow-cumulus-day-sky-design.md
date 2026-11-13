@@ -183,3 +183,22 @@ look options are: `agCumulus`, `agClouds`). Ranges and steps: the builder's, in 
 
 The test world was regenerated after 2026-10-23: the old ground-level spots in `.superpowers/sdd/cl.sh` now land
 inside terrain; use spectator views (for example `tp @s -860 150 332`), and `spreadplayers` for a ground view.
+
+## Built (2026-11-13), not yet seen in game
+
+Plan: `docs/superpowers/plans/2026-11-13-afterglow-cumulus-clusters.md`. Code: `lib/clouds/clusters.glsl` (cells, rules,
+`clusterAt`), `shadowcomp8.csh` (keeps the clusters), `cumulusDensity` and `cumulusHeightIn` (draw from them), the four
+options (`agCloudMix`) and `agHumid`.
+
+- The pack compiles and the core suite passes with every Cloud Quality, Cloud Resolution, preset, with Shadows off,
+  and in the Nether and the End.
+- **Nothing has been run in the game.** The work was done where the game cannot be launched. Every in-game step of the
+  plan (Task 3 step 5, Task 4 step 5, Task 5 step 5, all of Task 6: the cost table, the nine checks above, the history
+  check) is still to do, and every number in the plan's "numbers" section is a starting value to tune there.
+- Differences from the plan: water reflections read the clusters too (they draw Cumulus through `cumulusDensity`, and
+  would otherwise show clouds that are not there); in rain the slow noise's towers come back with its cover, not the
+  cover alone. Each cluster carries a size for the giants design (`2026-11-13-afterglow-cumulus-giants-design.md`),
+  which nothing draws yet.
+- Known and left: late in the hundred days of the cloud clock a float holds it only to about a second, so lives (like
+  the wind already) move in steps of that size; the camera exactly on a cell border could, for a frame, place the
+  window one cell apart in the pass and in a reader.

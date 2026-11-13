@@ -2,10 +2,13 @@
 #define CLOUDS_CUMULUS_GLSL
 #include "/lib/clouds/common.glsl"
 #include "/lib/clouds/ground.glsl"
+#include "/lib/clouds/clusters.glsl"
 // Cumulus clouds: small fair-weather puffs, and here and there great towers rising a hundred blocks and more, their
-// heads rounded and their edges worn into billows. Where the towers grow is fixed in the world by a slow noise, so
-// the horizon fills with them while the sky overhead is mostly puffs; a tower flown toward stays a tower. The shapes
-// boil slowly as they drift (Turbulence), faster in rain and thunder.
+// heads rounded and their edges worn into billows. They come in clusters, each with a place in the world and a life
+// of its own (lib/clouds/clusters.glsl): which parts of the sky hold puffs, which towers and which nothing is read
+// from them, so a tower flown toward stays a tower. Where there are no clusters (no images, or Shadows off) a slow
+// noise fixed in the world sets it instead. The shapes boil slowly as they drift (Turbulence), faster in rain and
+// thunder.
 
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
@@ -27,11 +30,6 @@ float cumulusFeature() {
 // Time for the shapes' boiling: game seconds sped up by Turbulence (agCumulus.w), and more in rain and thunder.
 float cumulusTime() {
     return cloudTime() * agCumulus.w * (1.0 + rainStrength + 2.0 * thunderStrength);
-}
-
-// Near Clouds (agCloudMix.x): how many clouds form round the player.
-float cumulusNearClouds() {
-    return agCloudMix.x;
 }
 
 // The slow noise the whole cloud field follows at a point (wind included): x how much it grows towers, y a broad
@@ -70,16 +68,17 @@ float mountainAfternoon() {
     return smoothstep(5000.0, 8000.0, t) * (1.0 - smoothstep(10500.0, 12500.0, t));
 }
 
-// How much a point grows towers: the field's, and more over the mountains in the afternoon (as cumulusDensity has it).
-float cumulusTowers(vec2 xz) {
-    return clamp(cumulusField(xz).x + 0.35 * clamp(agMountainRange, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
+// How much a cluster reading (clusterAt) grows towers: its own, and more over the mountains in the afternoon.
+float cumulusTowers(vec4 cluster) {
+    return clamp(cluster.x + 0.35 * clamp(agMountainRange, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
 }
 
 // The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
 // (Tower Height, agCumulus.z), half as tall again in a thunderstorm. A noise a few clouds wide, drifting with them,
-// raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling.
-float cumulusTop(float towers, vec2 xz) {
-    float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
+// raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling. topScale is the cluster's: lower
+// while it builds and as it sinks away, and for the morning's flat clouds.
+float cumulusTop(float towers, float topScale, vec2 xz) {
+    float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers) * topScale;
     float vary = texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
@@ -91,7 +90,8 @@ float cumulusLayerTop() {
 
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
 float cumulusHeightIn(vec3 worldPos) {
-    return clamp((worldPos.y - cloudAltitude()) / cumulusTop(cumulusTowers(worldPos.xz), worldPos.xz), 0.0, 1.0);
+    vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
+    return clamp((worldPos.y - cloudAltitude()) / cumulusTop(cumulusTowers(cluster), cluster.w, worldPos.xz), 0.0, 1.0);
 }
 
 // The region of the noise volume a part of the sky reads, from the field's z: the sky is cut into bands at 8 levels
@@ -221,11 +221,13 @@ vec3 cloudLightning(vec3 worldPos) {
 // as the reads spread past it, the wear first, then the puffs, then the towers.
 float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     vec3 field = cumulusField(worldPos.xz);
+    // The cluster there: x how much it grows towers, y how cloudy it is, w its top's scale.
+    vec4 cluster = clusterAt(worldPos.xz, field);
     // In the mountains the morning's stable air holds the clouds back, and the afternoon's warmth builds them up.
     float mountain = clamp(agMountainRange, 0.0, 1.0);
     float building = mountain * mountainAfternoon();
-    float towers = clamp(field.x + 0.35 * building, 0.0, 1.0);
-    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, worldPos.xz);
+    float towers = cumulusTowers(cluster);
+    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, cluster.w, worldPos.xz);
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
@@ -236,7 +238,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float dome = mix(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
     float cover = clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength
-        + 0.12 * towers + 0.3 * field.y + 0.1 * building - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
+        + 0.12 * towers + cluster.y + 0.1 * building - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
     float threshold = 1.0 - cover + dome;
 
     float feature = cumulusFeature();

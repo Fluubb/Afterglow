@@ -72,22 +72,134 @@ vec2 clusterEnvelope(float age, float life) {
     return vec2(up * down, mix(0.5, 1.0, up) * mix(0.6, 1.0, down));
 }
 
+// How the clouds move across the world, in blocks a second: against the way cloudWind() grows.
+vec2 clusterVelocity() {
+    float a = radians(agClouds.z);
+    return -vec2(cos(a), sin(a)) * 2.1 * agClouds.y;
+}
+
+// The near band round the player: out to the render distance (never less than 512 blocks), easing into the far band
+// over the next 400 blocks.
+float clusterNearRadius() {
+    return max(far, 512.0);
+}
+
+// How much a place dist blocks from the player is in the near band: 1 inside it, 0 past its ease.
+float clusterNearShare(float dist) {
+    return 1.0 - smoothstep(clusterNearRadius(), clusterNearRadius() + 400.0, dist);
+}
+
+// The day's arc at a time of day (ticks): how many clouds form near and far (1: as many as the options ask), how
+// flat the near ones are (their top's scale), how big the far ones grow, and the share of near clusters that may be
+// towers. Morning: more near, flatter, few towers. Noon: an even mix. Afternoon: few near, massive far. Evening:
+// fewer near still, the far ones largest. Night: a calm, even sky. Each part eases into the next over a thousand
+// ticks; Cloud Day Cycle (agCloudMix.z) scales the whole arc, from none (the noon mix all day) to full.
+void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out float flatness, out float farSize,
+                   out float nearTowers) {
+    // near, far, flat, far size; and the near tower share: morning, noon, afternoon, evening, night.
+    const vec4 PART[5] = vec4[5](vec4(1.5, 0.6, 0.6, 1.0), vec4(1.0, 1.0, 1.0, 1.0), vec4(0.35, 1.6, 1.0, 1.5),
+                                 vec4(0.25, 1.8, 1.0, 2.0), vec4(0.5, 0.6, 1.0, 1.0));
+    const float TOWERS[5] = float[5](0.3, 1.0, 1.0, 1.0, 0.5);
+    // When each part begins, on a clock that runs from -1500 (22500 the day before) so the morning is not cut by
+    // the day's turn.
+    const float BEGINS[5] = float[5](-1000.0, 4500.0, 7000.0, 10500.0, 13500.0);
+    float t = mod(ticks + 1500.0, 24000.0) - 1500.0;
+    vec4 v = PART[4];
+    float towers = TOWERS[4];
+    for (int i = 0; i < 5; i++) {
+        float w = smoothstep(BEGINS[i] - 500.0, BEGINS[i] + 500.0, t);
+        v = mix(v, PART[i], w);
+        towers = mix(towers, TOWERS[i], w);
+    }
+    // In the morning the biome has its say: damp and cold places wake under more low cloud, hot dry ones under less.
+    float morning = smoothstep(-1500.0, -500.0, t) * (1.0 - smoothstep(4000.0, 5000.0, t));
+    v.x *= max(mix(1.0, 1.0 + 0.5 * agHumid + 0.3 * agCold - 0.6 * agHot, morning), 0.0);
+    v = mix(vec4(1.0), v, agCloudMix.z);
+    nearAmount = v.x;
+    farAmount = v.y;
+    flatness = v.z;
+    farSize = v.w;
+    nearTowers = mix(1.0, towers, agCloudMix.z);
+}
+
+// How many seconds until a point at rel from the player (xz, blocks), moving at velocity (blocks a second), comes
+// within radius of where the player stands now: 0 if it is already there, 1e9 if it never does.
+float clusterTimeToNear(vec2 rel, vec2 velocity, float radius) {
+    float c = dot(rel, rel) - radius * radius;
+    if (c <= 0.0) {
+        return 0.0;
+    }
+    float a = dot(velocity, velocity);
+    float b = dot(rel, velocity);
+    if (a < 1e-6 || b >= 0.0) {
+        return 1e9;
+    }
+    float disc = b * b - a * c;
+    return disc < 0.0 ? 1e9 : (-b - sqrt(disc)) / a;
+}
+
+// Whether a cluster born at rel from the player (xz, blocks) at a time of day (ticks), living lifeSeconds, would
+// stand in front of the low sun: its life reaches into a sunset or a sunrise, and its bearing from the player is
+// within the window Clear Sun (agCloudMix.w) keeps open round the sun's (west at sunset, east at sunrise). Decided
+// ahead of time, at the birth, so the sun's quarter empties by slow deaths, not by clouds vanishing at sunset.
+bool clusterInLowSun(vec2 rel, float ticks, float lifeSeconds) {
+    if (agCloudMix.w <= 0.0) {
+        return false;
+    }
+    float end = ticks + lifeSeconds * 20.0;
+    // Sunset: 11000 to 13200. Sunrise: 22800 to 1000 the next day. Each also a day on, for lives that cross midnight.
+    bool evening = (ticks <= 13200.0 && end >= 11000.0) || (ticks <= 37200.0 && end >= 35000.0);
+    bool morning = (ticks <= 1000.0 && end >= -1200.0) || (ticks <= 25000.0 && end >= 22800.0);
+    float dist = max(length(rel), 1.0);
+    float window = radians(30.0) * agCloudMix.w + atan(0.7 * clusterCell(), dist);
+    float toWest = acos(clamp(-rel.x / dist, -1.0, 1.0));
+    float toEast = acos(clamp(rel.x / dist, -1.0, 1.0));
+    return (evening && toWest < window) || (morning && toEast < window);
+}
+
 // Whether a cell grows a cluster at a try (now, in cloud seconds; salt tells one try from another), and which: life
-// 0 for none, else how long it lives in seconds; kind as cloud_cluster_kind_img holds it.
+// 0 for none, else how long it lives in seconds; kind as cloud_cluster_kind_img holds it. This is the only place the
+// player's position enters: where the cell is from the player at this moment decides what is born there, and nothing
+// about the cluster afterwards.
 void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kind) {
     life = 0.0;
     kind = vec4(0.0, 0.0, 1.0, 1.0);
-    // Cloud Coverage (agAirMix.y) sets how many tries succeed.
-    float chance = clamp(0.55 * agAirMix.y, 0.0, 1.0);
-    if (clusterHash(cell, salt) >= chance) {
+    vec2 rel = clusterCentre(cell) - cameraPosition.xz;
+    float nearShare = clusterNearShare(length(rel));
+    float nearAmount;
+    float farAmount;
+    float flatness;
+    float farSize;
+    float nearTowers;
+    clusterDayArc(float(worldTime), nearAmount, farAmount, flatness, farSize, nearTowers);
+    // Near Clouds (agCloudMix.x) and Far Clouds (.y) set how many tries succeed in each band, round what the day
+    // gives; Cloud Coverage (agAirMix.y) over both.
+    float amount = mix(farAmount * agCloudMix.y, nearAmount * agCloudMix.x, nearShare);
+    if (clusterHash(cell, salt) >= clamp(0.55 * amount * agAirMix.y, 0.0, 1.0)) {
         return;
     }
-    // Tower Amount (agCumulus.y): the share of clusters that grow towers.
-    bool towers = clusterHash(cell, salt + 1.7) < 0.33 * agCumulus.y;
-    float h = clusterHash(cell, salt + 3.1);
+    // Tower Amount (agCumulus.y): the share of clusters that grow towers; more of the far ones with Far Clouds.
+    bool towers = clusterHash(cell, salt + 1.7) < 0.33 * agCumulus.y * mix(agCloudMix.y, nearTowers, nearShare);
     // Towers live eight to fifteen minutes, puffs four to eight.
-    life = towers ? mix(480.0, 900.0, h) : mix(240.0, 480.0, h);
-    kind = vec4(towers ? 1.0 : 0.0, mix(0.5, 1.0, clusterHash(cell, salt + 5.3)), 1.0, 1.0);
+    float h = clusterHash(cell, salt + 3.1);
+    float lives = towers ? mix(480.0, 900.0, h) : mix(240.0, 480.0, h);
+    // With few near clouds asked for, a far cluster the wind would carry toward the player ends before it comes
+    // near: its life is cut short here, once, so it fades in its own time wherever the player goes afterwards.
+    float keepOut = clusterNearRadius() * (1.0 - min(agCloudMix.x, 1.0));
+    if (keepOut > 0.0 && nearShare < 0.5) {
+        lives = min(lives, clusterTimeToNear(rel, clusterVelocity(), keepOut));
+        if (lives < 120.0) {
+            return;
+        }
+    }
+    if (clusterInLowSun(rel, float(worldTime), lives)) {
+        return;
+    }
+    life = lives;
+    // Far towers grow larger than today's (the size is carried for the giants, and not drawn yet); near clouds are
+    // flatter in the morning.
+    float size = towers ? mix(1.0 + (farSize - 1.0) * agCloudMix.y, 1.0, nearShare) : 1.0;
+    kind = vec4(towers ? 1.0 : 0.0, mix(0.5, 1.0, clusterHash(cell, salt + 5.3)), size, mix(1.0, flatness, nearShare));
 }
 
 #ifdef CLUSTER_WRITER
@@ -95,4 +207,26 @@ uniform image2D cloud_cluster_img;
 uniform image2D cloud_cluster_kind_img;
 uniform image2D cloud_cluster_now_img;
 #endif
+
+#if defined CLOUD_CLUSTERS && !defined CLUSTER_WRITER
+uniform sampler2D cloud_cluster_now_sampler;
+#endif
+
+// The cluster at a world point (xz), for drawing: x how much it grows towers (0..1), y what it adds to the cover
+// (below 0: clear sky), z its size, w its top's scale. field is cumulusField there. One filtered read blends the
+// cells round the point, moved by up to a third of a cell by the slow noise so the clusters do not sit on a grid.
+// In rain the slow noise's own towers and cover take over, so the sky fills as it always has; they are also what
+// is drawn where there are no clusters.
+vec4 clusterAt(vec2 xz, vec3 field) {
+#if defined CLOUD_CLUSTERS && !defined CLUSTER_WRITER
+    vec2 uv = (clusterCellAt(xz) - clusterBase() + (field.yz - vec2(0.0, 0.5)) * 0.7) / CLUSTER_SIZE;
+    vec4 now = vec4(0.0, 0.0, 1.0, 1.0);
+    if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+        now = texture2D(cloud_cluster_now_sampler, uv);
+    }
+    return mix(vec4(now.r, -0.4 + 0.55 * now.g, now.b, now.a), vec4(field.x, 0.3 * field.y, now.b, 1.0), rainStrength);
+#else
+    return vec4(field.x, 0.3 * field.y, 1.0, 1.0);
+#endif
+}
 #endif

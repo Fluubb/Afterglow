@@ -320,6 +320,43 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusDrawsItsClustersWhereItKeepsThem() throws Exception {
+        String cumulus = cumulusMarchSource(Map.of());
+        assertTrue(cumulus.contains("cloud_cluster_now_sampler"), "the clusters as they are now");
+        assertTrue(cumulus.contains("clusterAt(worldPos.xz, field)"), "the density reads them");
+    }
+
+    @Test
+    void cumulusKeepsTodaysSkyWithoutClusters() throws Exception {
+        // Shadows off: no pass keeps the clusters, so nothing may read their image.
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(pack.images().images().stream().noneMatch(i -> i.name().startsWith("cloud_cluster")), "no images");
+        assertTrue(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "still marched");
+    }
+
+    @Test
+    void waterSeesTheSameClusters() throws Exception {
+        String water = compile(Map.of("CLOUDS", "4")).gbufferPrograms().stream()
+            .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
+        assertTrue(water.contains("clusterAt(worldPos.xz, field)"), "reflections show the clouds that are there");
+    }
+
+    @Test
+    void clusterBirthsFollowTheOptionsAndTheDay() throws Exception {
+        String pass = clusterPassSource(Map.of("CLOUDS", "4"));
+        for (String part : java.util.List.of("agCloudMix", "agHumid", "worldTime", "clusterNearShare(", "clusterDayArc(")) {
+            assertTrue(pass.contains(part), part);
+        }
+    }
+
+    @Test
+    void clustersKeepClearOfTheLowSunAndThePlayer() throws Exception {
+        String pass = clusterPassSource(Map.of("CLOUDS", "4"));
+        assertTrue(pass.contains("clusterTimeToNear("), "far clusters end before the wind brings them near");
+        assertTrue(pass.contains("clusterInLowSun("), "none born in front of the low sun");
+    }
+
+    @Test
     void cumulusBakesItsNoiseOnceWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertTrue(pack.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp1")), "the bake");
