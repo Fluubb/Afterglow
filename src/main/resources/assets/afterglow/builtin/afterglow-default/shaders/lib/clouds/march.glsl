@@ -193,8 +193,10 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     seen = mix(color * agCloudTint, seen, smoothstep(150.0, 600.0, d));
 #endif
 #ifdef CLOUD_FAR_FADE
-    // Far clouds take on the colour of the sky behind them, so the horizon reads as deep air.
-    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.7 * smoothstep(0.35 * CLOUD_FAR, CLOUD_FAR, d));
+    // Far clouds take on a little of the colour of the sky behind them, so the horizon reads as deep air. Only a
+    // little, and only over the far half: the clouds that form far off are the ones meant to be seen, and the thin
+    // haze above has already softened them.
+    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.35 * smoothstep(0.5 * CLOUD_FAR, CLOUD_FAR, d));
 #endif
     return vec4(seen, alpha);
 }
