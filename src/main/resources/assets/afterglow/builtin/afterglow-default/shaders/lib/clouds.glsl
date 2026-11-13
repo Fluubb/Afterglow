@@ -40,6 +40,11 @@
 #define CLOUD_ADAPTIVE
 #define CLOUD_EMPTY(p) cumulusEmpty(p)
 #endif
+// Giants are lit across their whole width: three more reads toward the sun, to about a thousand blocks.
+#ifdef CUMULUS_GIANTS
+#define CLOUD_LIGHT_FAR_READS 3
+#define CLOUD_LIGHT_FAR_WEIGHT 0.12
+#endif
 #ifdef CLOUDS_FROM_HISTORY
 #include "/lib/clouds/temporal.glsl"
 #elif !defined CLOUDS_NO_MARCH && !defined CLOUD_LOWRES || defined CLOUD_MARCHER

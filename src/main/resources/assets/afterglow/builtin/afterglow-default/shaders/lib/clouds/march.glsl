@@ -15,7 +15,9 @@
 //   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest;
 //   CLOUD_NEAR_CLEAR     no haze over clouds closer than a few hundred blocks, so near clouds stand out crisp;
 //   CLOUD_LIGHT_DETAIL_READS  how many of the first reads toward the sun see the cloud's full detail (default 0), so
-//                        one lobe shades the next.
+//                        one lobe shades the next;
+//   CLOUD_LIGHT_FAR_READS  how many more reads toward the sun go on across the whole cloud (none by default), and
+//   CLOUD_LIGHT_FAR_WEIGHT how much the cloud they find dims the light, against cloud close by.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -83,6 +85,19 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
         tau += CLOUD_DENSITY(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
+#ifdef CLOUD_LIGHT_FAR_READS
+    // And on across the whole cloud, for clouds far wider than those reads reach: a few more, each over twice as far
+    // as the last, seeing only the cloud's broad mass. Without them a giant's far side and base are lit wherever
+    // the near reads happen to come out into a hollow. Light finds its way round and through so much cloud by many
+    // bounces, so this far mass dims it less, block for block, than the cloud close by (CLOUD_LIGHT_FAR_WEIGHT).
+    float mass = 0.0;
+    for (int i = 0; i < CLOUD_LIGHT_FAR_READS; i++) {
+        float at = last * 2.2;
+        mass += CLOUD_DENSITY(worldPos + toSun * at, 0.0, at - last) * (at - last);
+        last = at;
+    }
+    tau += mass * CLOUD_LIGHT_FAR_WEIGHT;
+#endif
     return tau * CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
 }
 

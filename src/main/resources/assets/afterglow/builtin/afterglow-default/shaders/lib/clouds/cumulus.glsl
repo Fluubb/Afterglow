@@ -291,6 +291,9 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
 
     float feature = cumulusFeature();
     vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
+    // The wind blows harder aloft: the shapes lean downwind as they rise, a block for every three or so up at Cloud
+    // Speed 1, so tall heads stand ahead of their bases.
+    p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (worldPos.y - cloudAltitude());
     // A slow warp that changes with the boiling, so the shapes do not only slide.
     vec2 warp = texture2D(noisetex, p.xz / 2048.0 + cumulusTime() * 0.0004).rg - 0.5;
     p.xz += warp * 30.0;

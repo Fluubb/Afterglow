@@ -258,3 +258,15 @@ Left undesigned until the user asks for them.
 - **Not checked:** motion (the strides land differently each frame and rely on the history to blend: shimmer, crawl
   or bands when turning would show only on a real card), the cost (up to three times the reads per ray on High and
   Ultra), near clouds seen from inside, rain. Medium is unchanged.
+
+## Built (2026-11-13): part of stage C, light across the cloud and the lean; seen only on a software renderer
+
+- **Light across the whole cloud** (`CLOUD_LIGHT_FAR_READS`, where there are giants): after the reads toward the sun
+  that end about 100 blocks out, three more go on, each 2.2 times as far as the last (to about 1,050 blocks), seeing
+  only the cloud's broad mass, and what they find dims the light at 0.12 of the weight of cloud close by. This stands
+  in for the design's shadow map, which is not built: it costs three density reads per lit read instead of one
+  texture read, and reaches one giant and its near neighbour, not the whole sky.
+- **Lean:** the shapes are read 0.3 blocks downwind per block above the base, times Cloud Speed.
+- Seen as in stage B: a giant has a bright sunward top and a dark blue-grey far side and base.
+- **Not built from stage C:** lobes at the sizes between the giant's body and the tower columns, wear that follows
+  the side (firm sunward, wispy downwind), boiling slowed for big lobes. Stage D (air) is not built.
