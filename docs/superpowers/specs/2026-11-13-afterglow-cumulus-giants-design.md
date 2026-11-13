@@ -326,3 +326,10 @@ vertically, and when they warp / change shape / degenerate... clipped into lines
   part-way up a giant. The two-stretch march is no longer used at any quality (giants need High).
 - Seen after the fix, moving up past a near giant: a top of rounded heads at different heights. Whether this is all
   of what the user saw is for the user to confirm; grain on near giants while moving is still there in the stills.
+
+## Flat bases for giants (2026-11-13), the user's report: "a little too bubbly at the bottom"
+
+Over a giant's lowest eighth the shapes are read at the height of that eighth's top, so the body comes straight down
+to the base with no lobes underneath, and a giant's wear no longer grows toward the base (0.35 throughout, where
+other clouds go from 1 at the base to 0.3 at the top). Seen from above the base on the software renderer: a straight
+flat underside with the billows above it. Not seen from directly below a giant.

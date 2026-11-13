@@ -276,7 +276,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float building = mountain * mountainAfternoon();
     float towers = cumulusTowers(cluster);
     float size = cumulusSize(cluster);
-    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, cluster.w, size, worldPos.xz);
+    float top = cumulusTop(towers, cluster.w, size, worldPos.xz);
+    float h = (worldPos.y - cloudAltitude()) / top;
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
@@ -296,10 +297,14 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float threshold = 1.0 - cover + dome;
 
     float feature = cumulusFeature();
-    vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
+    // A giant stands on a flat shelf: all of it condenses at one level, so its underside is a plane and the billowing
+    // begins above. Over its lowest eighth the shapes are read at the shelf's height, so the body comes straight down
+    // to the base as it is there, with no lobes bulging underneath.
+    float shapeY = mix(worldPos.y, max(worldPos.y, cloudAltitude() + 0.125 * top), giant);
+    vec3 p = vec3(worldPos.x, shapeY, worldPos.z) + vec3(cloudWind().x, 0.0, cloudWind().y);
     // The wind blows harder aloft: the shapes lean downwind as they rise, a block for every three or so up at Cloud
     // Speed 1, so tall heads stand ahead of their bases.
-    p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (worldPos.y - cloudAltitude());
+    p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (shapeY - cloudAltitude());
     // A slow warp that changes with the boiling, so the shapes do not only slide.
     vec2 warp = texture2D(noisetex, p.xz / 2048.0 + cumulusTime() * 0.0004).rg - 0.5;
     p.xz += warp * 30.0;
@@ -381,7 +386,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // the reads spread past half its size.
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
-    float wear = w * 0.43 * detail * mix(1.0, 0.3, h);
+    // (A giant's base is worn little: it is a flat shelf, not a ragged underside.)
+    float wear = w * 0.43 * detail * mix(mix(1.0, 0.3, h), 0.35, giant);
     // The side the wind blows toward wears most: there the cloud trails off in scraps, while the side it comes from
     // stays firm. Where more cloud lies upwind of a point than at it, the point is on that trailing side.
     vec3 upwind = vec3(normalize(cloudWind() + vec2(1e-4, 0.0)), 0.0).xzy * 0.5;
