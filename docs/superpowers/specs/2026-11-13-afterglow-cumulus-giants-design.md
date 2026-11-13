@@ -1,0 +1,227 @@
+# Afterglow Default: giant Cumulus at real scale and distance
+
+Date: 2026-11-13. Base: `main` (b76d58d and later). Parent designs: `2026-10-21-afterglow-clouds-design.md`,
+`2026-10-22-afterglow-clouds-c3-cumulus-design.md`, `2026-10-22-afterglow-clouds-c4-polish-design.md`, and
+`2026-11-05-afterglow-cumulus-day-sky-design.md` (the clusters; designed, not built). Their goals, anti-goals and
+constraints still stand; this document adds to them. Style: Cumulus only (`CLOUDS 4`).
+
+## Why
+
+The user sent three photos of real clouds and asked for the built-in Cumulus "to look more similar to these, with huge
+scale and distance". The photos are not in the repository (they show a street with people and number plates; the user
+may add them to `docs/superpowers/specs/` if they wish). What they show:
+
+- **Street, far bank.** A bank of towering cumulus on the horizon behind a city street, the sky overhead clear. It
+  stands about 8 to 10 degrees tall. Its tops are crisp cauliflower: big rounded lobes carrying smaller lobes carrying
+  smaller ones, hard-edged against the blue. The sunlit tops are cream-white; the shaded sides and the underside are
+  the exact blue-grey of the sky behind, so the lower third melts into the air and the base is never seen (it is below
+  the horizon and the haze).
+- **Rooftops, middle distance.** A line of medium cumulus above apartment blocks. The heads lean downwind; the upwind
+  side is firm and bright, the downwind side trails off in soft wisps. Bases are flat, grey-blue. Thin cirrus streaks
+  cross the sky above them.
+- **From an aircraft, above.** A packed deck of small rounded cells reaching to the horizon, with clumps of towers
+  standing out of it, lit from the side so every cell has a bright face and a shaded one. Cirrus streaks above.
+
+What the pack does today, against that:
+
+- **Scale.** A tower is at most 150 blocks tall (`cumulusTop`) on a column 384 blocks wide (`4 * cumulusFeature()`),
+  drawn to 4,000 blocks by default and 8,000 at most (`CUMULUS_DISTANCE`). At 4,000 blocks that tower stands 2 degrees
+  tall: a quarter of the photo's bank. The horizon only looks full because many small towers stack up there.
+- **Far detail.** `cumulusDensity` gives each part of the shape up to its average once the march's reads are further
+  apart than it (`puffFade`, `towerFade`, the billow octaves). That is right for a march of 16 to 40 steps, but it
+  means far clouds are soft where the photo's are at their crispest.
+- **Shape.** One threshold on value noise, with three octaves of bumps from 48 blocks down. Nothing larger than the
+  tower's column gives a tower its lobes, and nothing leans.
+- **Light.** The reads toward the sun reach 45 blocks times 2.2 (`cloudDepthToSun`, `CLOUD_LIGHT_REACH`): about 100
+  blocks. A cloud a kilometre across would be lit flat, with no dark base and no shade from its neighbour.
+- **Air.** Far clouds are mixed toward the sky's colour as a whole (`marchClouds`, `CLOUD_FAR_FADE`), bright and dark
+  parts alike, so the cream tops go blue with the shadows.
+
+## Order (the user's choice, 2026-11-13)
+
+Giants that can form over the player are the "moody" sky the user ruled out on 2026-11-05. The cure is the cluster
+system of the day-sky design: clouds are born by rules that know how far from the player they are, then live their own
+lives. So:
+
+1. **Clusters first:** build `2026-11-05-afterglow-cumulus-day-sky-design.md` as written, with the one addition in
+   "What the clusters must carry" below.
+2. **Then this design** on top of it, in the stages under "Stages".
+
+Each is its own plan and its own branch. This document is the design for step 2 and the addition to step 1.
+
+## Goals
+
+1. **Giants on the horizon.** Far clusters grow towers roughly 800 to 1,500 blocks tall on columns 1,500 to 3,000
+   blocks wide (at Cumulus Size 1, Tower Height 1, Far Clouds at its default), and are drawn out to 12,000 to 16,000
+   blocks. From the ground a bank of them stands 6 to 10 degrees tall, with its base behind the horizon.
+2. **Crisp at any distance.** A far tower's outline shows its lobes down to what a screen pixel covers there. It does
+   not soften with distance for any reason but the air (Goal 5).
+3. **Cauliflower.** A giant is built of lobes at every size from its column down to the smallest billow, each rounded
+   and creased where it meets the next. Tops and sunward sides are firm; bases and the downwind side are worn and
+   wispy. Heads lean downwind as they rise.
+4. **Light with depth.** Sunlit faces bright, bases and shaded sides dark, by an amount that depends on how much cloud
+   really lies toward the sun, across the whole cloud and from one cloud to the next.
+5. **Air that reads as distance.** With distance the shaded parts of a cloud go to the sky's colour first, and the
+   sunlit parts keep their brightness and warm slightly (cream, then peach near the horizon). A thicker band of haze
+   lies low on the horizon and takes the bases.
+6. **Still real clouds.** A giant is a thing in the world. The player can travel to it, fly round it, through it and
+   over it, and it is the same cloud all the way (day-sky Goal 2). Near puffs keep today's size and look.
+
+Optional, each a stage of its own, built only if the user asks after seeing 1 to 6:
+
+7. **A cell deck:** a cover kind that packs the layer with small rounded cells (the aircraft photo), for the view from
+   above and for overcast days.
+8. **Cirrus:** thin flat streaks high above the Cumulus. This was a non-goal of the day-sky design; it is listed here
+   because two of the three photos have it.
+
+## Non-goals
+
+- Blocky, Soft and Vanilla clouds, and the low mountain cloud band: unchanged.
+- Anvils, rain shafts and storm cells. Rain and thunder keep filling the sky as they do today.
+- A physical model of convection. The giants need only look right.
+- Clouds casting shadows on the ground and water beyond what the pack does today. (The shadow map of stage C makes
+  this possible later; it is not part of this design.)
+
+## Anti-goals (failure even if it technically works)
+
+- **A giant over the player** who did not travel to it, with Near Clouds low. (This is why clusters come first.)
+- **A backdrop.** Far clouds that are a painting: that slide with the camera, cannot be reached, or change when
+  approached. Anything drawn from a kept picture of the far sky (stage B) must be indistinguishable from the march
+  where the two meet.
+- **Soft far clouds.** The horizon's bank reading as fog or blobs.
+- **A seam** where near cloud meets far cloud, in shape, in light or in time (one part lagging the other when the
+  camera turns or the time is set).
+- **Flat white giants**, or giants gone wholly blue with distance.
+- **Today's sky made worse.** With Far Clouds at none the sky must look and cost what it does after the cluster work.
+- **Giants swimming:** lobes crawling or boiling at a speed that gives away the scale. Big lobes change slowly; a
+  giant's outline should hold for many seconds.
+- Everything in the parent designs' anti-goals, above all pops, tiling, and bands when turning.
+
+## Constraints
+
+- **Cost.** Medium keeps its budget (1.0 ms at 1080p for all Cumulus passes) and keeps today's scale: giants are for
+  Cloud Quality High and Ultra, where the user has already chosen to pay. My targets, to be confirmed by measurement
+  and brought back to the user if missed: High 2.0 ms, Ultra 3.5 ms at 1080p, with giants in view. Measure with
+  `.superpowers/sdd/clm.sh` as the parent designs say.
+- **Only where the noise volume is** (`CUMULUS_NOISE_3D`: the pack's images and the shadow pass on). The fallback
+  march (no images, or Shadows off) keeps today's sky, as it does for clusters.
+- **Float precision.** The planet's radius is 60,000 blocks and the layer will be up to 2,000 deep and 16,000 out;
+  `shellHits` is already written for this, and anything new must be too.
+- **The curved sky stays** (`CLOUD_EARTH_RADIUS`). It is what hides the bases: a base at height 192 drops below the
+  horizon at about 4,800 blocks from a player on the ground, a top at 1,500 not until about 13,000.
+- **Existing options keep their meaning.** Tower Height scales giants as it scales towers. Cumulus Size scales
+  everything. Cumulus Distance gains choices up to 16,000 (`layerSpan` already stops at 16,000). Cloud Thickness stays
+  the puffs'.
+- **C4's machinery stays:** low-resolution march with history and the upsampler, region reads against tiling, the
+  ground map and wrap, reflections, lightning, alpenglow by height (which giants will show far better than towers do).
+- **The Slang foundation** (`2026-11-12-afterglow-slang-foundation-design.md`) is being built at the same time. This
+  work is GLSL in the built-in pack, as the clouds are today. It must not depend on the native passes, and should not
+  be ported as part of this.
+
+## What the clusters must carry (the addition to the day-sky design)
+
+The day-sky design gives each cell a kind (puffs or towers) and a strength. Add a **size**: how large the cluster's
+towers are, from today's (1) up to giant. It is set at birth by the same rules as the kind: near births get 1; far
+births get more, by Far Clouds and by the day's arc (afternoon and evening the most). Until this design is built the
+size is carried and not drawn (everything draws at 1), so the cluster plan needs no march changes for it.
+
+The cluster image is also the **map** stages B and C read: per cell, how much cloud and how tall. The cluster plan
+should lay the image out so it can be read with a sampler from the march (it needs that anyway, for drawing).
+
+## How it works (my calls; the builder may change the details, not the behaviour)
+
+### Stage A: scale
+
+- `cumulusTop` takes the cluster's size: the top rises from 150 blocks toward about 1,200 (times Tower Height), and
+  the column's width from 4 to about 24 billow cells. `cumulusLayerTop` follows.
+- The dome and cover terms in `cumulusDensity` are written for heights as a share of the local top, so they carry
+  over; the top fifth's fade and the base's flat cut stay.
+- More steps where the layer is deep: the step count follows the path's length inside the layer as it does today, but
+  the cap rises with quality (High and Ultra), and reads are spent by the map (stage B) rather than evenly.
+- Cumulus Distance: add 12000 and 16000. The far fade (`CLOUD_FAR_FADE`) keeps its shape.
+
+On its own this stage gives large soft clouds. It is the base for B and C and is not meant to ship alone.
+
+### Stage B: crisp far clouds
+
+Three parts:
+
+- **Skip empty air.** Before marching a ray, walk the cluster map along it (a few coarse reads) to find the spans
+  where a cloud can be: where the ray is below the local top of a cell that has cloud. March only those spans, so the
+  steps land inside clouds and are close enough together that `cumulusDensity` keeps its detail there.
+- **Sharpen at the edge.** Where a step finds the first cloud, step back and halve toward the surface a few times, so
+  the outline is found to within a pixel's reach rather than a step's.
+- **The far sky kept between frames.** Far clouds move on screen only by the wind and the boiling, a pixel in many
+  frames. The existing history (`lib/clouds/temporal.glsl`) reprojects by the cloud's distance already; for clouds
+  past a few thousand blocks let it lean on the history far more (a low share of new march per frame), so the steps
+  of many frames add up to a fine march. My call: try this first, since it is a change of weights in what exists. Only
+  if that is not enough, keep the far field in a separate panorama (a picture of the whole sky round the player,
+  refreshed a part each frame). The panorama is the "backdrop" anti-goal waiting to happen and must earn its place.
+
+`cumulusDensity`'s fades by step size stay, but the size they compare against becomes the larger of the step and what
+a pixel covers at that distance, so nothing finer than a pixel is drawn and nothing coarser is thrown away.
+
+### Stage C: shape and light
+
+- **Lobes at every size.** Between the column and today's billows add octaves of the rounded cellular noise the
+  volume already has (its y, z, w channels), read at the scales in between (for a 2,400-block column: about 800, 400,
+  200, 100 blocks), each moving the edge by an amount in proportion to its size. The region reads (`cumulusRegion`)
+  apply to every one of them, against tiling.
+- **Firm above, worn below and downwind.** The wear already eases off with height; make it also follow the side: more
+  on the side the wind blows toward, almost none on the sunward top.
+- **Lean.** The shapes are read at a place moved downwind in proportion to the height above the base (a block or two
+  across for every ten up, by Cloud Speed), so heads lean.
+- **Slow big lobes.** The boiling's speed falls with the size of the lobe it moves.
+- **Light across the whole cloud.** A shadow map of the clouds: a small top-down image over the drawn area (my call:
+  256 or 512 square), each texel holding how much cloud lies toward the sun above a reference level, built from the
+  cluster map and the large shapes only (column and first lobes), refreshed a slice each frame by a compute pass.
+  `cloudDepthToSun` adds what the map says lies beyond its own reads. The near reads keep giving the fine shading of
+  lobe on lobe (`CLOUD_LIGHT_DETAIL_READS`).
+- **Darker bases.** With real depth above them the bases darken by the light's own sum; the sky-light term
+  (`mix(0.35, 1.0, v)`) may need its floor lowered for giants.
+
+### Stage D: air
+
+- In `marchClouds`, in place of one mix toward the sky's colour: the cloud's light is dimmed along the way (a little
+  more in blue than in red, so far highlights warm), and the air's own light is added over it by how much air lies
+  between (so shadows fill with sky first). Both from the sky model the pack has (`sunTransmittance`, `skyColor`,
+  `hazeColorTo`), so the result meets the sky's colour at the far fade as it does today.
+- A haze band: more air low down, so the part of a far cloud near the horizon is taken more than its head.
+- The day-sky design's anti-goal holds: far giants are not lost in haze. The band takes bases, not heads.
+
+### Stages E and F (optional): cell deck, cirrus
+
+Left undesigned until the user asks for them.
+
+## Options
+
+- **Far Clouds** (from the day-sky design) is the one control for giants: how many far clusters form and how big they
+  get. At none, no giants.
+- **Cumulus Distance:** choices up to 16,000.
+- No new options otherwise (my call): Tower Height, Cumulus Size, Turbulence and Cloud Quality already cover it. The
+  builder may add one if tuning in game shows a real need, and should say so.
+
+## Left to the builder
+
+- All the numbers above (heights, widths, octave amounts, lean, the map's size and refresh), tuned in game against the
+  three photos as described under "Why".
+- The layout of the shadow map and which pass builds it.
+- How the span walk and the edge refinement share the step budget at each quality.
+- Whether the far history weights are enough or the panorama is needed, with the measurements that decide it.
+
+## How we'll know it works (checks in game, each against the commit before)
+
+1. **The street photo.** Standing on the ground at noon, Near Clouds low, Far Clouds high, facing away from the sun's
+   side: a bank on the horizon 6 to 10 degrees tall, crisp lobed tops, cream highlights, blue-grey lower parts melting
+   into the sky, no base in sight, clear sky overhead.
+2. **Fly to it** (spectator, about 10,000 blocks): the giant grows steadily, never changes kind or shape on the way,
+   no seam passes over it, and from beside it it towers over the player with lobes of every size. Fly round and over
+   it.
+3. **The rooftop photo.** Middle-distance clouds with leaning heads, a firm side and a wispy side, flat grey bases.
+4. **Turn the camera fast** with giants in view: no bands, no smearing or lag of the far clouds against the near.
+5. **`/time set`** and a teleport: the far sky is right within the frames the history already takes today.
+6. **Sunset:** a giant's head keeps the sun after the ground and the puffs have lost it.
+7. **Far Clouds at none:** the picture and the cost table match the commit before (after clusters).
+8. **Medium:** today's scale, within 1.0 ms.
+9. **Cost table** at 1080p for Medium, High and Ultra, giants in view, against the commit before.
+10. **Rain, thunder, mountains, reflections in water:** as before.
