@@ -29,6 +29,11 @@ float cumulusTime() {
     return cloudTime() * agCumulus.w * (1.0 + rainStrength + 2.0 * thunderStrength);
 }
 
+// Near Clouds (agCloudMix.x): how many clouds form round the player.
+float cumulusNearClouds() {
+    return agCloudMix.x;
+}
+
 // The slow noise the whole cloud field follows at a point (wind included): x how much it grows towers, y a broad
 // swing in how cloudy the sky is, so the clouds gather in some parts of the sky and thin in others, z which region of
 // the noise volume the shapes there are read from (cumulusRegion).

@@ -138,6 +138,12 @@ const int colortex0Format = R11F_G11F_B10F;
 #define TOWER_HEIGHT 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define CLOUD_TURBULENCE 1.0 // [0.0 0.25 0.5 1.0 1.5 2.0]
 #define CLOUD_WRAP 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// Cumulus clusters (lib/clouds/clusters.glsl): how many clouds form round the player and how many massive ones far
+// off, how much the time of day changes that mix, and how strongly clouds keep clear of the low sun.
+#define NEAR_CLOUDS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define FAR_CLOUDS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define CLOUD_DAY_CYCLE 1.0 // [0.0 0.25 0.5 0.75 1.0]
+#define CLEAR_SUN 1.0 // [0.0 0.25 0.5 0.75 1.0]
 #define MOUNTAIN_CLOUDS 1.0 // [0.0 0.5 1.0 1.5 2.0]
 // Cumulus shapes come from a 3D noise volume shadowcomp1 bakes, where the pack's images and the shadow pass (which
 // runs the bake) are there; elsewhere from the 2D noise, at a lower quality.
@@ -167,6 +173,11 @@ const int colortex0Format = R11F_G11F_B10F;
 // in the overworld's programs that march them (GLSL 430; water reads the clouds without a march).
 #if defined CUMULUS_NOISE_3D && !defined NETHER && !defined END && !defined CLOUDS_NO_MARCH
 #define CLOUD_GROUND
+#endif
+// Cumulus comes in clusters with lives of their own (lib/clouds/clusters.glsl) where the pack's images and the
+// shadow pass (after which shadowcomp8 keeps them) exist; elsewhere it is one field over the whole sky.
+#if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4 && !defined NETHER && !defined END
+#define CLOUD_CLUSTERS
 #endif
 #define CLOUD_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]

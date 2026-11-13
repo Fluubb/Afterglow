@@ -82,6 +82,10 @@ uniform vec4 agTwilight2;
 uniform vec4 agClouds;
 uniform vec3 agCloudTint;
 uniform vec4 agCumulus;
+// Where Cumulus clusters form: x Near Clouds, y Far Clouds, z Cloud Day Cycle, w Clear Sun.
+uniform vec4 agCloudMix;
+// How damp the camera's biome is (swamps and jungles 1), eased: damp mornings bring more low cloud.
+uniform float agHumid;
 uniform float agCloudWrap;
 // How much low cloud lies on the high slopes (lib/clouds/mountain.glsl): the camera's biome, eased, by Mountain Clouds.
 uniform float agMountain;

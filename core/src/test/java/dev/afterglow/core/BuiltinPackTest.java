@@ -190,7 +190,8 @@ class BuiltinPackTest {
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CUMULUS_SETTINGS")), "the Cumulus page is reached from it");
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
-            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS")) {
+            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS", "NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE",
+            "CLEAR_SUN")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -281,6 +282,44 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cloudMixOptionsAreMoodUniforms() throws Exception {
+        // Near Clouds, Far Clouds, Cloud Day Cycle and Clear Sun move live: they reach the shaders as a uniform.
+        String cumulus = cumulusMarchSource(Map.of());
+        assertTrue(cumulus.contains("agCloudMix"), "the four options as one uniform");
+        for (String macro : java.util.List.of("NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE", "CLEAR_SUN")) {
+            assertEquals(1, cumulus.split(macro, -1).length - 1, macro + " is only defined, never used in the code");
+        }
+    }
+
+    /** The compute program that keeps the Cumulus clusters, or null where there is none. */
+    static String clusterPassSource(Map<String, String> options) throws Exception {
+        return compile(options).computePrograms().stream().filter(p -> p.name().equals("shadowcomp8")).findFirst()
+            .map(PackCompiler.ComputeProgram::source).orElse(null);
+    }
+
+    @Test
+    void cumulusKeepsItsClustersWhereImagesAllowIt() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        String pass = clusterPassSource(Map.of("CLOUDS", "4"));
+        assertNotNull(pass, "the pass that keeps the clusters");
+        for (String image : java.util.List.of("cloud_cluster_img", "cloud_cluster_kind_img", "cloud_cluster_now_img")) {
+            assertTrue(pass.contains(image), image + " in the pass");
+            assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals(image) && !i.clear()),
+                image + " kept, not cleared");
+        }
+    }
+
+    @Test
+    void clustersAreOffWithoutShadowsAndInOtherStyles() throws Exception {
+        assertNull(clusterPassSource(Map.of("CLOUDS", "4", "SHADOWS", "false")), "no shadow pass, no clusters");
+        assertNull(clusterPassSource(Map.of("CLOUDS", "3")), "Blocky keeps none");
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            // There the pass is empty (no CLOUD_CLUSTERS), as the other Cumulus passes are: it must still compile.
+            compile(dimension, Map.of("CLOUDS", "4"));
+        }
+    }
+
+    @Test
     void cumulusBakesItsNoiseOnceWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertTrue(pack.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp1")), "the bake");
@@ -306,7 +345,7 @@ class BuiltinPackTest {
     void theGroundMapIsHeldAndSmoothed() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2", "shadowcomp3", "shadowcomp4",
-                "shadowcomp5", "shadowcomp6", "shadowcomp7"),
+                "shadowcomp5", "shadowcomp6", "shadowcomp7", "shadowcomp8"),
             pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
         assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_held_img") && !i.clear()),
             "held from frame to frame");
