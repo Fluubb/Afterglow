@@ -26,7 +26,7 @@
 const float CLUSTER_SIZE = 64.0;
 
 // The largest size a cluster is born with: its towers that many times as tall as today's (giants).
-const float CLUSTER_GIANT = 8.0;
+const float CLUSTER_GIANT = 11.0;
 
 // How wide a cell is, in blocks: a few tower-widths, scaled by Cumulus Size (agCumulus.x).
 float clusterCell() {
@@ -101,8 +101,8 @@ float clusterNearShare(float dist) {
 void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out float flatness, out float farSize,
                    out float nearTowers) {
     // near, far, flat, far size; and the near tower share: morning, noon, afternoon, evening, night.
-    const vec4 PART[5] = vec4[5](vec4(1.5, 0.6, 0.6, 2.0), vec4(1.0, 1.0, 1.0, 3.0), vec4(0.35, 1.6, 1.0, 5.0),
-                                 vec4(0.25, 1.8, 1.0, 6.0), vec4(0.5, 0.6, 1.0, 2.0));
+    const vec4 PART[5] = vec4[5](vec4(1.5, 0.6, 0.6, 3.0), vec4(1.0, 1.0, 1.0, 4.0), vec4(0.35, 1.6, 1.0, 7.0),
+                                 vec4(0.25, 1.8, 1.0, 8.0), vec4(0.5, 0.6, 1.0, 3.0));
     const float TOWERS[5] = float[5](0.3, 1.0, 1.0, 1.0, 0.5);
     // When each part begins, on a clock that runs from -1500 (22500 the day before) so the morning is not cut by
     // the day's turn.
@@ -118,7 +118,7 @@ void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out f
     // In the morning the biome has its say: damp and cold places wake under more low cloud, hot dry ones under less.
     float morning = smoothstep(-1500.0, -500.0, t) * (1.0 - smoothstep(4000.0, 5000.0, t));
     v.x *= max(mix(1.0, 1.0 + 0.5 * agHumid + 0.3 * agCold - 0.6 * agHot, morning), 0.0);
-    v = mix(vec4(1.0, 1.0, 1.0, 3.0), v, agCloudMix.z);
+    v = mix(vec4(1.0, 1.0, 1.0, 4.0), v, agCloudMix.z);
     nearAmount = v.x;
     farAmount = v.y;
     flatness = v.z;

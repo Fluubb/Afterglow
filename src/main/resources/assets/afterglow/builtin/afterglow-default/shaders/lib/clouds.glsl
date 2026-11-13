@@ -75,13 +75,19 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     // In two stretches: the low layer, where the puffs and ordinary towers are, marched finely as ever; and where
     // giants can stand, the deep layer above it, in steps of its own. The nearer stretch along the ray goes first.
     float reach = min(sceneDistance, CUMULUS_FAR);
+#ifdef CLOUD_ADAPTIVE
+    // Where the march's steps follow the clouds it leaps through the empty height above them by itself: one stretch
+    // through the whole layer, with no join part-way up a giant.
+    vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
+#else
     vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLowTop());
+#endif
     if (span.x > reach) {
         span = vec2(-1.0);
     }
     span.y = min(span.y, CUMULUS_FAR);
     vec2 high = vec2(-1.0);
-#ifdef CUMULUS_GIANTS
+#if defined CUMULUS_GIANTS && !defined CLOUD_ADAPTIVE
     if (cumulusLayerTop() > cumulusLowTop() + 1.0) {
         high = layerSpan(cameraPosition.y, dir.y, cumulusLowTop(), cumulusLayerTop());
         if (high.x > reach) {

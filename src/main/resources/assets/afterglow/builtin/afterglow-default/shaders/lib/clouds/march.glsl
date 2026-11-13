@@ -188,7 +188,7 @@ void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float j
     }
     // What one pixel spans a block away, and half as much again.
     float pixel = 3.0 / (gbufferProjection[1][1] * viewHeight);
-    int budget = 3 * CLOUD_STEPS;
+    int budget = 5 * CLOUD_STEPS;
     float t = span.x;
     // Leaps are not taken again before here: where the last one was called back from.
     float guard = -1.0;

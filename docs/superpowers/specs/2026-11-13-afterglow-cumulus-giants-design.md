@@ -309,3 +309,20 @@ Left undesigned until the user asks for them.
   is reached 3,500 beyond it (about 4,000 blocks from the player). Ordinary tower clusters can still stand overhead
   at Near Clouds 1, and from below a dense one is a dark, plain ceiling; not looked into.
 - Not built: boiling slowed for the big lobes (the big shapes only drift and warp slowly as it is).
+
+## Fixed (2026-11-13): close giants cut into lines (the user's report from a real machine)
+
+The user ran the branch on a Mac: far clouds fine, but close giants "look like they clip when you move, especially
+vertically, and when they warp / change shape / degenerate... clipped into lines slightly".
+
+- **Reproduced** with `-Dafterglow.testMove` and a burst: level with a near giant, its top was one straight
+  horizontal line. A giant's cover is so full that the towers' dome (0.3 h^3) left it solid right up to the local
+  top, so the top's fade showed as a flat lid; and as a cluster decays its top scale sinks, bringing the lid down
+  through the cloud like a blade.
+- **Fix:** a giant's dome is `0.12 h + 0.5 h^2`, which climbs past anything the shapes reach, so each head rounds off
+  at its own height below the top. Sizes raised to make up the height lost (3 to 8 by the hour, at most 11).
+- **Also:** where the march follows the clouds (High and up) the layer is marched as one stretch, at most five times
+  the level's steps, instead of a low and a high stretch joined at `cumulusLowTop`, where a faint line could show
+  part-way up a giant. The two-stretch march is no longer used at any quality (giants need High).
+- Seen after the fix, moving up past a near giant: a top of rounded heads at different heights. Whether this is all
+  of what the user saw is for the user to confirm; grain on near giants while moving is still there in the stills.

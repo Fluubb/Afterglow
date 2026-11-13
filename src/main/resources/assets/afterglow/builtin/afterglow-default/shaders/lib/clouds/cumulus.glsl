@@ -285,6 +285,12 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // they are deep; towers keep their width further up still.
     // The billows above the threshold span about 0.15 of the noise's range, so the dome climbs about that far.
     float dome = mix(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
+    // How much of a giant the cloud here is. A giant's cover is so full that the towers' dome would leave it solid
+    // right up to its local top, which then shows as a flat lid (and as a blade coming down when the cluster sinks
+    // away): its dome climbs past anything the shapes reach, so every head rounds off at its own height below the
+    // top, the tallest lobes highest.
+    float giant = towers * smoothstep(1.5, 3.0, size);
+    dome = mix(dome, 0.12 * h + 0.5 * h * h + 0.5 * (1.0 - smoothstep(0.0, 0.05, h)), giant);
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
     float cover = cumulusCover(cluster, towers);
     float threshold = 1.0 - cover + dome;
@@ -306,9 +312,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     vec2 region = cumulusRegion(field.z);
     float billows = mix(cumulusBase(p / feature, region), 0.5, puffFade);
     float base = billows;
-    // How much of a giant the cloud here is: its body is a column sixteen billows wide, carrying the tower-sized
-    // columns as its lobes and the billows on those.
-    float giant = towers * smoothstep(1.5, 3.0, size);
+    // A giant's body is a column sixteen billows wide, carrying the tower-sized columns as its lobes and the billows
+    // on those.
     float giantFade = smoothstep(0.25, 0.5, stepSize / (16.0 * feature));
     if (towers > 0.001) {
         float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
