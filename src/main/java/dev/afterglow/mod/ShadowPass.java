@@ -57,6 +57,10 @@ public final class ShadowPass implements AutoCloseable {
     private GpuTextureView depthOpaqueView;
     private final GpuTexture[] color = new GpuTexture[2];
     private final GpuTextureView[] colorView = new GpuTextureView[2];
+    /** A spare copy of each shadow colour target, for the pack's fragment shadowcomp programs to write; else null. */
+    private final GpuTexture[] colorBack = new GpuTexture[2];
+    private final GpuTextureView[] colorBackView = new GpuTextureView[2];
+    private final GpuFormat[] colorFormat = new GpuFormat[2];
     private final ObjectArrayList<RenderSection> casters = new ObjectArrayList<>();
     private final ObjectArrayList<RenderSection> saved = new ObjectArrayList<>();
     private final BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
@@ -77,6 +81,7 @@ public final class ShadowPass implements AutoCloseable {
             depthOpaqueView = device.createTextureView(depthOpaque);
             GpuFormat[] formats = {GpuFormat.valueOf(settings.color0Format().name()), GpuFormat.valueOf(settings.color1Format().name())};
             for (int i = 0; i < 2; i++) {
+                colorFormat[i] = formats[i];
                 color[i] = device.createTexture("afterglow shadowcolor" + i, USAGE, formats[i], size, size, 1, 1);
                 colorView[i] = device.createTextureView(color[i]);
             }
@@ -110,6 +115,36 @@ public final class ShadowPass implements AutoCloseable {
 
     boolean drawn() {
         return drawn;
+    }
+
+    /** Makes the spare copies of the shadow colour targets. Called once, when the pack has fragment shadowcomp programs. */
+    void enableComposites(GpuDevice device) {
+        int size = settings.resolution();
+        for (int i = 0; i < 2; i++) {
+            if (colorBack[i] == null) {
+                colorBack[i] = device.createTexture("afterglow shadowcolor" + i + " b", USAGE, colorFormat[i], size, size, 1, 1);
+                colorBackView[i] = device.createTextureView(colorBack[i]);
+            }
+        }
+    }
+
+    GpuFormat colorFormat(int target) {
+        return colorFormat[target];
+    }
+
+    /** The spare copy of a shadow colour target: what a fragment shadowcomp program draws into. */
+    GpuTextureView backView(int target) {
+        return colorBackView[target];
+    }
+
+    /** The spare copy becomes the shadow colour target every reader sees, and the old one the spare. */
+    void flip(int target) {
+        GpuTexture texture = color[target];
+        color[target] = colorBack[target];
+        colorBack[target] = texture;
+        GpuTextureView view = colorView[target];
+        colorView[target] = colorBackView[target];
+        colorBackView[target] = view;
     }
 
     /** The texture behind a shadow sampler slot. */
@@ -256,7 +291,8 @@ public final class ShadowPass implements AutoCloseable {
         }
         entities.close();
         for (AutoCloseable resource : new AutoCloseable[] {depthView, depth, depthOpaqueView, depthOpaque,
-                colorView[0], color[0], colorView[1], color[1], projection}) {
+                colorView[0], color[0], colorView[1], color[1],
+                colorBackView[0], colorBack[0], colorBackView[1], colorBack[1], projection}) {
             if (resource != null) {
                 try {
                     resource.close();

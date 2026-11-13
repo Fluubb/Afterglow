@@ -2,7 +2,8 @@
 #define CLOUDS_BLOCKY_GLSL
 #include "/lib/clouds/common.glsl"
 // Blocky clouds: the game's own cloud shapes, cells of 12 by 12 blocks clumped together, given depth and rounded at
-// their corners and their top and bottom edges, so they read as Minecraft's clouds made of air and light.
+// their corners and their top and bottom edges, so they read as Minecraft's clouds made of air and light. The shape
+// is a signed distance (blockyShape), which lib/clouds/blockymarch.glsl follows to the clouds' surface.
 
 // The size of a cell, in blocks: the game's own.
 const float BLOCKY_CELL = 12.0;
@@ -57,49 +58,25 @@ float blockyDualDist(vec2 p, float r, float b00, float b10, float b01, float b11
     return max(max(blockyCorner(p * s, r), blockyCorner(-p * s, r)), -0.5);
 }
 
-// A 3D block slab with horizontal inward distance dEdge and vertical inward distance dVert, its vertical side walls
-// rounded into its top and bottom faces over a radius of bevel.
-float blockySlab(float dEdge, float dVert, float bevel) {
-    return blockyCorner(vec2(dEdge, dVert), bevel);
-}
+// How far the top and bottom edges of a cloud are rounded, in blocks: wide enough that the rim shows from below, where
+// its tone climbing toward the top outlines each cloud.
+const float BLOCKY_BEVEL = 3.5;
 
-// How much cloud there is at a point of the world: 0 in clear air, 1 deep in a cloud. Each cloud is built of 12-by-12
-// block cells on the dual cell grid so both outer (convex) and inner (concave) corners round with a constant Euclidean
-// radius, rising gently higher over the heart of larger clouds; the outer bevels stay optically thinner so sunlight
-// rims the steps while the thick core casts a deep shaded belly. stepSize is how far apart the march's reads are, in
-// blocks: where far grazing rays step wider than a cell, the cells soften along the grid axes.
-float blockyDensity(vec3 worldPos, float detail, float stepSize) {
-    float depth = cloudDepth();
-    float v = (worldPos.y - cloudAltitude()) / depth;
-    float vPad = (1.0 - detail) * stepSize / depth;
-    if (v < 0.0 || v > 1.0 + vPad) {
-        return 0.0;
-    }
-    vec2 q = (worldPos.xz + cloudWind()) / BLOCKY_CELL;
+// The shape as a signed distance, in blocks: positive inside a cloud, negative outside (never below -6). Each cloud is
+// built of 12-by-12 block cells on the dual cell grid, so both outer (convex) and inner (concave) corners round with
+// an exact circular arc, with a flat base, upright sides rounded into the base and the top, and a top that rises
+// gently over the heart of larger clouds. exitT: how far along the ray dir (a unit vector) the dual-grid patch the
+// point is in ends, so a march that goes no farther than that never steps past a cloud it has not looked at.
+float blockyShape(vec3 worldPos, vec3 dir, out float exitT) {
+    float y = worldPos.y - cloudAltitude();
+    vec2 q = (worldPos.xz + cloudWind()) / BLOCKY_CELL - 0.5;
+    vec2 bCell = floor(q);
+    vec2 bf = q - bCell;
+    vec2 toBorder = mix(bf, 1.0 - bf, step(0.0, dir.xz)) * BLOCKY_CELL / (abs(dir.xz) + 1e-6);
+    exitT = min(toBorder.x, toBorder.y) + 0.05;
     float cover = blockyCover();
-    float far = smoothstep(18.0, 42.0, stepSize);
-    float spread = 0.0;
-    if (far > 0.0) {
-        vec2 qb = q - 0.5;
-        vec2 bCell = floor(qb);
-        vec2 bf = qb - bCell;
-        float w = clamp(stepSize / 48.0, 0.12, 0.48);
-        vec2 sq = bCell + smoothstep(0.5 - w, 0.5 + w, bf) + 0.5;
-        float vShape = smoothstep(0.0, 0.18, v) * (1.0 - smoothstep(0.78, 1.0 + vPad, v));
-        spread = smoothstep(cover - 0.01, cover + 0.10, texture2D(noisetex, sq / 256.0).r) * vShape * 0.85;
-        if (far >= 1.0) {
-            return spread;
-        }
-    }
-    // Dual grid: the four corners of bCell + (0..1, 0..1) are the centres of the four cells meeting at bf = (0.5, 0.5),
-    // so both outer and inner corners round with an exact circular arc inside the patch with no seam across borders.
-    vec2 qb = q - 0.5;
-    vec2 bCell = floor(qb);
-    vec2 bf = qb - bCell;
+    // Dual grid: the four corners of bCell + (0..1, 0..1) are the centres of the four cells meeting at bf = (0.5, 0.5).
     float n00 = blockySample(bCell);
-    if (n00 < cover - 0.18 && far <= 0.0) {
-        return 0.0;
-    }
     float n10 = blockySample(bCell + vec2(1.0, 0.0));
     float n01 = blockySample(bCell + vec2(0.0, 1.0));
     float n11 = blockySample(bCell + vec2(1.0, 1.0));
@@ -107,34 +84,39 @@ float blockyDensity(vec3 worldPos, float detail, float stepSize) {
     float b10 = float(n10 > cover);
     float b01 = float(n01 > cover);
     float b11 = float(n11 > cover);
-    float dEdge = blockyDualDist(bf - 0.5, 0.18, b00, b10, b01, b11);
-    if (dEdge <= 0.0) {
-        return spread * far;
+    if (b00 + b10 + b01 + b11 < 0.5) {
+        return -6.0;
     }
+    float dEdge = blockyDualDist(bf - 0.5, 0.18, b00, b10, b01, b11);
     vec2 uWide = smoothstep(0.0, 1.0, bf);
     float nSmooth = mix(mix(n00, n10, uWide.x), mix(n01, n11, uWide.x), uWide.y);
+    float top = mix(0.84, 1.0, smoothstep(cover, cover + 0.22, nSmooth)) * cloudDepth();
+    return blockyCorner(vec2(dEdge * BLOCKY_CELL, min(y, top - y)), BLOCKY_BEVEL);
+}
 
-    // Unified 3D block slab: flat base, vertical side walls, rounded 3D edges, and a gently crowned top over the
-    // thicker interior of multi-cell clouds. Shadow reads (detail == 0) box-filter the top across their step vPad.
-    float top = mix(0.84, 1.0, smoothstep(cover, cover + 0.22, nSmooth));
-    float dVert = min(v, max(top - v, 0.0) * 0.75 + vPad);
-    float sd = blockySlab(dEdge, dVert, 0.18);
-    if (sd <= 0.0) {
-        return spread * far;
+// How much of the sky the cells round a point cover, 0 to 1: one smooth read of the noise, for reads too far apart to
+// see single cells.
+float blockyShare(vec2 worldXZ) {
+    float cover = blockyCover();
+    return smoothstep(cover - 0.01, cover + 0.10, texture2D(noisetex, (worldXZ + cloudWind()) / BLOCKY_CELL / 256.0).r);
+}
+
+// How much cloud there is at a point of the world, 0 in clear air and 1 in a cloud, for reads stepSize blocks apart:
+// the reads toward the sun (lib/clouds/march.glsl) and the clouds seen in water. The shape is softened over the
+// spacing of the reads, so a read never meets a hard edge it would copy into the shading as a stripe; reads farther
+// apart than two cells see the share of the sky the cells cover instead.
+float blockyDensity(vec3 worldPos, float detail, float stepSize) {
+    float coarse = smoothstep(12.0, 24.0, stepSize);
+    float density = 0.0;
+    if (coarse < 1.0) {
+        float exitT;
+        float w = max(0.5 * stepSize, 0.5);
+        density = smoothstep(-w, w, blockyShape(worldPos, vec3(1.0, 0.0, 0.0), exitT));
     }
-    // Crisp, solid block silhouette on view rays; optically thinner outer rim on sun reads so the bevelled steps glow
-    // with sunlight while the thick core casts a deep shaded belly.
-    float edgeWidth = mix(0.045, 0.09, smoothstep(4.0, 20.0, stepSize));
-    float edge = smoothstep(0.0, edgeWidth, sd);
-    if (vPad > 0.0) {
-        edge *= clamp((top + vPad - v) / max(vPad, 0.10), 0.0, 1.0);
+    if (coarse > 0.0) {
+        float v = (worldPos.y - cloudAltitude()) / cloudDepth();
+        density = mix(density, blockyShare(worldPos.xz) * step(0.0, v) * step(v, 1.0) * 0.85, coarse);
     }
-    float horizCore = smoothstep(0.0, 0.38, dEdge) * (0.45 + 0.55 * smoothstep(cover, cover + 0.18, nSmooth));
-    float rimFloor = mix(0.25, 0.72, detail);
-    float density = edge * mix(rimFloor, 1.0, horizCore);
-    if (detail > 0.0) {
-        density *= 1.0 - 0.12 * detail * horizCore * texture2D(noisetex, (worldPos.xz + cloudWind()) / 96.0 + worldPos.y / 64.0).g;
-    }
-    return mix(density, spread, far);
+    return density;
 }
 #endif

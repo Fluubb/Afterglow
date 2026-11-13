@@ -278,6 +278,25 @@ new `agClouds` uniform so they apply without a reload, like the twilight options
 4. **C4 World effects:** cloud shadows, shafts through gaps, cheap reflections (now after the C4 polish).
 5. **C5 High clouds and weather:** the cirrus shell, Layered, eased biome and weather coverage.
 6. **C6 Tuning:** cost measurement against the budgets, profile defaults, comparison shots with the user.
+7. **Blocky as solid shapes (2026-11-12, not yet seen in game):** the user prefers the look of Complementary
+   Reimagined's clouds, which are not a volume (first opaque hit, shaded by height in the cloud), leaning a little
+   less cartoon. Blocky now has its own march (`lib/clouds/blockymarch.glsl`) over a signed distance of the shape
+   (`blockyShape`): empty air is crossed by that distance, never past a cloud, and the march steps into a cloud from
+   its surface, with no dither. This replaces the 2026-11-01 rework's march, whose speckle was the jittered steps
+   (each longer than a cell on side views, and opaque in one step at sigma 0.30). Light: an even base, the tone
+   climbing the sides to a bright top, a gentle softened shadow toward the sun, a little glow on edges toward the
+   sun. A subtle fog of the sky's colour lies over the clouds and they thin away between 1800 and 4000 blocks;
+   steps widen and the reads toward the sun stop with distance. The top and bottom edges round over 3.5 blocks so
+   the rim shows from below. The faint wear on the faces is gone.
+   The shade is the colour of the sky behind the cloud, lifted a little toward the cloud's own light (asked for
+   by the user, as Complementary's reads), so shaded bases and sides sit in the sky instead of standing grey.
+   Sunset checked in the preview with the pack's own `lib/sky.glsl` (golden hour to dusk, toward and away from the
+   sun): once the sun was down the clouds had a dark rim, since the light left on them was dimmer than the sky; the
+   cloud's light is now never less than the sky's, and the afterglow reaches the rim as well as the base.
+   Checked only in `tools/cloud-preview` (the pack's real sources in headless Chromium, stand-in sky and haze):
+   clean single frames; noise reads per pixel looking up at Medium 46 (the old march 67), Low 40, High 62.
+   Still to do in game: colours and fog strength against the real sky, GPU time against the 0.5 ms budget, the
+   view from inside a cloud, rain and sunset.
 
 Each step is its own commit and can be shown to the user before the next.
 

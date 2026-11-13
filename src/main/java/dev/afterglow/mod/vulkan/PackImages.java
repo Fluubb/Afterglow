@@ -133,17 +133,18 @@ public final class PackImages implements AutoCloseable {
     /**
      * Makes the images for a screen of this size, cleared, and the set that holds them. Images of an earlier size
      * are destroyed once the frames using them are done. Does nothing when no image follows the screen and they
-     * exist already. Outside any render pass.
+     * exist already. Outside any render pass. Returns whether the images were made: false means they are the ones
+     * there were, with what they held.
      */
-    public void allocate(int screenWidth, int screenHeight) throws PackException {
+    public boolean allocate(int screenWidth, int screenHeight) throws PackException {
         if (set != 0 && screenWidth == width && screenHeight == height) {
-            return;
+            return false;
         }
         boolean anyRelative = directives.images().stream().anyMatch(ImageDirectives.Image::relative);
         if (set != 0 && !anyRelative) {
             width = screenWidth;
             height = screenHeight;
-            return;
+            return false;
         }
         checkFits(screenWidth, screenHeight);
         releaseImages();
@@ -169,6 +170,7 @@ public final class PackImages implements AutoCloseable {
         VulkanExtras.barrier(commands);
         AfterglowMod.LOGGER.info("Made the pack's {} images and {} buffers for {}x{} ({} MiB)", images.size(), buffers.size(),
             screenWidth, screenHeight, bytes >> 20);
+        return true;
     }
 
     private void checkFits(int screenWidth, int screenHeight) throws PackException {

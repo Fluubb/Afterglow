@@ -12,9 +12,10 @@ import java.util.Set;
 public final class ShaderPackLoader {
     private ShaderPackLoader() {}
 
-    /** A compute program attached to a deferred or composite pass, at the shaders root or in a dimension folder. */
+    /** A compute program attached to a prepare, deferred or composite pass, at the shaders root or in a dimension folder. */
     private static final java.util.regex.Pattern PASS_COMPUTE =
-        java.util.regex.Pattern.compile("shaders/([^/]+/)?((?:deferred|composite)(?:[1-9][0-9]?)?)_[a-z]\\.csh");
+        java.util.regex.Pattern.compile("shaders/([^/]+/)?((?:deferred|composite)(?:[1-9][0-9]?)?)_[a-z]\\.csh"
+            + "|shaders/([^/]+/)?(prepare(?:[1-9][0-9]?)?)(?:_[a-z])?\\.csh");
 
     public static ShaderPack load(String name, PackFiles files) throws PackException, IOException {
         return load(name, files, LoadContext.DEFAULT);
@@ -102,6 +103,9 @@ public final class ShaderPackLoader {
         List<String> wanted = new ArrayList<>();
         List<String> names = new ArrayList<>(stageNames("deferred", false));
         names.addAll(stageNames("composite", true));
+        names.addAll(stageNames("begin", false));
+        names.addAll(stageNames("prepare", false));
+        names.addAll(stageNames("shadowcomp", false));
         names.addAll(ProgramSelector.GBUFFER_NAMES);
         names.add("shadow");
         for (String program : names) {
@@ -156,6 +160,26 @@ public final class ShaderPackLoader {
                 read(prefetched, files, shadowFragment.get(), context, warnings));
         }
 
+        // 3a. The full-screen programs at the start of the frame, and those run on the shadow map. They are read
+        // after the check above: alone they put nothing on the screen.
+        // A pack loaded before any of these were read: one that cannot be read is left out with its kind.
+        List<ShaderPack.ProgramSource> beginFragment = readStageOrNone(prefetched, files, folder, "begin",
+            "the begin fragment programs", context, warnings, usedFolder, switches);
+        List<ShaderPack.ProgramSource> prepare = readStageOrNone(prefetched, files, folder, "prepare",
+            "the prepare programs", context, warnings, usedFolder, switches);
+        List<ShaderPack.ProgramSource> shadowcompFragment = List.of();
+        if (shadow != null) {
+            shadowcompFragment = readStageOrNone(prefetched, files, folder, "shadowcomp",
+                "the shadowcomp fragment programs", context, warnings, usedFolder, switches);
+        } else {
+            for (String program : stageNames("shadowcomp", false)) {
+                Optional<String> path = locate(files, folder, program + ".fsh");
+                if (path.isPresent() && !switches.isDisabled(folderOf(path.get(), folder), program)) {
+                    warnings.add(program + ".fsh is not run: the pack has no shadow program for it to work on");
+                }
+            }
+        }
+
         // 3b. Compute programs after the shadow pass, and at the start of every frame. They run only where the
         // pack's images can be bound.
         List<ShaderPack.ComputeSource> compute = new ArrayList<>();
@@ -166,26 +190,41 @@ public final class ShaderPackLoader {
         for (String program : stageNames("begin", false)) {
             readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, begin);
         }
+        List<ShaderPack.ComputeSource> setup = new ArrayList<>();
+        for (String program : stageNames("setup", false)) {
+            readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, setup);
+        }
         // 3c. Compute programs run just before a deferred or composite pass, as Iris names them: deferred1_a.csh to
-        // deferred1_z.csh before deferred1. Only the passes that have such a file are looked at.
+        // deferred1_z.csh before deferred1. Only the passes that have such a file are looked at. A prepare pass may
+        // also have the unlettered form, prepare1.csh, which runs first.
         Set<String> loadedPasses = new HashSet<>();
+        prepare.forEach(p -> loadedPasses.add(p.name()));
         deferred.forEach(p -> loadedPasses.add(p.name()));
         programs.forEach(p -> loadedPasses.add(p.name()));
         Set<String> withCompute = new HashSet<>();
         for (String path : sources.keySet()) {
             java.util.regex.Matcher m = PASS_COMPUTE.matcher(path);
-            if (m.matches() && (m.group(1) == null || m.group(1).equals(folder + "/"))) {
-                withCompute.add(m.group(2));
+            if (!m.matches()) {
+                continue;
+            }
+            boolean isPrepare = m.group(2) == null;
+            String inFolder = isPrepare ? m.group(3) : m.group(1);
+            if (inFolder == null || inFolder.equals(folder + "/")) {
+                withCompute.add(isPrepare ? m.group(4) : m.group(2));
             }
         }
         Map<String, List<ShaderPack.ComputeSource>> passCompute = new LinkedHashMap<>();
-        List<String> passNames = new ArrayList<>(stageNames("deferred", false));
+        List<String> passNames = new ArrayList<>(stageNames("prepare", false));
+        passNames.addAll(stageNames("deferred", false));
         passNames.addAll(stageNames("composite", false));
         for (String pass : passNames) {
             if (!withCompute.contains(pass)) {
                 continue;
             }
             List<ShaderPack.ComputeSource> attached = new ArrayList<>();
+            if (pass.startsWith("prepare")) {
+                readCompute(prefetched, files, folder, pass, customImages, switches, context, warnings, usedFolder, attached);
+            }
             for (char letter = 'a'; letter <= 'z'; letter++) {
                 readCompute(prefetched, files, folder, pass + "_" + letter, customImages, switches, context, warnings,
                     usedFolder, attached);
@@ -235,7 +274,8 @@ public final class ShaderPackLoader {
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
             options, Map.copyOf(accepted), Map.copyOf(context.macros()), List.copyOf(warnings),
             usedFolder[0] ? folder : "", textures, shadow, geometryStates, settings, customUniforms, entityIds,
-            List.copyOf(compute), images, nativePasses, List.copyOf(begin), java.util.Collections.unmodifiableMap(passCompute));
+            List.copyOf(compute), images, nativePasses, List.copyOf(begin), java.util.Collections.unmodifiableMap(passCompute),
+            List.copyOf(prepare), List.copyOf(beginFragment), List.copyOf(shadowcompFragment), List.copyOf(setup));
     }
 
     /** base, base1 ... base99, and then final for the composite stage. */
@@ -267,6 +307,23 @@ public final class ShaderPackLoader {
         }
         usedFolder[0] |= !folder.isEmpty() && path.get().startsWith("shaders/" + folder + "/");
         into.add(new ShaderPack.ComputeSource(program, read(prefetched, files, path.get(), context, warnings)));
+    }
+
+    /** readStage for a kind of program a pack may lose without failing: a warning and no programs when one cannot be read. */
+    private static List<ShaderPack.ProgramSource> readStageOrNone(Map<String, Read> prefetched, PackFiles files, String folder,
+                                                                  String base, String what, LoadContext context,
+                                                                  List<String> warnings, boolean[] usedFolder,
+                                                                  ProgramSwitches switches) throws IOException {
+        List<String> stageWarnings = new ArrayList<>();
+        try {
+            List<ShaderPack.ProgramSource> programs =
+                readStage(prefetched, files, folder, stageNames(base, false), context, stageWarnings, usedFolder, switches);
+            warnings.addAll(stageWarnings);
+            return programs;
+        } catch (PackException e) {
+            warnings.add(what + " are not run: " + e.getMessage());
+            return List.of();
+        }
     }
 
     /** The programs of one full-screen stage that the pack has: the fragment stage is required, the vertex stage not. */
