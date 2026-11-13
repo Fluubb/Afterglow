@@ -282,3 +282,14 @@ Left undesigned until the user asks for them.
   blue, tops stay bright; near sunset a bank beside a clear sun is lit warm.
 - This changes Medium's look too (the same air), though not its cost. Not compared against the anti-goal "far giants
   lost in haze" at Fog Density above 1, nor in rain.
+
+## Defaults tuned (2026-11-13), on the same software renderer
+
+- Cumulus Distance defaults to 8000 (was 4000) and has 12000 and 16000 as choices: at 4000 the giants reached their
+  full size only where the clouds already fade out. Not seen at 12000 or 16000.
+- A giant reaches its full size 1,500 blocks beyond the near band (was 2,500), and half the far clusters grow towers
+  at Tower Amount 1 and Far Clouds 1 (was a third).
+- Seen at Near Clouds 1, Far Clouds 1, afternoon: a giant bank reaching to the horizon beside ordinary near clouds.
+- **The presets do not show any of this.** Every preset uses Blocky clouds, and High sets Cloud Quality to Medium;
+  giants, the crisp march and the far light need Cumulus chosen and Cloud Quality at High or Ultra. Whether Medium
+  should get giants, or a preset Cumulus, is the user's call.

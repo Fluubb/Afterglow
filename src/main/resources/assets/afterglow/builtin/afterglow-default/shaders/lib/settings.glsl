@@ -28,7 +28,7 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // How finely the clouds with depth (Blocky, Cumulus) are drawn: 1 low, 2 medium, 3 high, 4 ultra.
 #define CLOUD_QUALITY 2 // [1 2 3 4]
 // How far out Cumulus clouds are drawn, in blocks.
-#define CUMULUS_DISTANCE 4000 // [1000 2000 3000 4000 6000 8000]
+#define CUMULUS_DISTANCE 8000 // [1000 2000 3000 4000 6000 8000 12000 16000]
 // The sun's shape: 1 square (a square core in soft square bands of glow), 2 vanilla+ (the game's own sun texture,
 // upright, with very wide square bands and a glint), 0 round.
 #define SUN_SHAPE 1 // [1 2 0]

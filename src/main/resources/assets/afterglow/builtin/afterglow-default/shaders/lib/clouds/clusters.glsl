@@ -187,8 +187,9 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     if (clusterHash(cell, salt) >= clamp(0.8 * amount * agAirMix.y, 0.0, 1.0)) {
         return;
     }
-    // Tower Amount (agCumulus.y): the share of clusters that grow towers; more of the far ones with Far Clouds.
-    bool towers = clusterHash(cell, salt + 1.7) < 0.33 * agCumulus.y * mix(agCloudMix.y, nearTowers, nearShare);
+    // Tower Amount (agCumulus.y): the share of clusters that grow towers, a third of the near ones and half the far
+    // ones; more of the far ones with Far Clouds.
+    bool towers = clusterHash(cell, salt + 1.7) < agCumulus.y * mix(0.5 * agCloudMix.y, 0.33 * nearTowers, nearShare);
     // Towers live eight to fifteen minutes, puffs four to eight.
     float h = clusterHash(cell, salt + 3.1);
     float lives = towers ? mix(480.0, 900.0, h) : mix(240.0, 480.0, h);
@@ -206,9 +207,9 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     }
     life = lives;
     // Far towers grow into giants, many times today's size; near clouds are flatter in the morning.
-    // A giant needs room: the full size only some 2,500 blocks beyond the near band, so none is born looming over
+    // A giant needs room: the full size only some 1,500 blocks beyond the near band, so none is born looming over
     // the player.
-    float room = smoothstep(clusterNearRadius() + 400.0, clusterNearRadius() + 2900.0, length(rel));
+    float room = smoothstep(clusterNearRadius() + 400.0, clusterNearRadius() + 1900.0, length(rel));
     float size = towers ? mix(1.0, clamp(1.0 + (farSize - 1.0) * agCloudMix.y, 1.0, CLUSTER_GIANT), room) : 1.0;
     kind = vec4(towers ? 1.0 : 0.0, mix(0.7, 1.0, clusterHash(cell, salt + 5.3)), size, mix(1.0, flatness, nearShare));
 }
