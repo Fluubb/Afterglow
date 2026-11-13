@@ -14,6 +14,8 @@
 //   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does;
 //   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest;
 //   CLOUD_NEAR_CLEAR     no haze over clouds closer than a few hundred blocks, so near clouds stand out crisp;
+//   CLOUD_AIR            the air between the eye and the clouds dims them (warming far tops) and fills them with
+//                        the sky's own colour, most along rays near level (cloudAir), in place of cloudHaze;
 //   CLOUD_LIGHT_DETAIL_READS  how many of the first reads toward the sun see the cloud's full detail (default 0), so
 //                        one lobe shades the next;
 //   CLOUD_LIGHT_FAR_READS  how many more reads toward the sun go on across the whole cloud (none by default), and
@@ -144,6 +146,23 @@ vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
 vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
     return cloudLightThrough(viewDir, worldPos, density, cloudDepthToSun(worldPos, toSun));
 }
+
+#ifdef CLOUD_AIR
+// The air between the eye and a cloud d blocks away along dir (world; viewDir in view space), laid over the cloud's
+// premultiplied colour and cover (CLOUD_AIR), in place of cloudHaze. The air takes some of the cloud's light out on
+// the way, blue more than red, so far sunlit tops dim only a little and turn from white to cream; and it adds light
+// of its own, the colour of the sky behind the cloud, so the shaded sides fill with sky first and melt into it while
+// the tops still stand out. The air is thickest low down: a ray that runs near level passes through far more of it
+// than one that climbs, so a far cloud's base is taken long before its head. From high above the clouds the air is
+// thin, and the low air counts for less.
+vec3 cloudAir(vec3 premultiplied, float alpha, vec3 viewDir, vec3 dir, float d) {
+    float low = 1.0 + 2.5 * exp(-abs(dir.y) * 12.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+    vec3 taken = 1.0 - exp(-d * 0.00045 * agFogDensity * (1.0 + 6.0 * rainStrength) * low * vec3(0.7, 0.9, 1.25));
+    // In rain the air is the haze's own grey, as for the other styles.
+    vec3 air = mix(skyColor(viewDir) * agSkyStrength, hazeColorTo(viewDir), rainStrength);
+    return premultiplied * (1.0 - taken) + air * alpha * taken;
+}
+#endif
 
 // How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the
 // cloud round the eye keeps its cells while far reads spread out.
@@ -283,11 +302,15 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, vec2 after, float sceneDista
         return vec4(0.0);
     }
 #endif
+#ifdef CLOUD_AIR
+    vec3 seen = cloudAir(color * agCloudTint, alpha, viewDir, dir, d);
+#else
     vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
+#endif
 #ifdef CLOUD_NEAR_CLEAR
     seen = mix(color * agCloudTint, seen, smoothstep(150.0, 600.0, d));
 #endif
-#ifdef CLOUD_FAR_FADE
+#if defined CLOUD_FAR_FADE && !defined CLOUD_AIR
     // Far clouds take on a little of the colour of the sky behind them, so the horizon reads as deep air. Only a
     // little, and only over the far half: the clouds that form far off are the ones meant to be seen, and the thin
     // haze above has already softened them.

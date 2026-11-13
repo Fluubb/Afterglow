@@ -270,3 +270,15 @@ Left undesigned until the user asks for them.
 - Seen as in stage B: a giant has a bright sunward top and a dark blue-grey far side and base.
 - **Not built from stage C:** lobes at the sizes between the giant's body and the tower columns, wear that follows
   the side (firm sunward, wispy downwind), boiling slowed for big lobes. Stage D (air) is not built.
+
+## Built (2026-11-13): stage D, air; seen only on a software renderer
+
+- **`cloudAir`** (`CLOUD_AIR`, all Cumulus, every quality; `lib/clouds/march.glsl`) takes the place of `cloudHaze` and
+  of the far mix toward the sky's colour. The air takes light out along the way, blue more than red (0.7, 0.9, 1.25
+  of the old rate), and adds the colour of the sky behind the cloud (the haze's grey in rain). Along rays near level
+  it is up to 3.5 times as thick (`1 + 2.5 * exp(-12 |dir.y|)`), less from high above the clouds. The fade to nothing
+  over the last 15% of Cumulus Distance stays.
+- Seen as in stage B: bases melt into the sky at the horizon where they ended on a line, shaded sides are the sky's
+  blue, tops stay bright; near sunset a bank beside a clear sun is lit warm.
+- This changes Medium's look too (the same air), though not its cost. Not compared against the anti-goal "far giants
+  lost in haze" at Fog Density above 1, nor in rain.
