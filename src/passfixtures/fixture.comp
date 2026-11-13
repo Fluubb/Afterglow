@@ -1,0 +1,29 @@
+#version 450
+// The test fixture for native passes: the same shape as fixture.slang, so both languages must give the same manifest.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform PassFrame {
+    vec4 viewSize;
+    vec4 exposureMix;
+    float frameTime;
+    float exposureDarken;
+    float sunHeight;
+    float twilight;
+} frame;
+layout(binding = 1) uniform sampler2D source;
+layout(binding = 2, rgba16f) uniform writeonly image2D target;
+
+layout(push_constant) uniform Push {
+    ivec2 size;
+    float scale;
+} push;
+
+layout(constant_id = 0) const int LEVELS = 6;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= push.size.x || p.y >= push.size.y) {
+        return;
+    }
+    imageStore(target, p, texelFetch(source, p, 0) * push.scale * float(LEVELS) * frame.viewSize.z);
+}
