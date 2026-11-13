@@ -137,22 +137,18 @@ float marchDistance(float start, float len, float u) {
     return start + len * mix(u, u * u, curve);
 }
 
-// The clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short of
-// sceneDistance: premultiplied colour with the haze laid over it, and cover in alpha.
-vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
-    float end = min(span.y, sceneDistance);
-    if (end <= span.x) {
-        return vec4(0.0);
+// One stretch of the march: the clouds along a ray between the distances in span, short of end, gathered into the
+// light so far (color), how much still gets through (T) and the distances' sum (distSum), front to back.
+void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float jitter, inout float T, inout vec3 color,
+               inout float distSum) {
+    end = min(span.y, end);
+    if (span.x < 0.0 || end <= span.x || T < 0.02) {
+        return;
     }
     // Long paths through the layer (rays that graze it) get more steps, up to twice the level's.
     int n = int(min(2.0 * float(CLOUD_STEPS), max(float(CLOUD_STEPS), (end - span.x) / 24.0)));
     float len = end - span.x;
     float curve = len / max(span.x + len, 1.0);
-    float jitter = cloudDither();
-    vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    float T = 1.0;
-    vec3 color = vec3(0.0);
-    float distSum = 0.0;
     for (int i = 0; i < n; i++) {
         float u = (float(i) + jitter) / float(n);
         float t = marchDistance(span.x, len, u);
@@ -171,6 +167,19 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
             }
         }
     }
+}
+
+// The clouds along a ray (view direction viewDir, world direction dir) between the distances in span and then those
+// in after (a second stretch further along the ray, or one with x below 0 for none), short of sceneDistance:
+// premultiplied colour with the haze laid over it, and cover in alpha.
+vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, vec2 after, float sceneDistance) {
+    float jitter = cloudDither();
+    vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
+    float T = 1.0;
+    vec3 color = vec3(0.0);
+    float distSum = 0.0;
+    marchSpan(viewDir, dir, toSun, span, sceneDistance, jitter, T, color, distSum);
+    marchSpan(viewDir, dir, toSun, after, sceneDistance, jitter, T, color, distSum);
     float alpha = 1.0 - T;
     if (alpha <= 0.0) {
         return vec4(0.0);
@@ -199,5 +208,10 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.35 * smoothstep(0.5 * CLOUD_FAR, CLOUD_FAR, d));
 #endif
     return vec4(seen, alpha);
+}
+
+// The clouds along a ray between the distances in span alone.
+vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
+    return marchClouds(viewDir, dir, span, vec2(-1.0), sceneDistance);
 }
 #endif

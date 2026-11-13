@@ -18,11 +18,15 @@
 //                           its top reaches at its fullest (below 1: flatter).
 // Both wrap: a cell lives at the texel its number gives modulo CLUSTER_SIZE, so it stays in the same texel while the
 // camera moves (as lib/eased.glsl's columns do).
-//   cloud_cluster_now_img   what each cell is at this moment, for drawing: r towers, g how cloudy (0..1), b size,
+//   cloud_cluster_now_img   what each cell is at this moment, for drawing: r towers, g how cloudy (0..1), b size
+//                           times towers,
 //                           a the top's scale. Laid out in the window's own order (texel = cell - clusterBase()), so
 //                           one filtered read blends neighbouring cells; rewritten every frame.
 
 const float CLUSTER_SIZE = 64.0;
+
+// The largest size a cluster is born with: its towers that many times as tall as today's (giants).
+const float CLUSTER_GIANT = 8.0;
 
 // How wide a cell is, in blocks: a few tower-widths, scaled by Cumulus Size (agCumulus.x).
 float clusterCell() {
@@ -97,8 +101,8 @@ float clusterNearShare(float dist) {
 void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out float flatness, out float farSize,
                    out float nearTowers) {
     // near, far, flat, far size; and the near tower share: morning, noon, afternoon, evening, night.
-    const vec4 PART[5] = vec4[5](vec4(1.5, 0.6, 0.6, 1.0), vec4(1.0, 1.0, 1.0, 1.0), vec4(0.35, 1.6, 1.0, 1.5),
-                                 vec4(0.25, 1.8, 1.0, 2.0), vec4(0.5, 0.6, 1.0, 1.0));
+    const vec4 PART[5] = vec4[5](vec4(1.5, 0.6, 0.6, 2.0), vec4(1.0, 1.0, 1.0, 3.0), vec4(0.35, 1.6, 1.0, 5.0),
+                                 vec4(0.25, 1.8, 1.0, 6.0), vec4(0.5, 0.6, 1.0, 2.0));
     const float TOWERS[5] = float[5](0.3, 1.0, 1.0, 1.0, 0.5);
     // When each part begins, on a clock that runs from -1500 (22500 the day before) so the morning is not cut by
     // the day's turn.
@@ -114,7 +118,7 @@ void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out f
     // In the morning the biome has its say: damp and cold places wake under more low cloud, hot dry ones under less.
     float morning = smoothstep(-1500.0, -500.0, t) * (1.0 - smoothstep(4000.0, 5000.0, t));
     v.x *= max(mix(1.0, 1.0 + 0.5 * agHumid + 0.3 * agCold - 0.6 * agHot, morning), 0.0);
-    v = mix(vec4(1.0), v, agCloudMix.z);
+    v = mix(vec4(1.0, 1.0, 1.0, 3.0), v, agCloudMix.z);
     nearAmount = v.x;
     farAmount = v.y;
     flatness = v.z;
@@ -201,9 +205,11 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
         return;
     }
     life = lives;
-    // Far towers grow larger than today's (the size is carried for the giants, and not drawn yet); near clouds are
-    // flatter in the morning.
-    float size = towers ? mix(1.0 + (farSize - 1.0) * agCloudMix.y, 1.0, nearShare) : 1.0;
+    // Far towers grow into giants, many times today's size; near clouds are flatter in the morning.
+    // A giant needs room: the full size only some 2,500 blocks beyond the near band, so none is born looming over
+    // the player.
+    float room = smoothstep(clusterNearRadius() + 400.0, clusterNearRadius() + 2900.0, length(rel));
+    float size = towers ? mix(1.0, clamp(1.0 + (farSize - 1.0) * agCloudMix.y, 1.0, CLUSTER_GIANT), room) : 1.0;
     kind = vec4(towers ? 1.0 : 0.0, mix(0.7, 1.0, clusterHash(cell, salt + 5.3)), size, mix(1.0, flatness, nearShare));
 }
 
@@ -225,10 +231,15 @@ uniform sampler2D cloud_cluster_now_sampler;
 vec4 clusterAt(vec2 xz, vec3 field) {
 #if defined CLOUD_CLUSTERS && !defined CLUSTER_WRITER
     vec2 uv = (clusterCellAt(xz) - clusterBase() + (field.yz - vec2(0.0, 0.5)) * 0.7) / CLUSTER_SIZE;
-    vec4 now = vec4(0.0, 0.0, 1.0, 1.0);
+    vec4 now = vec4(0.0, 0.0, 0.0, 1.0);
     if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
         now = texture2D(cloud_cluster_now_sampler, uv);
     }
+    // The size of the towers round here (stored weighted by them), the same right across a cluster; and the towers
+    // themselves as a plateau with steep sides, not a slope from the cluster's middle: a tower stands as a mass with
+    // its own rounded heads, where a slope would draw it as a peak.
+    now.b = now.r > 0.01 ? now.b / now.r : 1.0;
+    now.r = smoothstep(0.1, 0.55, now.r);
     // A cluster is a patch of cloudy sky with clear air round it: its cover comes in quickly as it grows (and at
     // its edge, where the read blends toward an empty cell), then deepens a little toward its fullest.
     float cover = -0.3 + smoothstep(0.1, 0.45, now.g) * (0.27 + 0.13 * now.g);

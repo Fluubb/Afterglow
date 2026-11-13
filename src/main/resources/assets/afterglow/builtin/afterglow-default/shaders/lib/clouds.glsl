@@ -60,11 +60,29 @@ vec4 cloudsTo(vec3 viewDir, float sceneDistance) {
     return cloudsUpsampled(clip.xy / clip.w * 0.5 + 0.5, sceneDistance);
 #elif CLOUDS == 4
     // Cumulus: a layer from the bases up to the tallest tower, marched as Blocky is, as far as Cumulus Distance.
-    vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
-    if (span.x < 0.0 || span.x > min(sceneDistance, CUMULUS_FAR)) {
+    // In two stretches: the low layer, where the puffs and ordinary towers are, marched finely as ever; and where
+    // giants can stand, the deep layer above it, in steps of its own. The nearer stretch along the ray goes first.
+    float reach = min(sceneDistance, CUMULUS_FAR);
+    vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLowTop());
+    if (span.x > reach) {
+        span = vec2(-1.0);
+    }
+    span.y = min(span.y, CUMULUS_FAR);
+    vec2 high = vec2(-1.0);
+#ifdef CUMULUS_GIANTS
+    if (cumulusLayerTop() > cumulusLowTop() + 1.0) {
+        high = layerSpan(cameraPosition.y, dir.y, cumulusLowTop(), cumulusLayerTop());
+        if (high.x > reach) {
+            high = vec2(-1.0);
+        }
+        high.y = min(high.y, CUMULUS_FAR);
+    }
+#endif
+    if (span.x < 0.0 && high.x < 0.0) {
         return vec4(0.0);
     }
-    return marchClouds(viewDir, dir, vec2(span.x, min(span.y, CUMULUS_FAR)), sceneDistance);
+    bool highFirst = high.x >= 0.0 && (span.x < 0.0 || high.x < span.x);
+    return marchClouds(viewDir, dir, highFirst ? high : span, highFirst ? span : high, sceneDistance);
 #elif CLOUDS == 3
     // Blocky: a layer with depth, marched from where the ray enters it (the eye itself when inside) to where it leaves
     // (lib/clouds/blockymarch.glsl).

@@ -225,3 +225,19 @@ Left undesigned until the user asks for them.
 8. **Medium:** today's scale, within 1.0 ms.
 9. **Cost table** at 1080p for Medium, High and Ultra, giants in view, against the commit before.
 10. **Rain, thunder, mountains, reflections in water:** as before.
+
+## Built so far (2026-11-13): stage A only, seen only on a software renderer
+
+- **Scale** (`CUMULUS_GIANTS`: clusters, Cloud Quality High and up). A far tower cluster's size (2 to 6 by the hour,
+  times Far Clouds, at most 8; full only some 2,500 blocks beyond the near band) multiplies its towers' height, and
+  its body is a column sixteen billows wide carrying the tower columns and billows as lobes (`cumulusDensity`).
+  `clusterAt` gives towers as a plateau with steep sides and the towers' own size right across a cluster: blended
+  plainly, a giant came out as a peak.
+- **A second march stretch** (`marchClouds` with two spans, `lib/clouds.glsl`): the low layer as before, and the deep
+  layer above it (`cumulusLowTop` to `cumulusLayerTop`) in steps of its own, the nearer first. With Far Clouds 0 the
+  deep layer has no height and is not marched.
+- Seen at 854x480 on llvmpipe, afternoon, Cumulus Distance 8000: with Near Clouds 0 and Far Clouds 2 a bank with
+  rounded heads stands about 15 degrees over the horizon; at the defaults the far clouds are a low line.
+- **Not built:** stages B (crisp far clouds), C (lobes at every size, lean, light across the cloud) and D (air). The
+  giants are soft, their shading is blotchy (the sun reads reach about 100 blocks into a cloud over a thousand
+  across), and nothing about cost has been measured. Cumulus Distance has no choices past 8000 yet.

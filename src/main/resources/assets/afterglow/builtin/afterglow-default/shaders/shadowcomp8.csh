@@ -49,10 +49,12 @@ void main() {
     state.ba = vec2(now, stamp);
     imageStore(cloud_cluster_img, texel, state);
     imageStore(cloud_cluster_kind_img, texel, kind);
-    vec4 drawn = vec4(0.0, 0.0, 1.0, 1.0);
+    vec4 drawn = vec4(0.0, 0.0, 0.0, 1.0);
     if (state.g > 0.0) {
         vec2 grown = clusterEnvelope(now - state.r, state.g);
-        drawn = vec4(kind.r, kind.g * grown.x, kind.b, kind.a * grown.y);
+        // The size goes in weighted by the towers, so a read blended across cells can take the towers' own size
+        // back out (clusterAt) instead of a size sloping away to the empty cells round it.
+        drawn = vec4(kind.r, kind.g * grown.x, kind.r * kind.b, kind.a * grown.y);
     }
     imageStore(cloud_cluster_now_img, window, drawn);
 }

@@ -10,6 +10,13 @@
 // noise fixed in the world sets it instead. The shapes boil slowly as they drift (Turbulence), faster in rain and
 // thunder.
 
+// Giants: where Cumulus comes in clusters, the far ones' towers grow many times today's size (each cluster's size,
+// lib/clouds/clusters.glsl), into banks that stand over the horizon. From High Cloud Quality up: they need a second
+// march through the deep layer above the puffs (lib/clouds.glsl).
+#if defined CLOUD_CLUSTERS && CLOUD_QUALITY >= 3
+#define CUMULUS_GIANTS
+#endif
+
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
 
@@ -76,22 +83,45 @@ float cumulusTowers(vec4 cluster) {
 // The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
 // (Tower Height, agCumulus.z), half as tall again in a thunderstorm. A noise a few clouds wide, drifting with them,
 // raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling. topScale is the cluster's: lower
-// while it builds and as it sinks away, and for the morning's flat clouds.
-float cumulusTop(float towers, float topScale, vec2 xz) {
-    float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers) * topScale;
+// while it builds and as it sinks away, and for the morning's flat clouds. size is the cluster's too (cumulusSize):
+// a giant's towers rise that many times as high.
+float cumulusTop(float towers, float topScale, float size, vec2 xz) {
+    float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size, towers) * topScale;
     float vary = texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
 
-// The top of the tallest tower there can be, for the layer the march goes through (the most cumulusTop raises it).
-float cumulusLayerTop() {
+// A cluster reading's size as it is drawn: 1 where there are no giants.
+float cumulusSize(vec4 cluster) {
+#ifdef CUMULUS_GIANTS
+    return max(cluster.z, 1.0);
+#else
+    return 1.0;
+#endif
+}
+
+// The top of the tallest cloud of today's size there can be (the most cumulusTop raises it): the puffs and the
+// ordinary towers all lie below it, in the low layer the march goes through finely.
+float cumulusLowTop() {
     return cloudAltitude() + 1.15 * max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
+}
+
+// The top of the tallest giant there can be: the largest size a cluster is born with (Far Clouds, agCloudMix.y;
+// clusterBirth). The same as cumulusLowTop where there are no giants.
+float cumulusLayerTop() {
+#ifdef CUMULUS_GIANTS
+    float size = clamp(1.0 + (CLUSTER_GIANT - 1.0) * agCloudMix.y, 1.0, CLUSTER_GIANT);
+    return cloudAltitude() + 1.15 * max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size);
+#else
+    return cumulusLowTop();
+#endif
 }
 
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
 float cumulusHeightIn(vec3 worldPos) {
     vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
-    return clamp((worldPos.y - cloudAltitude()) / cumulusTop(cumulusTowers(cluster), cluster.w, worldPos.xz), 0.0, 1.0);
+    return clamp((worldPos.y - cloudAltitude())
+        / cumulusTop(cumulusTowers(cluster), cluster.w, cumulusSize(cluster), worldPos.xz), 0.0, 1.0);
 }
 
 // The region of the noise volume a part of the sky reads, from the field's z: the sky is cut into bands at 8 levels
@@ -227,7 +257,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float mountain = clamp(agMountainRange, 0.0, 1.0);
     float building = mountain * mountainAfternoon();
     float towers = cumulusTowers(cluster);
-    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, cluster.w, worldPos.xz);
+    float size = cumulusSize(cluster);
+    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, cluster.w, size, worldPos.xz);
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
@@ -255,16 +286,25 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     vec2 region = cumulusRegion(field.z);
     float billows = mix(cumulusBase(p / feature, region), 0.5, puffFade);
     float base = billows;
+    // How much of a giant the cloud here is: its body is a column sixteen billows wide, carrying the tower-sized
+    // columns as its lobes and the billows on those.
+    float giant = towers * smoothstep(1.5, 3.0, size);
+    float giantFade = smoothstep(0.25, 0.5, stepSize / (16.0 * feature));
     if (towers > 0.001) {
         float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
-        base = mix(billows, 0.6 * column + 0.4 * billows, towers);
+        float body = 0.6 * column + 0.4 * billows;
+        if (giant > 0.001) {
+            float mass = mix(cumulusBase(p * vec3(1.0, 1.3, 1.0) / (16.0 * feature), region), 0.5, giantFade);
+            body = mix(body, 0.5 * mass + 0.3 * column + 0.2 * billows, giant);
+        }
+        base = mix(billows, body, towers);
     }
     // Reads further apart than the billows see the share of the sky they cover, not single billows. The noise's spread
     // (about 0.13) is taken from the billows as they fade, so the edge widens by as much: together they stay the
     // normal curve the near reads see (about 0.14 wide), and the sky keeps the same cover at every distance instead
     // of thinning into a band where the fade is half done. Close by, where the reads are a few blocks apart and the
     // history steadies them, the edge is drawn sharp.
-    float keep = 1.0 - mix(puffFade, towerFade, towers);
+    float keep = 1.0 - mix(mix(puffFade, towerFade, towers), giantFade, giant);
     float spread = mix(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
     // Billows on the billows: rounded bumps half, a quarter and an eighth their size (the volume's cellular noise,
     // highest at each cell's middle and creased between), so the edges grow lobes of their own. They only move the
