@@ -34,6 +34,12 @@
 #define CLOUD_LIGHTNING
 #define CLOUD_AFTERGLOW_SHADED
 #define CLOUD_SUN_BY_HEIGHT
+// From High up the march leaps through clear air and takes fine steps where there is cloud, so far clouds keep
+// their edges (lib/clouds/march.glsl).
+#if CLOUD_QUALITY >= 3
+#define CLOUD_ADAPTIVE
+#define CLOUD_EMPTY(p) cumulusEmpty(p)
+#endif
 #ifdef CLOUDS_FROM_HISTORY
 #include "/lib/clouds/temporal.glsl"
 #elif !defined CLOUDS_NO_MARCH && !defined CLOUD_LOWRES || defined CLOUD_MARCHER

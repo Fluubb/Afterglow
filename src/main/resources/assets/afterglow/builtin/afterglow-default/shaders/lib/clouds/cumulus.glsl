@@ -245,6 +245,24 @@ vec3 cloudLightning(vec3 worldPos) {
     return vec3(0.75, 0.82, 1.0) * 6.0 * envelope * exp(-length(worldPos - flash) / 70.0);
 }
 
+// How cloudy the air is where a cluster reading (clusterAt) with these towers (cumulusTowers) is: the share of the
+// billows that become cloud. Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier
+// air; in the mountains the morning's stable air holds the clouds back, and the afternoon's warmth builds them up.
+float cumulusCover(vec4 cluster, float towers) {
+    float mountain = clamp(agMountainRange, 0.0, 1.0);
+    return clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength + 0.12 * towers
+        + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
+}
+
+// Whether there can be no cloud at a point: above the top of the cloud there or below its base, or in air so clear
+// that no billow becomes cloud (the gaps between clusters). The march leaps through such air (CLOUD_EMPTY).
+bool cumulusEmpty(vec3 worldPos) {
+    vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
+    float towers = cumulusTowers(cluster);
+    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, cluster.w, cumulusSize(cluster), worldPos.xz);
+    return h < 0.0 || h > 1.0 || cumulusCover(cluster, towers) < 0.08;
+}
+
 // How much cloud there is at a point of the world: 0 in clear air, 1 deep in a cloud. detail (0..1) wears the edges
 // into billows. stepSize is how far apart the reads round this one are, in blocks: noise finer than that would be
 // hit or missed from one read to the next (bands when turning), so each part of the shape gives way to its average
@@ -268,8 +286,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // The billows above the threshold span about 0.15 of the noise's range, so the dome climbs about that far.
     float dome = mix(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
-    float cover = clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength
-        + 0.12 * towers + cluster.y + 0.1 * building - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
+    float cover = cumulusCover(cluster, towers);
     float threshold = 1.0 - cover + dome;
 
     float feature = cumulusFeature();

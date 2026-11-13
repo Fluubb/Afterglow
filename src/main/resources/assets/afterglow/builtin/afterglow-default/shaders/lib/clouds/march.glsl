@@ -137,6 +137,75 @@ float marchDistance(float start, float len, float u) {
     return start + len * mix(u, u * u, curve);
 }
 
+#ifdef CLOUD_ADAPTIVE
+// One stretch of the march, with steps that follow the clouds (CLOUD_ADAPTIVE): the clouds along a ray between the
+// distances in span, short of end, gathered into the light so far (color), how much still gets through (T) and the
+// distances' sum (distSum), front to back. Where there is cloud the reads are a fine stride apart: about what a pixel
+// spans there, and never less than 12 blocks, so the style draws every part of its shape a pixel can show, at any
+// distance. Through clear air the stride grows, up to four fine steps where a cloud could still be met, and far
+// further where the style says none can be (CLOUD_EMPTY); a read that finds cloud, or air that could hold it, after
+// such a stride goes back and comes on again finely, so no edge is met mid-stride. Which pixels a stride lands in
+// changes with the dither every frame, and the history blends them.
+void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float jitter, inout float T, inout vec3 color,
+               inout float distSum) {
+    end = min(span.y, end);
+    if (span.x < 0.0 || end <= span.x || T < 0.02) {
+        return;
+    }
+    // What one pixel spans a block away, and half as much again.
+    float pixel = 3.0 / (gbufferProjection[1][1] * viewHeight);
+    int budget = 3 * CLOUD_STEPS;
+    float t = span.x;
+    // Leaps are not taken again before here: where the last one was called back from.
+    float guard = -1.0;
+    float stride = max(12.0, t * pixel);
+    t += stride * jitter;
+    for (int i = 0; i < budget && t < end; i++) {
+        // The fine stride here; wider as the reads run out, so a long path is still marched to its end.
+        float fine = max(12.0, t * pixel) * (1.0 + 5.0 * smoothstep(0.5, 1.0, float(i) / float(budget)));
+        vec3 p = onCurvedSky(cameraPosition + dir * t);
+#ifdef CLOUD_EMPTY
+        if (CLOUD_EMPTY(p)) {
+            stride = t < guard ? min(max(stride, fine) * 1.4, 4.0 * fine) : min(max(stride, fine) * 2.0, 600.0);
+            t += stride;
+            continue;
+        }
+        if (stride > 4.5 * fine) {
+            // Out of the clear air in one long stride: back to where it began, and on at a pace that meets no
+            // cloud mid-stride.
+            guard = t;
+            t -= stride;
+            stride = 4.0 * fine;
+            t += stride;
+            continue;
+        }
+#endif
+        float density = CLOUD_DENSITY(p, CLOUD_DETAIL, fine);
+        if (density <= 0.0) {
+            stride = min(max(stride, fine) * 1.4, 4.0 * fine);
+            t += stride;
+            continue;
+        }
+        if (stride > 1.5 * fine) {
+            // Into a cloud in one stride: back, and in finely, so its edge is found to a fine stride.
+            t -= stride;
+            stride = fine;
+            t += stride * (0.5 + 0.5 * jitter);
+            continue;
+        }
+        float stepT = exp(-CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength) * density * stride);
+        vec3 S = cloudLightAt(viewDir, p, toSun, density);
+        color += T * S * (1.0 - stepT);
+        distSum += t * T * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.02) {
+            break;
+        }
+        stride = fine;
+        t += stride;
+    }
+}
+#else
 // One stretch of the march: the clouds along a ray between the distances in span, short of end, gathered into the
 // light so far (color), how much still gets through (T) and the distances' sum (distSum), front to back.
 void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float jitter, inout float T, inout vec3 color,
@@ -168,6 +237,8 @@ void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float j
         }
     }
 }
+
+#endif
 
 // The clouds along a ray (view direction viewDir, world direction dir) between the distances in span and then those
 // in after (a second stretch further along the ray, or one with x below 0 for none), short of sceneDistance:

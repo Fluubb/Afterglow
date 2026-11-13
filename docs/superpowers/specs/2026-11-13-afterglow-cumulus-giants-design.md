@@ -241,3 +241,20 @@ Left undesigned until the user asks for them.
 - **Not built:** stages B (crisp far clouds), C (lobes at every size, lean, light across the cloud) and D (air). The
   giants are soft, their shading is blotchy (the sun reads reach about 100 blocks into a cloud over a thousand
   across), and nothing about cost has been measured. Cumulus Distance has no choices past 8000 yet.
+
+## Built (2026-11-13): stage B, crisp far clouds, seen only on a software renderer
+
+- **A march whose steps follow the clouds** (`CLOUD_ADAPTIVE`, Cumulus at High and up; `marchSpan` in
+  `lib/clouds/march.glsl`). Where there is cloud the reads are a fine step apart (about a pixel and a half's span
+  there, at least 12 blocks), and that fine step, not the stride, is what `cumulusDensity` fades its detail by. Through
+  clear air the stride grows: to four fine steps where a cloud could still be met, and to 600 blocks where
+  `cumulusEmpty` says none can be (above the local top, below the base, or between clusters). A read that finds cloud,
+  or air that could hold it, after a long stride goes back and comes on finely. At most three times the level's steps
+  are read; over the second half of them the fine step widens so a long path still reaches its end.
+- This stands in for the design's span walk and edge refinement. The far-history weights and the panorama were not
+  needed for the pictures and are not built.
+- Seen at 854x480 on llvmpipe, afternoon, Near Clouds 0, Far Clouds 2, Cumulus Distance 8000: far banks show lobes on
+  lobes with light and shade on each, where stage A alone was a blur.
+- **Not checked:** motion (the strides land differently each frame and rely on the history to blend: shimmer, crawl
+  or bands when turning would show only on a real card), the cost (up to three times the reads per ray on High and
+  Ultra), near clouds seen from inside, rain. Medium is unchanged.
