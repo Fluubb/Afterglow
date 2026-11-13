@@ -49,7 +49,7 @@ public final class IncludeResolver {
         stack.pop();
     }
 
-    private static String target(String includingFile, String include, int line) throws PackException {
+    static String target(String includingFile, String include, int line) throws PackException {
         int slash = includingFile.lastIndexOf('/');
         String parent = slash < 0 ? "" : includingFile.substring(0, slash);
         String base = include.startsWith("/") ? "shaders" + include : parent + "/" + include;

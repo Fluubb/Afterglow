@@ -182,9 +182,15 @@ public final class UniformLayout {
         return byName.containsKey(name);
     }
 
+    /** The GLSL type the block holds a member as. */
+    public String glslType(String name) {
+        return byName.get(name).type().glsl;
+    }
+
     /**
-     * Reads one number of a member from a frame state: the member itself when it is a float or an int, or the
-     * named component (x, y, z or r, g, b) of a vector. Null when there is no such number.
+     * Reads one number of a member from a frame state: the member itself when it is a float or an int, the
+     * named component (x, y, z or r, g, b) of a vector, or one element of a matrix (column.row). Null when there
+     * is no such number.
      */
     public ToDoubleFunction<FrameState> reader(String name, String component) {
         Field field = byName.get(name);
@@ -203,6 +209,14 @@ public final class UniformLayout {
                 };
             case VEC3:
                 return index < 0 ? null : state -> ((Vector3fc) field.value().apply(state)).get(index);
+            case MAT4:
+                // gbufferModelView.2.0: column 2, row 0, as OptiFine and Iris number a matrix's elements.
+                if (!component.matches("[0-3]\\.[0-3]")) {
+                    return null;
+                }
+                int column = component.charAt(0) - '0';
+                int row = component.charAt(2) - '0';
+                return state -> ((Matrix4fc) field.value().apply(state)).get(column, row);
             default:
                 return null;
         }
