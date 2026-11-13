@@ -191,7 +191,7 @@ class BuiltinPackTest {
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
             "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS", "NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE",
-            "CLEAR_SUN")) {
+            "CLEAR_SUN", "NEAR_DISTANCE", "GIANT_SIZE")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -286,7 +286,9 @@ class BuiltinPackTest {
         // Near Clouds, Far Clouds, Cloud Day Cycle and Clear Sun move live: they reach the shaders as a uniform.
         String cumulus = cumulusMarchSource(Map.of());
         assertTrue(cumulus.contains("agCloudMix"), "the four options as one uniform");
-        for (String macro : java.util.List.of("NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE", "CLEAR_SUN")) {
+        assertTrue(cumulus.contains("agCloudMix2"), "how far near reaches and how big the far clouds grow");
+        for (String macro : java.util.List.of("NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE", "CLEAR_SUN", "NEAR_DISTANCE",
+            "GIANT_SIZE")) {
             assertEquals(1, cumulus.split(macro, -1).length - 1, macro + " is only defined, never used in the code");
         }
     }

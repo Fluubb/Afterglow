@@ -28,7 +28,7 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 // How finely the clouds with depth (Blocky, Cumulus) are drawn: 1 low, 2 medium, 3 high, 4 ultra.
 #define CLOUD_QUALITY 2 // [1 2 3 4]
 // How far out Cumulus clouds are drawn, in blocks.
-#define CUMULUS_DISTANCE 8000 // [1000 2000 3000 4000 6000 8000 12000 16000]
+#define CUMULUS_DISTANCE 12000 // [1000 2000 3000 4000 6000 8000 12000 16000]
 // The sun's shape: 1 square (a square core in soft square bands of glow), 2 vanilla+ (the game's own sun texture,
 // upright, with very wide square bands and a glint), 0 round.
 #define SUN_SHAPE 1 // [1 2 0]
@@ -144,6 +144,10 @@ const int colortex0Format = R11F_G11F_B10F;
 #define FAR_CLOUDS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define CLOUD_DAY_CYCLE 1.0 // [0.0 0.25 0.5 0.75 1.0]
 #define CLEAR_SUN 1.0 // [0.0 0.25 0.5 0.75 1.0]
+// How far round the player counts as near, in blocks (0: the render distance, at least 512), and how big the clouds
+// that form beyond it grow.
+#define NEAR_DISTANCE 1000 // [0 512 1000 1500 2000 3000 4000 6000]
+#define GIANT_SIZE 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define MOUNTAIN_CLOUDS 1.0 // [0.0 0.5 1.0 1.5 2.0]
 // Cumulus shapes come from a 3D noise volume shadowcomp1 bakes, where the pack's images and the shadow pass (which
 // runs the bake) are there; elsewhere from the 2D noise, at a lower quality.

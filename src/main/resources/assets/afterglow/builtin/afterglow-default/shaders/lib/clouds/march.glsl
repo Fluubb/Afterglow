@@ -156,8 +156,8 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
 // than one that climbs, so a far cloud's base is taken long before its head. From high above the clouds the air is
 // thin, and the low air counts for less.
 vec3 cloudAir(vec3 premultiplied, float alpha, vec3 viewDir, vec3 dir, float d) {
-    float low = 1.0 + 2.5 * exp(-abs(dir.y) * 12.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
-    vec3 taken = 1.0 - exp(-d * 0.00045 * agFogDensity * (1.0 + 6.0 * rainStrength) * low * vec3(0.7, 0.9, 1.25));
+    float low = 1.0 + 2.0 * exp(-abs(dir.y) * 20.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+    vec3 taken = 1.0 - exp(-d * 0.0003 * agFogDensity * (1.0 + 6.0 * rainStrength) * low * vec3(0.7, 0.9, 1.25));
     // In rain the air is the haze's own grey, as for the other styles.
     vec3 air = mix(skyColor(viewDir) * agSkyStrength, hazeColorTo(viewDir), rainStrength);
     return premultiplied * (1.0 - taken) + air * alpha * taken;

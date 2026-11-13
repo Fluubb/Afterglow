@@ -106,11 +106,11 @@ float cumulusLowTop() {
     return cloudAltitude() + 1.15 * max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
 }
 
-// The top of the tallest giant there can be: the largest size a cluster is born with (Far Clouds, agCloudMix.y;
-// clusterBirth). The same as cumulusLowTop where there are no giants.
+// The top of the tallest giant there can be: the largest size a cluster is born with (Giant Size, agCloudMix2.y;
+// with no Far Clouds, the near towers'; clusterBirth). The same as cumulusLowTop where there are no giants.
 float cumulusLayerTop() {
 #ifdef CUMULUS_GIANTS
-    float size = clamp(1.0 + (CLUSTER_GIANT - 1.0) * agCloudMix.y, 1.0, CLUSTER_GIANT);
+    float size = agCloudMix.y > 0.0 ? clamp(1.0 + (CLUSTER_GIANT - 1.0) * agCloudMix2.y, 1.0, CLUSTER_GIANT) : 1.5;
     return cloudAltitude() + 1.15 * max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size);
 #else
     return cumulusLowTop();
@@ -250,7 +250,10 @@ vec3 cloudLightning(vec3 worldPos) {
 // air; in the mountains the morning's stable air holds the clouds back, and the afternoon's warmth builds them up.
 float cumulusCover(vec4 cluster, float towers) {
     float mountain = clamp(agMountainRange, 0.0, 1.0);
-    return clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength + 0.12 * towers
+    // Towers near the player stand apart, with sky between them: packed as close as a giant's mass they would be
+    // one dark ceiling from below. A giant, far off, is a solid bank.
+    float packed = towers * mix(0.03, 0.12, smoothstep(1.5, 3.0, cumulusSize(cluster)));
+    return clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength + packed
         + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
 }
 
@@ -348,13 +351,16 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // past half its size, as the wear does.
     vec4 n = vec4(0.5);
     bool read = false;
-    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
+    // (A giant's small shapes rise through it at under half the pace: seen from far off, a big cloud barely stirs.)
+    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
     // The cellular noise seldom strays past 0.2 and 0.8, so the bumps reach about 0.12 either way.
     if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12) {
         n = cumulusNoise(q, region);
         read = true;
         float size = 0.5;
-        float amount = 0.12;
+        // On a giant the small billows stand out more against its mass: the more small shapes on a big one, the
+        // bigger it reads.
+        float amount = 0.12 * (1.0 + 0.6 * giant);
         float bumps = 0.0;
         for (int k = 0; k < CUMULUS_BILLOW_OCTAVES; k++) {
             float octave = k == 0 ? n.y : (k == 1 ? n.z : n.w);

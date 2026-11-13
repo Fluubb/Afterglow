@@ -101,7 +101,8 @@ vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
 // above is how many blocks over the cloud base the light lands: the higher, the more of the sun is still above the
 // horizon there, so the heads of tall clouds keep the sunset's light longest (alpenglow).
 vec3 cloudSunLightAt(float above) {
-    float h = sunHeight() + above * 0.00025;
+    // (No higher than 600 blocks' worth: a giant's head thousands of blocks up is not in full daylight at dusk.)
+    float h = sunHeight() + min(above, 600.0) * 0.00025;
     vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
     sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), goldenHour());
     return sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -sunHeight());

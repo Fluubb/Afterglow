@@ -333,3 +333,28 @@ Over a giant's lowest eighth the shapes are read at the height of that eighth's 
 to the base with no lobes underneath, and a giant's wear no longer grows toward the base (0.35 throughout, where
 other clouds go from 1 at the base to 0.3 at the top). Seen from above the base on the software renderer: a straight
 flat underside with the billows above it. Not seen from directly below a giant.
+
+## Scale and settings (2026-11-13), the user's ask; seen only on a software renderer
+
+The user: "letting users adjust so they can even have no closer clouds at all. By default, the clouds should feel
+pretty massive, but the far ones, even more so, where it becomes hard to actually give them a sense of scale or depth."
+
+- **Two options more** (mood, `agCloudMix2`): **Near Distance** (0 the render distance, 512 to 6000 blocks; default
+  1000) is how far round the player counts as near, so Near Clouds 0 clears the sky that far; **Giant Size** (0 to 2,
+  default 1) is how big the clouds beyond it grow. Far Clouds now only sets how many form there.
+- **Sizes.** Near towers are 1.5 times a plain tower. Beyond the near band: no giant within 500 blocks of it, the
+  hour's size (4 to 9; 6 with Cloud Day Cycle 0) 2,500 beyond it, then growing with the distance to 3.2 times that by
+  11,000 blocks, at most 30 (4,500 blocks to the local top; heads round off at about two thirds of it). The growth
+  has to outrun the distance and the curve of the sky (`CLOUD_EARTH_RADIUS` 60,000: a cloud 8,000 blocks off has lost
+  533 blocks behind the horizon), or the far banks look smaller than the near ones, as they did at first.
+- **Near towers stand apart:** their cover bonus is 0.03 (a giant's stays 0.12). Packed like a giant, taller near
+  towers made one dark ceiling at the default options.
+- **Slower giants:** their small shapes rise at 0.4 of the pace, and clusters of size 8 and up live twice as long.
+  The small billows on a giant are 1.6 times as strong.
+- **Air:** the rate is 0.0003 (was 0.00045) and the low air is `1 + 2 exp(-20 |dir.y|)`: at the first values the
+  furthest banks were pale ghosts. The sun-by-height on clouds stops rising 600 blocks above the base.
+- **Cumulus Distance defaults to 12000** (was 8000).
+- Seen, afternoon: at the defaults separate massive towers with sky between and no ceiling, banks beyond; with Near
+  Clouds 0 and Near Distance 3000 a clear sky and a pale wall of cloud about 7 degrees tall on the horizon.
+- **Not checked:** cost with a layer up to 4,500 blocks deep and drawn to 12,000; anything in motion; Giant Size and
+  Near Distance at other values; Cumulus Distance 16000; sunset, morning, night, rain.
