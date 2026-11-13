@@ -5,18 +5,17 @@ next session; delete it when the work is merged.
 
 ## State of the branch
 
-Everything below is committed on `ccr-78b37613-gigvmn`. **The full core test suite was not run to the end after
-these changes** (the run was interrupted). Before the changes it was 665 tests, 1 failing
-(`BuiltinPackTest.theWearMovesWithTheClouds`, which fails on the untouched branch too). No unit tests were written
-for the new behaviour yet. The mod compiled (`./gradlew compileJava`) before the last few core edits; it has not
-been compiled since the flat normal map was added to `PassRunner`. Nothing here has been seen in the game.
+Everything below is committed on `ccr-19d2a842-ddwv6a` (the same commits as `ccr-78b37613-gigvmn`). After these
+changes the core suite was run to the end: 667 tests, 1 failing (`BuiltinPackTest.theWearMovesWithTheClouds`,
+which fails on the untouched branch too). Two tests in `GbufferSamplersTest` expected the old behaviour (a warning
+for `specular`, `colortex0` refused in a geometry program) and were rewritten for the new one. The mod compiles
+(`./gradlew compileJava`). Nothing here has been seen in the game.
 
 First things to do next session:
 
-1. `./gradlew :core:test` and fix what the rewriter changes broke, if anything.
-2. `./gradlew compileJava` for the mod.
-3. Write unit tests for each item in "Done" (GlslRewriterTest, PackOptionsTest, CustomUniformsTest, PassDirectivesTest).
-4. Update README's "Trying real packs".
+1. Write unit tests for the remaining items in "Done" (GlslRewriterTest, PackOptionsTest, CustomUniformsTest,
+   PassDirectivesTest); only `normals` / `specular` and `gcolor` / `colortex0` have one so far.
+2. Update README's "Trying real packs".
 
 ## Setting up a fresh cloud session
 
