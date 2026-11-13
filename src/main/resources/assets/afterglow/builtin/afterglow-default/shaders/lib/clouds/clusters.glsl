@@ -146,12 +146,17 @@ bool clusterInLowSun(vec2 rel, float ticks, float lifeSeconds) {
     if (agCloudMix.w <= 0.0) {
         return false;
     }
-    float end = ticks + lifeSeconds * 20.0;
+    // Only clouds far enough off to stand low in the sky can hide a low sun: nearer ones are seen above it.
+    float dist = max(length(rel), 1.0);
+    if (dist < 1500.0) {
+        return false;
+    }
+    // Its last sixth, when it has all but faded, does not count.
+    float end = ticks + 0.85 * lifeSeconds * 20.0;
     // Sunset: 11000 to 13200. Sunrise: 22800 to 1000 the next day. Each also a day on, for lives that cross midnight.
     bool evening = (ticks <= 13200.0 && end >= 11000.0) || (ticks <= 37200.0 && end >= 35000.0);
     bool morning = (ticks <= 1000.0 && end >= -1200.0) || (ticks <= 25000.0 && end >= 22800.0);
-    float dist = max(length(rel), 1.0);
-    float window = radians(30.0) * agCloudMix.w + atan(0.7 * clusterCell(), dist);
+    float window = radians(20.0) * agCloudMix.w + atan(0.5 * clusterCell(), dist);
     float toWest = acos(clamp(-rel.x / dist, -1.0, 1.0));
     float toEast = acos(clamp(rel.x / dist, -1.0, 1.0));
     return (evening && toWest < window) || (morning && toEast < window);
@@ -175,7 +180,7 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     // Near Clouds (agCloudMix.x) and Far Clouds (.y) set how many tries succeed in each band, round what the day
     // gives; Cloud Coverage (agAirMix.y) over both.
     float amount = mix(farAmount * agCloudMix.y, nearAmount * agCloudMix.x, nearShare);
-    if (clusterHash(cell, salt) >= clamp(0.55 * amount * agAirMix.y, 0.0, 1.0)) {
+    if (clusterHash(cell, salt) >= clamp(0.8 * amount * agAirMix.y, 0.0, 1.0)) {
         return;
     }
     // Tower Amount (agCumulus.y): the share of clusters that grow towers; more of the far ones with Far Clouds.
@@ -199,7 +204,7 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     // Far towers grow larger than today's (the size is carried for the giants, and not drawn yet); near clouds are
     // flatter in the morning.
     float size = towers ? mix(1.0 + (farSize - 1.0) * agCloudMix.y, 1.0, nearShare) : 1.0;
-    kind = vec4(towers ? 1.0 : 0.0, mix(0.5, 1.0, clusterHash(cell, salt + 5.3)), size, mix(1.0, flatness, nearShare));
+    kind = vec4(towers ? 1.0 : 0.0, mix(0.7, 1.0, clusterHash(cell, salt + 5.3)), size, mix(1.0, flatness, nearShare));
 }
 
 #ifdef CLUSTER_WRITER
@@ -224,7 +229,10 @@ vec4 clusterAt(vec2 xz, vec3 field) {
     if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
         now = texture2D(cloud_cluster_now_sampler, uv);
     }
-    return mix(vec4(now.r, -0.4 + 0.55 * now.g, now.b, now.a), vec4(field.x, 0.3 * field.y, now.b, 1.0), rainStrength);
+    // A cluster is a patch of cloudy sky with clear air round it: its cover comes in quickly as it grows (and at
+    // its edge, where the read blends toward an empty cell), then deepens a little toward its fullest.
+    float cover = -0.3 + smoothstep(0.1, 0.45, now.g) * (0.27 + 0.13 * now.g);
+    return mix(vec4(now.r, cover, now.b, now.a), vec4(field.x, 0.3 * field.y, now.b, 1.0), rainStrength);
 #else
     return vec4(field.x, 0.3 * field.y, 1.0, 1.0);
 #endif
