@@ -293,3 +293,19 @@ Left undesigned until the user asks for them.
 - **The presets do not show any of this.** Every preset uses Blocky clouds, and High sets Cloud Quality to Medium;
   giants, the crisp march and the far light need Cumulus chosen and Cloud Quality at High or Ultra. Whether Medium
   should get giants, or a preset Cumulus, is the user's call.
+
+## Built (2026-11-13): the rest of stage C's shape; giants moved out; seen only on a software renderer
+
+- **Lobes eight billows wide** between a giant's body and its tower columns (`cumulusDensity`).
+- **Firmer toward the top:** the edge's softness (`spread`) falls to 0.6 of itself over the upper half of a cloud.
+- **Wear on the trailing side:** where more cloud lies half a billow upwind of a point than at it, the wear is up to
+  1.9 times as strong; on the side the wind comes from it eases to about half. One more read of the volume at the
+  edges that are worn.
+- **The fine step near the eye is 6 blocks** (was 12), so near edges are drawn about as sharp as the old march drew
+  them.
+- **Giants moved out.** The near band is `max(far, 512)`, which is 512 blocks at every render distance up to 32
+  chunks, so "beyond the near band" began under 1,000 blocks away and a giant grew almost overhead: one picture was
+  a dark ceiling from horizon to horizon. No giant now grows within 1,000 blocks of the near band, and the full size
+  is reached 3,500 beyond it (about 4,000 blocks from the player). Ordinary tower clusters can still stand overhead
+  at Near Clouds 1, and from below a dense one is a dark, plain ceiling; not looked into.
+- Not built: boiling slowed for the big lobes (the big shapes only drift and warp slowly as it is).

@@ -175,7 +175,7 @@ float marchDistance(float start, float len, float u) {
 // One stretch of the march, with steps that follow the clouds (CLOUD_ADAPTIVE): the clouds along a ray between the
 // distances in span, short of end, gathered into the light so far (color), how much still gets through (T) and the
 // distances' sum (distSum), front to back. Where there is cloud the reads are a fine stride apart: about what a pixel
-// spans there, and never less than 12 blocks, so the style draws every part of its shape a pixel can show, at any
+// spans there, and never less than 6 blocks, so the style draws every part of its shape a pixel can show, at any
 // distance. Through clear air the stride grows, up to four fine steps where a cloud could still be met, and far
 // further where the style says none can be (CLOUD_EMPTY); a read that finds cloud, or air that could hold it, after
 // such a stride goes back and comes on again finely, so no edge is met mid-stride. Which pixels a stride lands in
@@ -192,11 +192,11 @@ void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float j
     float t = span.x;
     // Leaps are not taken again before here: where the last one was called back from.
     float guard = -1.0;
-    float stride = max(12.0, t * pixel);
+    float stride = max(6.0, t * pixel);
     t += stride * jitter;
     for (int i = 0; i < budget && t < end; i++) {
         // The fine stride here; wider as the reads run out, so a long path is still marched to its end.
-        float fine = max(12.0, t * pixel) * (1.0 + 5.0 * smoothstep(0.5, 1.0, float(i) / float(budget)));
+        float fine = max(6.0, t * pixel) * (1.0 + 5.0 * smoothstep(0.5, 1.0, float(i) / float(budget)));
         vec3 p = onCurvedSky(cameraPosition + dir * t);
 #ifdef CLOUD_EMPTY
         if (CLOUD_EMPTY(p)) {

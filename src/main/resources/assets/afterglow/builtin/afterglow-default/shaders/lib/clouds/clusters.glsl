@@ -207,9 +207,10 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     }
     life = lives;
     // Far towers grow into giants, many times today's size; near clouds are flatter in the morning.
-    // A giant needs room: the full size only some 1,500 blocks beyond the near band, so none is born looming over
+    // A giant needs room: none within 1,000 blocks of the near band, the full size 3,500 beyond it (the near band is
+    // only 512 blocks at most render distances), so none is born looming over
     // the player.
-    float room = smoothstep(clusterNearRadius() + 400.0, clusterNearRadius() + 1900.0, length(rel));
+    float room = smoothstep(clusterNearRadius() + 1000.0, clusterNearRadius() + 3500.0, length(rel));
     float size = towers ? mix(1.0, clamp(1.0 + (farSize - 1.0) * agCloudMix.y, 1.0, CLUSTER_GIANT), room) : 1.0;
     kind = vec4(towers ? 1.0 : 0.0, mix(0.7, 1.0, clusterHash(cell, salt + 5.3)), size, mix(1.0, flatness, nearShare));
 }

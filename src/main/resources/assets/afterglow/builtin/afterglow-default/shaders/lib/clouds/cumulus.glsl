@@ -315,7 +315,11 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         float body = 0.6 * column + 0.4 * billows;
         if (giant > 0.001) {
             float mass = mix(cumulusBase(p * vec3(1.0, 1.3, 1.0) / (16.0 * feature), region), 0.5, giantFade);
-            body = mix(body, 0.5 * mass + 0.3 * column + 0.2 * billows, giant);
+            // Lobes between the body and the towers on it, eight billows wide, so a giant's side is built of masses
+            // of every size and not a wall with small bumps.
+            float lobes = mix(cumulusBase(p * vec3(1.0, 1.6, 1.0) / (8.0 * feature) + 3.7, region), 0.5,
+                              smoothstep(0.25, 0.5, stepSize / (8.0 * feature)));
+            body = mix(body, 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows, giant);
         }
         base = mix(billows, body, towers);
     }
@@ -326,6 +330,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // history steadies them, the edge is drawn sharp.
     float keep = 1.0 - mix(mix(puffFade, towerFade, towers), giantFade, giant);
     float spread = mix(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
+    // Firmer toward the top, where the rising air keeps a cloud's edge hard; the base and the flanks stay soft.
+    spread *= mix(1.0, 0.6, smoothstep(0.3, 0.8, h));
     // Billows on the billows: rounded bumps half, a quarter and an eighth their size (the volume's cellular noise,
     // highest at each cell's middle and creased between), so the edges grow lobes of their own. They only move the
     // edge, so they are read only where it is within their reach; each gives way to its average as the reads spread
@@ -371,6 +377,11 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
     float wear = w * 0.43 * detail * mix(1.0, 0.3, h);
+    // The side the wind blows toward wears most: there the cloud trails off in scraps, while the side it comes from
+    // stays firm. Where more cloud lies upwind of a point than at it, the point is on that trailing side.
+    vec3 upwind = vec3(normalize(cloudWind() + vec2(1e-4, 0.0)), 0.0).xzy * 0.5;
+    float trailing = clamp((cumulusBase(p / feature + upwind, region) - billows) * 5.0, -0.5, 1.0);
+    wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)), 0.0, 0.85);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 #endif
