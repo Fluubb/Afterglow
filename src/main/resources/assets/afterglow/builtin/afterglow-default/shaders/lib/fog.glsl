@@ -58,7 +58,7 @@ float fogPatches(vec2 world) {
 const float MIST_BASE = 62.0;
 const float MIST_HEIGHT = 3.0;
 
-vec3 applyDawnMist(vec3 color, vec3 viewPos, float d, vec3 sunlitAir) {
+vec3 applyDawnMistWorld(vec3 color, vec3 viewPos, vec3 worldRay, float d, vec3 sunlitAir) {
     float h = sunHeight();
     vec3 sunWorld = mat3(gbufferModelViewInverse) * normalize(sunPosition);
     float morning = smoothstep(-0.1, 0.1, sunWorld.x) * smoothstep(-0.4, -0.12, h) * (1.0 - smoothstep(0.15, 0.5, h));
@@ -72,7 +72,6 @@ vec3 applyDawnMist(vec3 color, vec3 viewPos, float d, vec3 sunlitAir) {
         return color;
     }
     // The mist thins upward as exp(-height / MIST_HEIGHT) above MIST_BASE: its depth along the ray in closed form.
-    vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
     float y0 = max(cameraPosition.y, MIST_BASE - 1.0);
     float y1 = max(cameraPosition.y + worldRay.y, MIST_BASE - 1.0);
     float e0 = exp(-(y0 - MIST_BASE) / MIST_HEIGHT);
@@ -94,6 +93,10 @@ vec3 applyDawnMist(vec3 color, vec3 viewPos, float d, vec3 sunlitAir) {
     vec3 mist = air * 0.9 + sunlitAir * (0.35 + 2.5 * scatterPhase(dot(dir, normalize(sunPosition)), 0.7));
     return mix(color, mist * agFogTint, clamp(amount, 0.0, 0.85));
 }
+
+vec3 applyDawnMist(vec3 color, vec3 viewPos, float d, vec3 sunlitAir) {
+    return applyDawnMistWorld(color, viewPos, mat3(gbufferModelViewInverse) * viewPos, d, sunlitAir);
+}
 #endif
 
 #if !defined NETHER && !defined END
@@ -104,11 +107,12 @@ vec3 airSunlight() {
 }
 #endif
 
-// The colour of the haze seen in direction viewDir (view space): the air's colour, tinted by the Fog Colour options
-// and the biome's mood. open is how open to the sky the air is (fogOpen).
-vec3 hazeColorTo(vec3 viewDir, float open) {
-    vec3 fog = fogColorTo(viewDir, open) * agFogTint;
-#if !defined NETHER && !defined END
+// The colour of the haze seen in direction viewDir (view space) given precomputed skyColor(viewDir) when outdoors.
+vec3 hazeColorFromSky(vec3 viewDir, float open, vec3 rawSky) {
+#if defined NETHER || defined END
+    vec3 fog = rawSky * agFogTint;
+#else
+    vec3 fog = mix(vec3(0.0006, 0.0007, 0.0009), rawSky, open) * agFogTint;
     fog *= mix(vec3(1.0), vec3(1.15, 1.0, 0.78), agHot) * mix(vec3(1.0), vec3(0.92, 0.98, 1.08), agCold) * agFogMood.yzw;
     // Rain fog is a dull grey, darker than the clear day's haze: the clouds overhead take the light out of it.
     fog = mix(fog, vec3(dot(fog, vec3(0.2126, 0.7152, 0.0722))) * 0.7, rainStrength * 0.6);
@@ -117,6 +121,12 @@ vec3 hazeColorTo(vec3 viewDir, float open) {
     fog += airSunlight() * (0.3 + 2.0 * scatterPhase(dot(viewDir, normalize(sunPosition)), 0.6)) * goldenHour() * open;
 #endif
     return fog;
+}
+
+// The colour of the haze seen in direction viewDir (view space): the air's colour, tinted by the Fog Colour options
+// and the biome's mood. open is how open to the sky the air is (fogOpen).
+vec3 hazeColorTo(vec3 viewDir, float open) {
+    return hazeColorFromSky(viewDir, open, skyColor(viewDir));
 }
 
 vec3 hazeColorTo(vec3 viewDir) {
@@ -145,9 +155,7 @@ float hazeHeightShare(vec3 worldRay) {
 
 // How much of what lies at viewPos the air's haze covers, 0 to 1, short of the edge of the loaded world (the mist
 // laid over it later not counted). The clouds take this too, so they fade into the distance as the land does.
-float hazeAmount(vec3 viewPos) {
-    float d = length(viewPos);
-    vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
+float hazeAmountWorld(vec3 viewPos, vec3 worldRay, float d) {
 #if defined NETHER
     float density = agFogDensity * 0.008;
 #elif defined END
@@ -173,24 +181,32 @@ float hazeAmount(vec3 viewPos) {
     return amount;
 }
 
+float hazeAmount(vec3 viewPos) {
+    return hazeAmountWorld(viewPos, mat3(gbufferModelViewInverse) * viewPos, length(viewPos));
+}
+
 // How much of what lies at viewPos the haze covers, 0 to 1 (the mist laid over it later not counted).
-float fogAmount(vec3 viewPos) {
-    float amount = hazeAmount(viewPos);
-    vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
+float fogAmountWorld(vec3 viewPos, vec3 worldRay, float d) {
+    float amount = hazeAmountWorld(viewPos, worldRay, d);
     // The edge of the loaded world: the game loads chunks in a cylinder round the player, so the edge is measured
     // across the ground, and a cliff seen far above or below is not faded as if it were further off.
     return max(amount, smoothstep(far * 0.72, far, length(worldRay.xz)));
+}
+
+float fogAmount(vec3 viewPos) {
+    return fogAmountWorld(viewPos, mat3(gbufferModelViewInverse) * viewPos, length(viewPos));
 }
 
 // skyLight (0 to 1) is the surface's own sky light, which says whether the air near it is open to the sky; the
 // two-argument form goes by the eye's alone.
 vec3 applyFog(vec3 color, vec3 viewPos, float skyLight) {
     float d = length(viewPos);
-    float amount = fogAmount(viewPos);
+    vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
+    float amount = fogAmountWorld(viewPos, worldRay, d);
     vec3 fog = hazeColorTo(viewPos / d, fogOpen(skyLight));
 #if !defined NETHER && !defined END
     color = mix(color, fog, clamp(amount, 0.0, 1.0));
-    return applyDawnMist(color, viewPos, d, airSunlight());
+    return applyDawnMistWorld(color, viewPos, worldRay, d, airSunlight());
 #else
     return mix(color, fog, clamp(amount, 0.0, 1.0));
 #endif

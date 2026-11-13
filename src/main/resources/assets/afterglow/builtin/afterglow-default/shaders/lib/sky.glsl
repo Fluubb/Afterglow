@@ -131,15 +131,17 @@ vec3 skyColor(vec3 viewDir) {
     // Sunlight scattered forward by the air: a bright glow close round the sun and a wide warm one across that half
     // of the sky, both in the colour of the sun's light where it is. Low in the sky (the air is thicker toward the
     // horizon) and in the golden hour it is strong; round the high sun at noon it is a faint white haze.
-    vec3 sunLight = sunTransmittance(h) * agSunTint * agSunStrength * smoothstep(-0.1, 0.02, h) * (1.0 - rainStrength);
+    vec3 trans = sunTransmittance(h);
+    vec3 sunLight = trans * agSunTint * agSunStrength * smoothstep(-0.1, 0.02, h) * (1.0 - rainStrength);
     // The wide glow lies along the horizon and thins upward, so the deep sky overhead stays clear of it.
     float glow = scatterPhase(cosine, 0.82) * 0.55 + scatterPhase(cosine, 0.5) * 0.5 * low * low;
     sky += sunLight * vec3(1.0, 0.92, 0.88) * glow * (0.25 + 0.75 * gold) * (0.35 + 0.65 * low * low);
     // The twilight arch: once the sun is down, the glow it leaves low along the horizon where it went, orange at the
     // bottom fading up into the blue, narrowing and dimming as the sun sinks and gone some twelve degrees down (the
     // same before sunrise). Part of the Twilight Bands option (agTwilight.y).
-    vec3 flatView = normalize(viewDir - normalize(upPosition) * dot(viewDir, normalize(upPosition)) + vec3(0.0001, 0.0, 0.0));
-    vec3 flatSun = normalize(sunDir - normalize(upPosition) * dot(sunDir, normalize(upPosition)) + vec3(0.0001, 0.0, 0.0));
+    vec3 upNorm = normalize(upPosition);
+    vec3 flatView = normalize(viewDir - upNorm * dot(viewDir, upNorm) + vec3(0.0001, 0.0, 0.0));
+    vec3 flatSun = normalize(sunDir - upNorm * dot(sunDir, upNorm) + vec3(0.0001, 0.0, 0.0));
     float below = max(-h, 0.0);
     float archTime = smoothstep(0.0, 0.03, below) * (1.0 - smoothstep(0.06, 0.21, below));
     float spread = pow(max(dot(flatView, flatSun), 0.0), mix(2.0, 6.0, below / 0.2));
@@ -147,7 +149,13 @@ vec3 skyColor(vec3 viewDir) {
     vec3 archColor = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.62, 0.32), clamp(up / archHeight, 0.0, 1.0));
     sky += archColor * 0.16 * archTime * spread * exp(-up / archHeight) * agTwilight.y * (1.0 - rainStrength);
     // The glow around the sun's disc: a tight bright ring, reddened like the sun itself.
-    sky += sunDiscColor() * (pow(towardSun, 400.0) * 0.012 + pow(towardSun, 16.0) * 0.0015);
+    float t2 = towardSun * towardSun;
+    float t4 = t2 * t2;
+    float t8 = t4 * t4;
+    float t16 = t8 * t8;
+    vec3 disc = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 60.0 * pow(trans, vec3(0.6))
+        * smoothstep(-0.06, 0.02, h) * (1.0 - rainStrength);
+    sky += disc * (pow(towardSun, 400.0) * 0.012 + t16 * 0.0015);
     float grey = dot(sky, vec3(0.299, 0.587, 0.114));
     return mix(sky, vec3(grey * 0.8), rainStrength * 0.7);
 #endif

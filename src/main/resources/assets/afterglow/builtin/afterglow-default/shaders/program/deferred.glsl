@@ -5,6 +5,7 @@
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/encode.glsl"
+#include "/lib/view.glsl"
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;
 uniform sampler2D depthtex0;
@@ -15,11 +16,6 @@ uniform sampler2D depthtex0;
 #include "/lib/water.glsl"
 #endif
 varying vec2 texcoord;
-
-vec3 viewPosition(vec2 uv, float depth) {
-    vec4 p = gbufferProjectionInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-    return p.xyz / p.w;
-}
 
 // 0 to 1 in sixteen even steps over each 4x4 block of pixels, neighbours far apart (a Bayer matrix).
 float pattern() {
@@ -35,19 +31,23 @@ float ambientOcclusionAt(vec3 viewPos, vec3 normal, float noise) {
     vec3 t = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
     vec3 b = cross(normal, t);
     const float RADIUS = 0.8;
+    const mat2 GOLDEN_ROT = mat2(-0.73739372, 0.67546318, -0.67546318, -0.73739372);
+    float baseAngle = noise * 6.2831853;
+    vec2 dir = vec2(cos(baseAngle), sin(baseAngle));
     float occlusion = 0.0;
     for (int i = 0; i < AO_SAMPLES; i++) {
+        vec2 curDir = dir;
+        dir = GOLDEN_ROT * dir;
         float f = (float(i) + noise) / float(AO_SAMPLES);
-        float angle = float(i) * 2.39996 + noise * 6.2831853;
         float z = 0.15 + 0.85 * fract(f * 7.31 + noise * 1.7);
         float r = sqrt(1.0 - z * z);
-        vec3 s = viewPos + (t * cos(angle) * r + b * sin(angle) * r + normal * z) * RADIUS * mix(0.15, 1.0, f * f);
+        vec3 s = viewPos + (t * curDir.x * r + b * curDir.y * r + normal * z) * RADIUS * mix(0.15, 1.0, f * f);
         vec4 clip = gbufferProjection * vec4(s, 1.0);
         vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        if (clip.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
             continue;
         }
-        vec3 scene = viewPosition(uv, texture2D(depthtex0, uv).r);
+        vec3 scene = s * (-linearDepth(texture2D(depthtex0, uv).r) / s.z);
         // Something nearer the camera than the sample point hides it, if it is near enough to the surface to matter
         // and rises above the surface's own plane (the other face at a block's outer edge does not).
         float near = smoothstep(0.0, 1.0, RADIUS / max(abs(viewPos.z - scene.z), 0.001));
@@ -64,9 +64,16 @@ float sunAlongRay(vec3 viewPos, float noise) {
     float distance = min(length(viewPos), shadowDistance * 0.9);
     vec3 dir = normalize(viewPos);
     float stepLength = distance / float(VOLUMETRIC_LIGHT);
+    mat4 toShadow = shadowProjection * shadowModelView * gbufferModelViewInverse;
+    vec3 stepVec = mat3(toShadow) * (dir * stepLength);
+    vec3 ray = (toShadow * vec4(0.0, 0.0, 0.0, 1.0)).xyz + stepVec * noise;
     float lit = 0.0;
     for (int i = 0; i < VOLUMETRIC_LIGHT; i++) {
-        lit += sunVisible(dir * stepLength * (float(i) + noise));
+        vec2 dxy = distortShadow(ray.xy);
+        vec3 p = vec3(dxy, ray.z * SHADOW_Z_SCALE) * 0.5 + 0.5;
+        lit += (p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0)
+            ? step(p.z - 0.0005, texture2D(shadowtex0, p.xy).r) : 1.0;
+        ray += stepVec;
     }
     return lit / float(VOLUMETRIC_LIGHT);
 }
@@ -82,15 +89,24 @@ float waterLightAlongRay(vec3 viewPos, float noise) {
     vec3 dir = normalize(viewPos);
     vec3 toLight = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
     float glimmer = dayAmount() * (1.0 - rainStrength);
+    float stepLength = distance / float(VOLUMETRIC_LIGHT);
+    mat4 toShadow = shadowProjection * shadowModelView * gbufferModelViewInverse;
+    vec3 stepVec = mat3(toShadow) * (dir * stepLength);
+    vec3 ray = (toShadow * vec4(0.0, 0.0, 0.0, 1.0)).xyz + stepVec * noise;
     float sum = 0.0;
     float weights = 0.0;
     for (int i = 0; i < VOLUMETRIC_LIGHT; i++) {
-        float t = distance * (float(i) + noise) / float(VOLUMETRIC_LIGHT);
+        float t = stepLength * (float(i) + noise);
         vec3 v = dir * t;
         vec3 world = (gbufferModelViewInverse * vec4(v, 1.0)).xyz + cameraPosition;
+        vec2 dxy = distortShadow(ray.xy);
+        vec3 p = vec3(dxy, ray.z * SHADOW_Z_SCALE) * 0.5 + 0.5;
+        float visible = (p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0)
+            ? step(p.z - 0.0005, texture2D(shadowtex0, p.xy).r) : 1.0;
         float w = exp(-t * 0.04 * agWaterMood.x);
-        sum += sunVisible(v) * mix(1.0, causticGlow(causticEntry(world, toLight, waterSurfaceGuess())), glimmer) * w;
+        sum += visible * mix(1.0, causticGlow(causticEntry(world, toLight, waterSurfaceGuess())), glimmer) * w;
         weights += w;
+        ray += stepVec;
     }
     return sum / weights / 2.5;
 }
@@ -103,16 +119,25 @@ void main() {
     float noise = pattern();
     float ao = 1.0;
     float shadow = 1.0;
-    if (texture2D(colortex2, texcoord).a > 0.5 && depth < 1.0) {
-        vec3 normal = decodeNormal(texture2D(colortex1, texcoord).rg);
+    vec4 mat = texture2D(colortex2, texcoord);
+    if (mat.a > 0.5 && depth < 1.0) {
+        vec4 gdata = texture2D(colortex1, texcoord);
+        vec3 normal = decodeNormal(gdata.rg);
 #if AO_SAMPLES > 0
         ao = ambientOcclusionAt(viewPos, normal, noise);
 #endif
 #if defined SHADOWS && SHADOW_TAPS > 1
-        vec3 p;
-        float bias;
-        if (shadowCoord(viewPos, normal, p, bias)) {
-            shadow = softShadow(p, bias, noise * 6.2831853);
+        bool litSide = gdata.a > 0.05 && (mat.b >= 0.01
+            || dot(normal, normalize(shadowLightPosition)) > -0.4
+            || floor(mat.r * 255.0 + 0.5) == float(MAT_METAL));
+        if (!litSide) {
+            shadow = 0.0;
+        } else {
+            vec3 p;
+            float bias;
+            if (shadowCoord(viewPos, normal, p, bias)) {
+                shadow = softShadow(p, bias, noise * 6.2831853);
+            }
         }
 #endif
     }

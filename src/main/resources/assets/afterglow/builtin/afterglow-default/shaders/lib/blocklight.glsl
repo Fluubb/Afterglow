@@ -81,12 +81,13 @@ bool standsSolid(uint block) {
     return (block & 0x3000u) != 0u;
 }
 
+uniform sampler3D light_a_sampler;
+uniform sampler3D light_b_sampler;
+
 #ifdef LIGHT_WRITER
 layout(r11f_g11f_b10f) uniform image3D light_a_img;
 layout(r11f_g11f_b10f) uniform image3D light_b_img;
 #else
-uniform sampler3D light_a_sampler;
-uniform sampler3D light_b_sampler;
 
 vec3 lightTexel(ivec3 texel) {
     return (frameCounter % 2 == 0 ? texelFetch(light_b_sampler, texel, 0) : texelFetch(light_a_sampler, texel, 0)).rgb;

@@ -30,6 +30,11 @@ void storeVoxel(int material) {
     if (material == MAT_PLANT || material == MAT_WATER || material == MAT_PLANT_UPPER || isGlassId(material)) {
         return;
     }
+    // All four vertices of a quad share the same cell and face; keep only one corner.
+    vec2 uvOffset = gl_MultiTexCoord0.xy - mc_midTexCoord.xy;
+    if (uvOffset.x >= 0.0 || uvOffset.y >= 0.0) {
+        return;
+    }
     // Terrain is drawn with its axes along the world's: the model normal is the world normal.
     ivec3 normal = ivec3(round(gl_Normal));
     vec3 toCentre = at_midBlock / 64.0;
@@ -48,7 +53,7 @@ void storeVoxel(int material) {
     if (material != MAT_LEAVES && textureLod(gtexture, mc_midTexCoord.xy, 0.0).a < 0.5) {
         return;
     }
-    vec2 halfTile = abs(gl_MultiTexCoord0.xy - mc_midTexCoord.xy);
+    vec2 halfTile = abs(uvOffset);
     VoxelFace face = VoxelFace(mc_midTexCoord.xy - halfTile, halfTile * 2.0, gl_Color.rgb,
         (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy);
     imageStore(voxel_img, cell, uvec4(uint(material + 1), 0u, 0u, 0u));

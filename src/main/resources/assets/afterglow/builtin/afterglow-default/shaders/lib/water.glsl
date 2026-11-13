@@ -11,19 +11,34 @@ float waveHash(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
-// Value noise and its two derivatives.
+// Four corners of value noise at integer cell i computed together with shared coordinate setup.
+vec4 waveCorners(vec2 i) {
+    vec2 ix = fract(vec2(i.x, i.x + 1.0) * 0.1031);
+    vec2 iy = fract(vec2(i.y, i.y + 1.0) * 0.1031);
+    vec4 px = ix.xyxy;
+    vec4 py = iy.xxyy;
+    vec4 dt = px * (py + 33.33) + py * (px + 33.33) + px * (px + 33.33);
+    return fract(((px + dt) + (py + dt)) * (px + dt));
+}
+
+// Value noise (scalar) and value noise with its two derivatives.
+float waveValue(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec4 h = waveCorners(i);
+    return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
+}
+
 vec3 waveNoise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
     vec2 du = 6.0 * f * (1.0 - f);
-    float a = waveHash(i);
-    float b = waveHash(i + vec2(1.0, 0.0));
-    float c = waveHash(i + vec2(0.0, 1.0));
-    float d = waveHash(i + vec2(1.0, 1.0));
-    float k = a - b - c + d;
-    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y,
-        du * vec2(b - a + k * u.y, c - a + k * u.x));
+    vec4 h = waveCorners(i);
+    float k = h.x - h.y - h.z + h.w;
+    return vec3(h.x + (h.y - h.x) * u.x + (h.z - h.x) * u.y + k * u.x * u.y,
+        du * vec2(h.y - h.x + k * u.y, h.z - h.x + k * u.x));
 }
 
 // One layer: noise at a frequency, turned by a rotation so the grids of the layers do not line up, drifting.
@@ -58,10 +73,9 @@ vec2 windDirection() {
     return vec2(cos(a), sin(a));
 }
 
-vec2 waveSlopeAt(vec2 p, float t, float distance, float detail) {
+vec2 waveSlopeAt(vec2 p, float t, vec2 w, float distance, float detail) {
     // The wide waves: noise read along the wind at their frequency and across it at under half that, so each crest
     // stretches out across the wind, sliding downwind.
-    vec2 w = windDirection();
     vec2 across = vec2(-w.y, w.x);
     vec2 along = w * 0.34;
     across *= 0.15;
@@ -71,15 +85,26 @@ vec2 waveSlopeAt(vec2 p, float t, float distance, float detail) {
     // shimmer, and far water reads as a calm mirror.
     // The surface style sets how much the smaller layers add, and detail (under 1 where the crests carry the shape of
     // the water) turns them down further.
-    float middle = (1.0 - smoothstep(48.0, 128.0, distance)) * agWaterLook.w * detail;
-    if (middle > 0.0) {
+#ifdef WATER_REFLECTION_WAVES
+    float middle = (1.0 - smoothstep(20.0, 56.0, distance)) * agWaterLook.w * detail;
+    if (middle > 0.08) {
         slope += waveLayer(p - w * 0.3 * t, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
     }
-    float small = (1.0 - smoothstep(16.0, 48.0, distance)) * agWaterLook.w * detail;
-    if (small > 0.0) {
+#else
+    float middle = (1.0 - smoothstep(28.0, 72.0, distance)) * agWaterLook.w * detail;
+    if (middle > 0.08) {
+        slope += waveLayer(p - w * 0.3 * t, mat2(0.28, -0.96, 0.96, 0.28), 0.85, 0.065, vec2(-0.37, 0.29) * t) * middle;
+    }
+    float small = (1.0 - smoothstep(8.0, 22.0, distance)) * agWaterLook.w * detail;
+    if (small > 0.12) {
         slope += waveLayer(p - w * 0.2 * t, mat2(-0.5, 0.866, -0.866, -0.5), 2.1, 0.02, vec2(0.55, -0.62) * t) * small;
     }
+#endif
     return slope * (1.0 + rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
+}
+
+vec2 waveSlopeAt(vec2 p, float t, float distance, float detail) {
+    return waveSlopeAt(p, t, windDirection(), distance, detail);
 }
 
 // One swell running toward heading (radians, world xz from east toward south), a sine pushed through exp so its tops
@@ -87,13 +112,16 @@ vec2 waveSlopeAt(vec2 p, float t, float distance, float detail) {
 // wave of its length: one of wavenumber k turns at sqrt(g k) radians a second, so the longer, the faster. bend shifts
 // its phase (radians), so its crests are not ruler-straight. Adds its slope to slope and its height (0 to amplitude) to
 // crest.
-void addSwell(vec2 p, float t, float heading, float frequency, float amplitude, float offset, float bend,
+void addSwellDir(vec2 p, float t, vec2 d, float frequency, float speed, float amplitude, float offset, float bend,
         inout vec2 slope, inout float crest) {
-    vec2 d = vec2(cos(heading), sin(heading));
-    float x = dot(d, p) * frequency - t * sqrt(9.8 * frequency) * 0.6 + offset + bend;
+    float x = dot(d, p) * frequency - t * speed + offset + bend;
     float e = exp(1.6 * (sin(x) - 1.0));
     slope += d * (1.6 * cos(x) * e * frequency * amplitude);
     crest += e * amplitude;
+}
+
+vec2 rotateDir(vec2 w, float c, float s) {
+    return vec2(w.x * c - w.y * s, w.x * s + w.y * c);
 }
 
 // How big the swells are on the sea (sea 1) or on a lake or river (sea 0): long on the sea, short on a lake. The
@@ -111,35 +139,47 @@ float crestHeight(float sea) {
 // downwind raises them in some stretches of water and lays them nearly flat in others, the longer and the shorter
 // swells each by their own, and bends their crests a little along their length. xy is their slope, z how near the top
 // of a crest the point is (0 in a trough, 1 where all of them meet at their tops in the tallest of a set).
-vec3 crestWaves(vec2 p, float t) {
-    vec2 w = windDirection();
-    float heading = atan(w.y, w.x);
+vec3 crestWaves(vec2 p, float t, vec2 w, float distance) {
     // The sets, and the bend: changing slowly enough over the water that their own slope is left out.
     vec2 drift = w * t * 0.06;
-    float longSet = mix(0.45, 1.0, smoothstep(0.2, 0.75, waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.045 - drift).x));
-    float shortSet = mix(0.5, 1.0, smoothstep(0.2, 0.75, waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 0.08
-        + vec2(5.2, 1.3) - drift).x));
-    float bend = (waveNoise(p * 0.07 + vec2(11.7, 3.9)).x - 0.5) * 3.0;
+    float longSet = mix(0.45, 1.0, smoothstep(0.2, 0.75, waveValue(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.045 - drift)));
+    float shortSet = mix(0.5, 1.0, smoothstep(0.2, 0.75, waveValue(mat2(0.28, -0.96, 0.96, 0.28) * p * 0.08
+        + vec2(5.2, 1.3) - drift)));
+    float bend = (waveValue(p * 0.07 + vec2(11.7, 3.9)) - 0.5) * 3.0;
     vec2 longSlope = vec2(0.0);
     float longCrest = 0.0;
-    addSwell(p, t, heading, 0.5, 0.12, 0.0, bend, longSlope, longCrest);
-    addSwell(p, t, heading + 0.5, 0.71, 0.085, 1.7, -bend * 0.7, longSlope, longCrest);
-    addSwell(p, t, heading - 0.4, 0.97, 0.06, 3.4, bend * 0.5, longSlope, longCrest);
+    addSwellDir(p, t, w, 0.5, 1.3281566, 0.12, 0.0, bend, longSlope, longCrest);
+    addSwellDir(p, t, rotateDir(w, 0.87758256, 0.47942554), 0.71, 1.5826560, 0.085, 1.7, -bend * 0.7, longSlope, longCrest);
+    addSwellDir(p, t, rotateDir(w, 0.92106099, -0.38941834), 0.97, 1.8498973, 0.06, 3.4, bend * 0.5, longSlope, longCrest);
     vec2 shortSlope = vec2(0.0);
     float shortCrest = 0.0;
-    addSwell(p, t, heading + 0.8, 1.37, 0.042, 5.1, -bend * 0.4, shortSlope, shortCrest);
-    addSwell(p, t, heading - 0.75, 1.9, 0.03, 0.9, bend * 0.3, shortSlope, shortCrest);
-    addSwell(p, t, heading + 0.3, 2.63, 0.021, 2.6, -bend * 0.25, shortSlope, shortCrest);
-    addSwell(p, t, heading - 0.2, 3.55, 0.014, 4.4, bend * 0.2, shortSlope, shortCrest);
+    float fineFade = 1.0 - smoothstep(40.0, 64.0, distance);
+    addSwellDir(p, t, rotateDir(w, 0.69670671, 0.71735609), 1.37, 2.1984358, 0.042, 5.1, -bend * 0.4, shortSlope, shortCrest);
+    if (fineFade > 0.0) {
+        vec2 fineSlope = vec2(0.0);
+        float fineCrest = 0.0;
+        addSwellDir(p, t, rotateDir(w, 0.73168887, -0.68163876), 1.9, 2.5890539, 0.03, 0.9, bend * 0.3, fineSlope, fineCrest);
+        addSwellDir(p, t, rotateDir(w, 0.95533649, 0.29552021), 2.63, 3.0460335, 0.021, 2.6, -bend * 0.25, fineSlope, fineCrest);
+        addSwellDir(p, t, rotateDir(w, 0.98006658, -0.19866933), 3.55, 3.5389829, 0.014, 4.4, bend * 0.2, fineSlope, fineCrest);
+        shortSlope += fineSlope * fineFade;
+        shortCrest += fineCrest * fineFade;
+    }
     vec2 slope = longSlope * longSet + shortSlope * shortSet;
     float crest = longCrest * longSet + shortCrest * shortSet;
     return vec3(slope * 1.4, crest / 0.372);
+}
+
+vec3 crestWaves(vec2 p, float t) {
+    return crestWaves(p, t, windDirection(), 0.0);
 }
 
 // How much the crests show (agWaterFoam.x: the Crests option, off for the glass style): on still water, fading far
 // off as the other waves do.
 float crestAmount(float distance, vec2 flow) {
 #ifdef WAVING_WATER
+    if (agWaterFoam.x <= 0.0) {
+        return 0.0;
+    }
     return agWaterFoam.x * (1.0 - min(length(flow), 1.0)) * (1.0 - smoothstep(96.0, 192.0, distance));
 #else
     return 0.0;
@@ -149,24 +189,28 @@ float crestAmount(float distance, vec2 flow) {
 // The crests at xz on the sea (sea 1) or a lake or river (sea 0): xy their slope for the Wave Height option's height,
 // z as crestWaves. Wider swells grow taller as much as they widen, as the sea's do: Wave Width makes them longer,
 // never flatter, so they still show at the widest.
-vec3 crestsOn(vec2 xz, float t, float sea) {
-    vec3 c = crestWaves(xz / (agWaterStyle.z * crestSize(sea)), t);
+vec3 crestsOn(vec2 xz, float t, vec2 w, float sea, float distance) {
+    vec3 c = crestWaves(xz / (agWaterStyle.z * crestSize(sea)), t, w, distance);
     return vec3(c.xy * crestHeight(sea) / crestSize(sea), c.z);
 }
 
 // The crests at xz (as crestsOn) for the water the camera is by (agWaterFoam.w, eased as it changes). Easing their
 // size would stretch the whole pattern from the world's middle, so the crests streamed across the water while it
 // changed, faster the further out: instead the lake's and the sea's are blended, both worked out only meanwhile.
-vec3 crestField(vec2 xz) {
+vec3 crestField(vec2 xz, vec2 w, float distance) {
     float t = frameTimeCounter * agWaterMix.w;
     float sea = agWaterFoam.w;
     if (sea < 0.005) {
-        return crestsOn(xz, t, 0.0);
+        return crestsOn(xz, t, w, 0.0, distance);
     }
     if (sea > 0.995) {
-        return crestsOn(xz, t, 1.0);
+        return crestsOn(xz, t, w, 1.0, distance);
     }
-    return mix(crestsOn(xz, t, 0.0), crestsOn(xz, t, 1.0), sea);
+    return mix(crestsOn(xz, t, w, 0.0, distance), crestsOn(xz, t, w, 1.0, distance), sea);
+}
+
+vec3 crestField(vec2 xz) {
+    return crestField(xz, windDirection(), 0.0);
 }
 
 // How near the top of a crest the water at a point is, 0 to 1.
@@ -182,18 +226,52 @@ float waveRoom(float depth) {
 
 // The crests' part of waterSlope (same arguments): on still water, calmed with distance as the rest are and raised a
 // little in the rain. The reflections take it more fully than the finer waves: broad swells bend what the water
-// mirrors, drawing the sun out into long streaks.
-vec2 crestSlope(vec3 worldPos, float distance, vec2 flow, float room) {
+// mirrors, drawing the sun out into long streaks. Also outputs crest (how near a crest top, scaled by crestAmount).
+vec2 crestSlopeWithCrest(vec3 worldPos, float distance, vec2 w, vec2 flow, float room, float crests, out float crest) {
 #ifdef WAVING_WATER
-    float crests = crestAmount(distance, flow);
     if (crests <= 0.0) {
+        crest = 0.0;
         return vec2(0.0);
     }
+    vec3 field = crestField(worldPos.xz, w, distance);
+    crest = field.z * crests;
     float height = agWaterMix.z * agWaterStyle.w * room;
-    return crestField(worldPos.xz).xy * crests * height
+    return field.xy * crests * height
         * (1.0 + 0.5 * rainStrength) / (1.0 + distance * 0.025) * (1.0 - 0.6 * smoothstep(32.0, 160.0, distance));
 #else
+    crest = 0.0;
     return vec2(0.0);
+#endif
+}
+
+vec2 crestSlope(vec3 worldPos, float distance, vec2 flow, float room) {
+    float crest;
+    return crestSlopeWithCrest(worldPos, distance, windDirection(), flow, room, crestAmount(distance, flow), crest);
+}
+
+// Evaluates surface wave slope, crest swell slope, and crest height from a single crestField evaluation.
+void waterWaves(vec3 worldPos, float distance, vec2 flow, float room, out vec2 slope, out vec2 swell, out float crest) {
+#ifdef WAVING_WATER
+    float t = frameTimeCounter * agWaterMix.w;
+    vec2 w = windDirection();
+    vec2 p = worldPos.xz / agWaterStyle.z;
+    float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z * room;
+    float crests = crestAmount(distance, flow);
+    swell = crestSlopeWithCrest(worldPos, distance, w, flow, room, crests, crest);
+    float detail = 1.0 - 0.6 * crests;
+    if (dot(flow, flow) < 0.0001) {
+        slope = waveSlopeAt(p, t, w, distance, detail) * height + swell;
+        return;
+    }
+    float phase = fract(t * 0.3);
+    float other = fract(t * 0.3 + 0.5);
+    vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, w, distance, detail);
+    vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, w, distance, detail);
+    slope = mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow)) * height + swell;
+#else
+    slope = vec2(0.0);
+    swell = vec2(0.0);
+    crest = 0.0;
 #endif
 }
 
@@ -201,26 +279,11 @@ vec2 crestSlope(vec3 worldPos, float distance, vec2 flow, float room) {
 // along: two copies of them slide with it, each starting over while the other is fully shown, so neither jump is
 // seen. room is waveRoom of the depth there.
 vec2 waterSlope(vec3 worldPos, float distance, vec2 flow, float room) {
-#ifdef WAVING_WATER
-    float t = frameTimeCounter * agWaterMix.w;
-    // Wider waves are the same waves stretched: their slope falls by as much as they widen, and rises with height.
-    vec2 p = worldPos.xz / agWaterStyle.z;
-    float height = agWaterMix.z * agWaterStyle.w / agWaterStyle.z * room;
-    vec2 crests = crestSlope(worldPos, distance, flow, room);
-    // Where the crests show, they draw the water's shape: the finer layers drop back to texture, not clutter.
-    float detail = 1.0 - 0.6 * crestAmount(distance, flow);
-    if (dot(flow, flow) < 0.0001) {
-        return waveSlopeAt(p, t, distance, detail) * height + crests;
-    }
-    float phase = fract(t * 0.3);
-    float other = fract(t * 0.3 + 0.5);
-    vec2 a = waveSlopeAt(p - flow * phase * 3.0, t, distance, detail);
-    vec2 b = waveSlopeAt(p - flow * other * 3.0 + vec2(7.3, 3.1), t, distance, detail);
-    // Running water is choppier.
-    return mix(a, b, abs(phase * 2.0 - 1.0)) * (1.0 + length(flow)) * height + crests;
-#else
-    return vec2(0.0);
-#endif
+    vec2 slope;
+    vec2 swell;
+    float crest;
+    waterWaves(worldPos, distance, flow, room, slope, swell, crest);
+    return slope;
 }
 
 // The way water runs on a block whose top slopes (water spreading from its source runs downhill): world xz.
@@ -245,8 +308,8 @@ float causticRidges(vec2 p) {
     float t = frameTimeCounter * agWaterMix.w;
     // Wider waves focus wider nets of light.
     p /= sqrt(agWaterStyle.z);
-    float a = waveNoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + vec2(0.21, 0.13) * t * 1.6).x;
-    float b = waveNoise(mat2(0.28, -0.96, 0.96, 0.28) * p * 1.3 + vec2(-0.37, 0.29) * t * 1.6).x;
+    float a = waveValue(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.9 + vec2(0.21, 0.13) * t * 1.6);
+    float b = waveValue(mat2(0.28, -0.96, 0.96, 0.28) * p * 1.3 + vec2(-0.37, 0.29) * t * 1.6);
     // Ridges where the noise crosses its middle.
     return (1.0 - abs(a * 2.0 - 1.0)) * (1.0 - abs(b * 2.0 - 1.0));
 }

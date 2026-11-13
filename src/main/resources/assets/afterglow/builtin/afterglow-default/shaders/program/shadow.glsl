@@ -5,8 +5,11 @@ varying float isWater;
 varying vec4 glassFilter;
 
 void main() {
+    if (isWater > 0.5) {
+        discard;
+    }
     vec4 c = texture2D(gtexture, texcoord) * tint;
-    if (c.a < 0.1 || isWater > 0.5) {
+    if (c.a < 0.1) {
         discard;
     }
     // shadowcolor0 holds what a translucent caster lets through of the sun, gamma-encoded, and an alpha below 0.9

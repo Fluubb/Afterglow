@@ -108,7 +108,7 @@ vec4 cloudsTo(vec3 viewDir) {
 // Cumulus) are read once
 // where the ray meets the middle of their layer, as how much of the sky round that point they cover, lit by the sun
 // and the sky without a march through them.
-vec4 cloudsInReflection(vec3 viewDir) {
+vec4 cloudsInReflectionBase(vec3 viewDir, vec3 baseLightTint, vec3 rawSky) {
 #if CLOUDS >= 3 && !defined NETHER && !defined END
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
 #if CLOUDS == 4
@@ -126,17 +126,32 @@ vec4 cloudsInReflection(vec3 viewDir) {
     // Read as coverage (a step far larger than a cell), so the reflection is soft, as the water's ripples blur it.
 #if CLOUDS == 4
     float density = cumulusDensity(onCurvedSky(cameraPosition + dir * t), 0.0, 1e3);
+#elif defined CLOUDS_NO_MARCH
+    vec3 cloudPos = onCurvedSky(cameraPosition + dir * t);
+    float v = (cloudPos.y - cloudAltitude()) / cloudDepth();
+    float density = blockyShare(cloudPos.xz) * step(0.0, v) * step(v, 1.0) * 0.85;
 #else
     float density = blockyDensity(onCurvedSky(cameraPosition + dir * t), 0.0, 1e3);
 #endif
     if (density <= 0.0) {
         return vec4(0.0);
     }
-    vec3 color = cloudBaseLight() * agCloudTint;
     float alpha = density * 0.9;
-    return vec4(cloudHaze(color * alpha, alpha, viewDir, t), alpha);
+    return vec4(cloudHazeFromSky(baseLightTint * alpha, alpha, viewDir, t, rawSky), alpha);
 #else
     return cloudsTo(viewDir);
 #endif
+}
+
+vec4 cloudsInReflectionWith(vec3 viewDir, vec3 skyAmb, vec3 rawSky) {
+#if CLOUDS >= 3 && !defined NETHER && !defined END
+    return cloudsInReflectionBase(viewDir, cloudBaseLightWith(skyAmb) * agCloudTint, rawSky);
+#else
+    return cloudsTo(viewDir);
+#endif
+}
+
+vec4 cloudsInReflection(vec3 viewDir) {
+    return cloudsInReflectionWith(viewDir, skyAmbient(), skyColor(viewDir));
 }
 #endif

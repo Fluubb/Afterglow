@@ -30,6 +30,7 @@ float blockyCorner(vec2 d, float r) {
     return r - length(max(vec2(r) - d, 0.0)) + max(min(d.x, d.y) - r, 0.0);
 }
 
+#ifndef CLOUDS_NO_MARCH
 // Exact 2D Euclidean signed distance (in -0.5..0.5 of a cell) to the cloud cells meeting at a dual-grid vertex
 // (p in -0.5..0.5), with both outer (convex) and inner (concave) corners rounded by radius r.
 float blockyDualDist(vec2 p, float r, float b00, float b10, float b01, float b11) {
@@ -76,10 +77,18 @@ float blockyShape(vec3 worldPos, vec3 dir, out float exitT) {
     exitT = min(toBorder.x, toBorder.y) + 0.05;
     float cover = blockyCover();
     // Dual grid: the four corners of bCell + (0..1, 0..1) are the centres of the four cells meeting at bf = (0.5, 0.5).
+#if __VERSION__ >= 400
+    vec4 g = textureGather(noisetex, (bCell + 1.0) / 256.0, 0);
+    float n00 = g.w;
+    float n10 = g.z;
+    float n01 = g.x;
+    float n11 = g.y;
+#else
     float n00 = blockySample(bCell);
     float n10 = blockySample(bCell + vec2(1.0, 0.0));
     float n01 = blockySample(bCell + vec2(0.0, 1.0));
     float n11 = blockySample(bCell + vec2(1.0, 1.0));
+#endif
     float b00 = float(n00 > cover);
     float b10 = float(n10 > cover);
     float b01 = float(n01 > cover);
@@ -93,6 +102,7 @@ float blockyShape(vec3 worldPos, vec3 dir, out float exitT) {
     float top = mix(0.84, 1.0, smoothstep(cover, cover + 0.22, nSmooth)) * cloudDepth();
     return blockyCorner(vec2(dEdge * BLOCKY_CELL, min(y, top - y)), BLOCKY_BEVEL);
 }
+#endif
 
 // How much of the sky the cells round a point cover, 0 to 1: one smooth read of the noise, for reads too far apart to
 // see single cells.
@@ -101,6 +111,7 @@ float blockyShare(vec2 worldXZ) {
     return smoothstep(cover - 0.01, cover + 0.10, texture2D(noisetex, (worldXZ + cloudWind()) / BLOCKY_CELL / 256.0).r);
 }
 
+#ifndef CLOUDS_NO_MARCH
 // How much cloud there is at a point of the world, 0 in clear air and 1 in a cloud, for reads stepSize blocks apart:
 // the reads toward the sun (lib/clouds/march.glsl) and the clouds seen in water. The shape is softened over the
 // spacing of the reads, so a read never meets a hard edge it would copy into the shading as a stripe; reads farther
@@ -119,4 +130,5 @@ float blockyDensity(vec3 worldPos, float detail, float stepSize) {
     }
     return density;
 }
+#endif
 #endif
