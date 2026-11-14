@@ -564,8 +564,9 @@ class BuiltinPackTest {
     }
 
     @Test
-    void theWearMovesWithTheClouds() throws Exception {
-        assertTrue(deferred2Source(Map.of()).contains("(worldPos.xz + cloudWind()) / 96.0"), "wear drifts with its cells");
+    void theBlockyCellsMoveWithTheWind() throws Exception {
+        // The solid shapes have no wear of their own any more; the cells they are built of drift with the wind.
+        assertTrue(deferred2Source(Map.of()).contains("(worldPos.xz + cloudWind()) / BLOCKY_CELL"), "cells drift with the wind");
     }
 
     @Test
