@@ -137,16 +137,20 @@ class BuiltinPackTest {
         }
     }
 
-    static String compositeSource(Map<String, String> options) throws Exception {
-        return compile(options).programs().stream().filter(p -> p.name().equals("composite")).findFirst().orElseThrow()
+    static String compositePassSource(String name, Map<String, String> options) throws Exception {
+        return compile(options).programs().stream().filter(p -> p.name().equals(name)).findFirst().orElseThrow()
             .fragmentSource();
+    }
+
+    static String compositeSource(Map<String, String> options) throws Exception {
+        return compositePassSource("composite", options);
     }
 
     @Test
     void screenAndWorldReflectionsCompileTogether() throws Exception {
-        assertTrue(compositeSource(Map.of()).contains("worldReflection("), "Screen + World traces the copy");
-        assertTrue(compositeSource(Map.of("REFLECTIONS", "2")).contains("worldReflection("), "World traces the copy");
-        assertFalse(compositeSource(Map.of("REFLECTIONS", "1")).contains("worldReflection("), "Screen does not");
+        assertTrue(compositePassSource("composite1", Map.of()).contains("worldReflection("), "Screen + World traces the copy");
+        assertTrue(compositePassSource("composite1", Map.of("REFLECTIONS", "2")).contains("worldReflection("), "World traces the copy");
+        assertFalse(compositePassSource("composite1", Map.of("REFLECTIONS", "1")).contains("worldReflection("), "Screen does not");
     }
 
     @Test
@@ -160,7 +164,7 @@ class BuiltinPackTest {
 
     @Test
     void worldHitsAreLitLikeTheBlockOnScreen() throws Exception {
-        String composite = compositeSource(Map.of());
+        String composite = compositePassSource("composite1", Map.of());
         assertTrue(composite.contains("lightLevels(face.light)"), "the stored lightmap read as the gbuffers read it");
         // Faces between two stored cells are never drawn, so their records are left from other frames: a ray only
         // meets a face coming from an open (or see-through) cell.
@@ -210,15 +214,20 @@ class BuiltinPackTest {
             .orElseThrow().fragmentSource();
     }
 
+    static String deferred2Source(Map<String, String> options) throws Exception {
+        return compile(options).deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
+            .orElseThrow().fragmentSource();
+    }
+
     @Test
     void theCloudsSitOnACurvedShellAndKeepTheirCallers() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of());
-        String deferred1 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+        String deferred2 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
             .orElseThrow().fragmentSource();
-        assertTrue(deferred1.contains("shellHits("), "clouds are found on the shell, not a plane");
-        assertTrue(deferred1.contains("isnan(cloudHeight)"), "a missing cloud height falls back");
-        assertTrue(deferred1.contains("noisetex"), "the noise comes from the texture");
-        assertFalse(deferred1.contains("cloudHash("), "no hashed noise any more");
+        assertTrue(deferred2.contains("shellHits("), "clouds are found on the shell, not a plane");
+        assertTrue(deferred2.contains("isnan(cloudHeight)"), "a missing cloud height falls back");
+        assertTrue(deferred2.contains("noisetex"), "the noise comes from the texture");
+        assertFalse(deferred2.contains("cloudHash("), "no hashed noise any more");
         String water = pack.gbufferPrograms().stream().filter(p -> p.programName().equals("gbuffers_water")).findFirst()
             .orElseThrow().fragmentSource();
         assertTrue(water.contains("cloudsInReflection("), "water still reflects the clouds");
@@ -226,31 +235,33 @@ class BuiltinPackTest {
 
     @Test
     void cloudsAreDrawnOverTerrainAsWellAsSky() throws Exception {
-        String withClouds = deferred1Source(Map.of());
-        assertTrue(withClouds.contains("cloudsTo(normalize(viewPos), length(viewPos))"), "land farther than the clouds is covered");
-        assertTrue(withClouds.contains("cloudsTo(dir)"), "and the sky");
-        assertFalse(deferred1Source(Map.of("CLOUDS", "1")).contains("cloudsTo("), "the game's clouds need none");
+        String withClouds = deferred2Source(Map.of());
+        assertTrue(withClouds.contains("cloudsTo(viewDir, sceneDist)"), "land farther than the clouds is covered");
+        assertTrue(withClouds.contains("cloudsTo(normalize(farView))"), "and the sky");
+        assertTrue(compile(Map.of("CLOUDS", "1")).deferredPrograms().stream().noneMatch(p -> p.name().equals("deferred2")),
+            "the game's clouds need none");
     }
 
     @Test
     void cloudsCoverWaterAndGlassFartherThanThem() throws Exception {
-        assertTrue(compositeSource(Map.of()).contains("cloudsTo(normalize(translucentPos), length(translucentPos))"),
+        assertTrue(compositePassSource("composite2", Map.of()).contains("cloudsTo(normalize(translucentPos), length(translucentPos))"),
             "seen from above, the cloud sheet covers the water and glass under it");
-        assertFalse(compositeSource(Map.of("CLOUDS", "1")).contains("cloudsTo("), "not with the game's clouds");
+        assertTrue(compile(Map.of("CLOUDS", "1")).programs().stream().noneMatch(p -> p.name().equals("composite2")),
+            "not with the game's clouds");
     }
 
     @Test
     void farCloudsAreShadedWithoutTheirFineDetail() throws Exception {
-        String deferred1 = deferred1Source(Map.of("CLOUDS", "2"));
-        assertTrue(deferred1.contains("softCover(at + toLight, footprint)"), "the light read fades detail as the cover does");
-        assertFalse(deferred1.contains("softCover(at + toLight, 0.0)"), "no full detail at every distance");
+        String deferred2 = deferred2Source(Map.of("CLOUDS", "2"));
+        assertTrue(deferred2.contains("softCover(at + toLight, footprint)"), "the light read fades detail as the cover does");
+        assertFalse(deferred2.contains("softCover(at + toLight, 0.0)"), "no full detail at every distance");
     }
 
     @Test
     void theCloudsMoveWithTheSmoothWorldClock() throws Exception {
-        String deferred1 = deferred1Source(Map.of());
-        assertTrue(deferred1.contains("afterglowWorldSeconds"), "smooth seconds, not whole ticks");
-        assertFalse(deferred1.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
+        String deferred2 = deferred2Source(Map.of());
+        assertTrue(deferred2.contains("afterglowWorldSeconds"), "smooth seconds, not whole ticks");
+        assertFalse(deferred2.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
     }
 
     /** The program that marches Cumulus where it is marched at low resolution. */
@@ -266,7 +277,7 @@ class BuiltinPackTest {
         assertTrue(cumulus.contains("cloudSunLightAt("), "light by height in the cloud");
         assertTrue(cumulus.contains("cloudLightning("), "lightning inside the clouds");
         assertTrue(cumulus.contains("thunderStrength"));
-        assertFalse(deferred1Source(Map.of()).contains("vec3 cloudLightning("), "Blocky has none");
+        assertFalse(deferred2Source(Map.of()).contains("vec3 cloudLightning("), "Blocky has none");
     }
 
     @Test
@@ -288,7 +299,7 @@ class BuiltinPackTest {
         assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_ground_img") && i.clear()),
             "found again every frame");
         assertTrue(cumulusMarchSource(Map.of()).contains("cloudWrap("));
-        assertFalse(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudWrap("), "no map, no wrap");
+        assertFalse(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudWrap("), "no map, no wrap");
     }
 
     @Test
@@ -315,7 +326,7 @@ class BuiltinPackTest {
     @Test
     void onlyCumulusSeesTheSunHigherUpItsClouds() throws Exception {
         // Blocky's sunset light was approved as it was: the sun by height is Cumulus's alone.
-        String blocky = deferred1Source(Map.of());
+        String blocky = deferred2Source(Map.of());
         assertTrue(blocky.contains("vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);"), "Blocky keeps the sun at its base");
         assertFalse(blocky.contains("vec3 sun = cloudSunLightAt("), "and not by height");
         assertTrue(cumulusMarchSource(Map.of()).contains("vec3 sun = cloudSunLightAt("), "Cumulus sees it by height");
@@ -327,7 +338,7 @@ class BuiltinPackTest {
         assertTrue(cumulus.contains("cumulusDensity("), "Cumulus shapes");
         assertTrue(cumulus.contains("marchClouds("), "marched like Blocky");
         assertTrue(cumulus.contains("CUMULUS_FAR"), "drawn as far as Cumulus Distance");
-        assertTrue(deferred1Source(Map.of()).contains("blockyDensity("), "Blocky is still the default");
+        assertTrue(deferred2Source(Map.of()).contains("blockyDensity("), "Blocky is still the default");
     }
 
     @Test
@@ -342,21 +353,21 @@ class BuiltinPackTest {
 
     @Test
     void cumulusWorksWithoutTheShadowPass() throws Exception {
-        String noShadows = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        String noShadows = deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
         assertTrue(noShadows.contains("cumulusNoise2D("), "2D noise without the baked volume");
         assertFalse(noShadows.contains("cloud_noise_sampler"), "no image without the shadow pass");
     }
 
     @Test
     void theMarchDithersWithBlueNoiseAndBlendsSlicesSmoothly() throws Exception {
-        String cumulus = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        String cumulus = deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
         assertTrue(cumulus.contains("float cloudDither(ivec2 pixel)"));
         assertTrue(cumulus.contains("fz * fz * (3.0 - 2.0 * fz)"), "slices blend smoothly");
     }
 
     @Test
     void cumulusTopsFadeAndTheVolumeIsLarger() throws Exception {
-        String cumulus = deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        String cumulus = deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
         assertTrue(cumulus.contains("1.0 - smoothstep(0.8, 1.0, h)"), "tops fade out");
         assertTrue(cumulus.contains("cumulusRegionRead("), "reads vary by region");
         ImageDirectives.Image volume = compile(Map.of("CLOUDS", "4")).images().images().stream()
@@ -381,7 +392,7 @@ class BuiltinPackTest {
         assertTrue(march.contains("marchMountainClouds("), "the low-res march lays the band");
         OptionKinds kinds = OptionKinds.parse(properties(), options().options());
         assertTrue(kinds.isMood("MOUNTAIN_CLOUDS"));
-        assertFalse(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("mountainDensity("),
+        assertFalse(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("mountainDensity("),
             "no ground map, no mountain clouds");
     }
 
@@ -408,19 +419,20 @@ class BuiltinPackTest {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),
             pack.passComputePrograms().get("deferred1").stream().map(PackCompiler.ComputeProgram::name).toList());
-        String deferred1 = deferred1Source(Map.of("CLOUDS", "4"));
-        assertTrue(deferred1.contains("cloudsUpsampled("), "deferred1 lays the history over the scene");
-        assertFalse(deferred1.contains("marchClouds("), "and no longer marches per pixel");
+        String deferred2 = deferred2Source(Map.of("CLOUDS", "4"));
+        assertTrue(deferred2.contains("cloudsUpsampled("), "deferred2 lays the history over the scene");
+        assertFalse(deferred2.contains("marchClouds("), "and no longer marches per pixel");
         assertTrue(pack.images().images().stream().filter(i -> i.name().startsWith("cloud_hist"))
             .allMatch(i -> !i.clear() && i.relative()), "history is kept and follows the screen");
         assertEquals(4, pack.images().images().stream().filter(i -> i.name().startsWith("cloud_hist")).count());
-        assertFalse(compositeSource(Map.of("CLOUDS", "4")).contains("marchClouds("), "water and glass read the history too");
+        assertFalse(compositePassSource("composite2", Map.of("CLOUDS", "4")).contains("marchClouds("),
+            "water and glass read the history too");
     }
 
     @Test
     void blockyAndTheFallbackStillMarchPerPixel() throws Exception {
-        assertTrue(deferred1Source(Map.of()).contains("marchClouds("), "Blocky");
-        assertTrue(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "no shadows");
+        assertTrue(deferred2Source(Map.of()).contains("marchClouds("), "Blocky");
+        assertTrue(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "no shadows");
         assertNull(compile(Map.of()).passComputePrograms().get("deferred1"), "Blocky has no cloud passes");
     }
 
@@ -436,7 +448,7 @@ class BuiltinPackTest {
             PackCompiler.CompiledPack plain = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
             assertNull(plain.gbufferError(), plain.gbufferError());
             assertTrue(plain.passComputePrograms().isEmpty());
-            assertTrue(plain.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+            assertTrue(plain.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
                 .orElseThrow().fragmentSource().contains("marchClouds("));
         }
     }
@@ -474,17 +486,17 @@ class BuiltinPackTest {
     @Test
     void cumulusDetailGivesWayToWideSteps() throws Exception {
         // Reads spaced wider than a feature average it instead of hitting or missing it (no banding when turning).
-        String cumulus = deferred1Source(Map.of("CLOUDS", "4"));
+        String cumulus = deferred2Source(Map.of("CLOUDS", "4"));
         assertTrue(cumulus.contains("float cumulusDensity(vec3 worldPos, float detail, float stepSize)"), "takes the spacing");
         assertTrue(cumulus.contains("cumulusDensity(p, detail, stepSize)"), "the march passes it through CLOUD_DENSITY");
     }
 
     @Test
     void blockyCloudsAreTheDefaultAndAreMarched() throws Exception {
-        String deferred1 = deferred1Source(Map.of());
-        assertTrue(deferred1.contains("blockyDensity("), "Blocky by default");
-        assertTrue(deferred1.contains("marchClouds("), "marched as a volume");
-        assertFalse(deferred1Source(Map.of("CLOUDS", "2")).contains("marchClouds("), "Soft is read once, not marched");
+        String deferred2 = deferred2Source(Map.of());
+        assertTrue(deferred2.contains("blockyDensity("), "Blocky by default");
+        assertTrue(deferred2.contains("marchClouds("), "marched as a volume");
+        assertFalse(deferred2Source(Map.of("CLOUDS", "2")).contains("marchClouds("), "Soft is read once, not marched");
     }
 
     @Test
@@ -517,18 +529,18 @@ class BuiltinPackTest {
     @Test
     void theMarchHasACappedNumberOfSteps() throws Exception {
         // A ray that grazes the layer crosses thousands of blocks of it: the step count is capped, not set by the length.
-        assertTrue(deferred1Source(Map.of("CLOUD_QUALITY", "4")).contains("min(2.0 * float(CLOUD_STEPS)"),
+        assertTrue(deferred2Source(Map.of("CLOUD_QUALITY", "4")).contains("min(2.0 * float(CLOUD_STEPS)"),
             "capped at twice the level's steps");
     }
 
     @Test
     void bothStylesShareTheCloudLight() throws Exception {
         for (String style : java.util.List.of("2", "3")) {
-            String deferred1 = deferred1Source(Map.of("CLOUDS", style));
-            assertTrue(deferred1.contains("cloudSunLight("), "sun light shared, style " + style);
-            assertTrue(deferred1.contains("cloudAfterglow("), "afterglow shared, style " + style);
+            String deferred2 = deferred2Source(Map.of("CLOUDS", style));
+            assertTrue(deferred2.contains("cloudSunLight("), "sun light shared, style " + style);
+            assertTrue(deferred2.contains("cloudAfterglow("), "afterglow shared, style " + style);
         }
-        assertTrue(deferred1Source(Map.of()).contains("scatterPhase("), "Blocky scatters light by angle");
+        assertTrue(deferred2Source(Map.of()).contains("scatterPhase("), "Blocky scatters light by angle");
     }
 
     @Test
@@ -542,18 +554,18 @@ class BuiltinPackTest {
 
     @Test
     void fromInsideTheLayerRaysLeaveThroughTheTopWhenTheyMissTheBottom() throws Exception {
-        assertTrue(deferred1Source(Map.of()).contains("b.x >= 0.0 ? b.x : t.x"), "no clear band just below level");
+        assertTrue(deferred2Source(Map.of()).contains("b.x >= 0.0 ? b.x : t.x"), "no clear band just below level");
     }
 
     @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
-        assertTrue(deferred1Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
+        assertTrue(deferred2Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
     }
 
     @Test
     void theWearMovesWithTheClouds() throws Exception {
-        assertTrue(deferred1Source(Map.of()).contains("(worldPos.xz + cloudWind()) / 96.0"), "wear drifts with its cells");
+        assertTrue(deferred2Source(Map.of()).contains("(worldPos.xz + cloudWind()) / 96.0"), "wear drifts with its cells");
     }
 
     @Test
@@ -584,7 +596,7 @@ class BuiltinPackTest {
     @Test
     void worksOutItsNoisyLightInAPassOfItsOwnOnlyWhenSomethingNeedsIt() throws Exception {
         java.util.List<String> high = compile(Map.of()).deferredPrograms().stream().map(p -> p.name()).toList();
-        assertEquals(java.util.List.of("deferred", "deferred1"), high);
+        assertEquals(java.util.List.of("deferred", "deferred1", "deferred2"), high);
         java.util.List<String> potato = compile(PackScreens.parse(properties()).profile("POTATO")).deferredPrograms().stream()
             .map(p -> p.name()).toList();
         assertEquals(java.util.List.of("deferred1"), potato);
@@ -630,10 +642,12 @@ class BuiltinPackTest {
     @Test
     void hasCompositesBloomAndFinal() throws Exception {
         java.util.List<String> names = compile(Map.of()).programs().stream().map(PackCompiler.CompiledProgram::name).toList();
-        assertTrue(names.containsAll(java.util.List.of("composite", "composite1", "composite2", "final")), names.toString());
+        assertTrue(names.containsAll(java.util.List.of("composite", "composite1", "composite2", "composite3",
+            "composite4", "composite5", "composite6", "composite7", "final")), names.toString());
         java.util.List<String> noBloom = compile(Map.of("BLOOM", "false")).programs().stream()
             .map(PackCompiler.CompiledProgram::name).toList();
-        assertFalse(noBloom.contains("composite1"), noBloom.toString());
+        assertFalse(noBloom.contains("composite5"), noBloom.toString());
+        assertFalse(noBloom.contains("composite6"), noBloom.toString());
     }
 
     static final java.util.List<String> PRESETS = java.util.List.of("POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA");
@@ -765,8 +779,8 @@ class BuiltinPackTest {
 
     @Test
     void mipmapsOnlyWhereALevelIsRead() throws Exception {
-        assertEquals(java.util.List.of("composite1", "composite3"), programsWantingMips(Map.of()));
-        assertEquals(java.util.List.of("composite3"), programsWantingMips(Map.of("BLOOM", "false")));
+        assertEquals(java.util.List.of("composite5", "composite7"), programsWantingMips(Map.of()));
+        assertEquals(java.util.List.of("composite7"), programsWantingMips(Map.of("BLOOM", "false")));
         assertEquals(java.util.List.of(), programsWantingMips(Map.of("BLOOM", "false", "AUTO_EXPOSURE", "false")));
     }
 

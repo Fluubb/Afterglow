@@ -1,6 +1,7 @@
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/encode.glsl"
+#include "/lib/view.glsl"
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;
@@ -8,15 +9,7 @@ uniform sampler2D depthtex0;
 #include "/lib/lighting.glsl"
 #include "/lib/fog.glsl"
 #include "/lib/rain.glsl"
-#if CLOUDS >= 2
-#include "/lib/clouds.glsl"
-#endif
 varying vec2 texcoord;
-
-vec3 viewPosition(vec2 uv, float depth) {
-    vec4 p = gbufferProjectionInverse * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
-    return p.xyz / p.w;
-}
 
 #if AO_SAMPLES > 0 || (defined SHADOWS && SHADOW_TAPS > 1)
 #define SMOOTHED
@@ -25,34 +18,37 @@ vec3 viewPosition(vec2 uv, float depth) {
 // neither bleeds across an edge.
 uniform sampler2D colortex6;
 
-float linearDepth(float depth) {
-    float z = depth * 2.0 - 1.0;
-    return -(gbufferProjectionInverse[2].z * z + gbufferProjectionInverse[3].z)
-        / (gbufferProjectionInverse[2].w * z + gbufferProjectionInverse[3].w);
-}
-
 // Ambient occlusion in x, the share of sunlight in y.
 vec2 smoothedLight(float depth, vec3 normal) {
-    vec2 px = 1.0 / vec2(viewWidth, viewHeight);
+    ivec2 pxCoord = ivec2(gl_FragCoord.xy);
+    ivec2 limit = ivec2(int(viewWidth) - 1, int(viewHeight) - 1);
     float centre = linearDepth(depth);
-    vec2 sum = vec2(0.0);
-    float weights = 0.0;
+    float depthScale = 8.0 / (1.0 + centre * 0.05);
+    vec2 sum = texelFetch(colortex6, pxCoord, 0).rb;
+    float weights = 1.0;
     for (int y = -2; y < 2; y++) {
         for (int x = -2; x < 2; x++) {
-            vec2 uv = texcoord + vec2(float(x), float(y)) * px;
-            float facing = max(dot(decodeNormal(texture2D(colortex1, uv).rg), normal), 0.0);
-            float w = facing * facing / (1.0 + abs(linearDepth(texture2D(depthtex0, uv).r) - centre) * 8.0 / (1.0 + centre * 0.05));
-            sum += texture2D(colortex6, uv).rb * w;
+            if (x == 0 && y == 0) {
+                continue;
+            }
+            ivec2 q = clamp(pxCoord + ivec2(x, y), ivec2(0), limit);
+            float facing = max(dot(decodeNormal(texelFetch(colortex1, q, 0).rg), normal), 0.0);
+            float w = facing * facing / (1.0 + abs(linearDepth(texelFetch(depthtex0, q, 0).r) - centre) * depthScale);
+            sum += texelFetch(colortex6, q, 0).rb * w;
             weights += w;
         }
     }
-    return weights > 0.0 ? sum / weights : texture2D(colortex6, texcoord).rb;
+    return sum / weights;
 }
 #endif
 
 // colortex5 keeps the picture as it is before the water is drawn: composite reads it for what shows through the
 // water, bent by refraction from above and by the surface's window from below.
+#ifdef CLOUDS_IN_DEFERRED2
+/* DRAWBUFFERS:0 */
+#else
 /* DRAWBUFFERS:05 */
+#endif
 void main() {
     vec3 color = texture2D(colortex0, texcoord).rgb;
     vec4 material = texture2D(colortex2, texcoord);
@@ -99,15 +95,6 @@ void main() {
             color = mix(color, sky, fresnel * (wet * 0.3 + puddle * 0.7));
         }
         color = applyFog(color, viewPos, data.a);
-#if CLOUDS >= 2
-        // Clouds nearer than the land (far hills under a low layer, everything below when flying above it) cover it.
-#ifdef CLOUDS_FROM_HISTORY
-        vec4 clouds = cloudsUpsampled(texcoord, length(viewPos));
-#else
-        vec4 clouds = cloudsTo(normalize(viewPos), length(viewPos));
-#endif
-        color = color * (1.0 - clouds.a) + clouds.rgb;
-#endif
     }
     else if (depth >= 1.0) {
         vec3 dir = normalize(viewPosition(texcoord, 1.0));
@@ -117,14 +104,9 @@ void main() {
         if (dot(dir, normalize(upPosition)) < 0.1 && all(lessThan(abs(color - fogColor), vec3(0.002)))) {
             color = skyColor(dir) * agSkyStrength;
         }
-#if CLOUDS >= 2 && defined CLOUDS_FROM_HISTORY
-        vec4 clouds = cloudsUpsampled(texcoord, 1e9);
-        color = color * (1.0 - clouds.a) + clouds.rgb;
-#elif CLOUDS >= 2
-        vec4 clouds = cloudsTo(dir);
-        color = color * (1.0 - clouds.a) + clouds.rgb;
-#endif
     }
     gl_FragData[0] = vec4(color, 1.0);
+#ifndef CLOUDS_IN_DEFERRED2
     gl_FragData[1] = vec4(color, 1.0);
+#endif
 }

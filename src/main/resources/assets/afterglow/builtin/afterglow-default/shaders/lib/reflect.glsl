@@ -23,15 +23,34 @@ float waterFresnel(vec3 viewDir, vec3 normal) {
 }
 
 // The sky seen in a direction (view space), with the sun and Afterglow's clouds in it, dimmed where little sky light
-// reaches.
-vec3 reflectedSky(vec3 dir, float skyLight) {
-    vec3 sky = skyColor(dir) * agSkyStrength + sunSeen(dir);
+// reaches, reusing precomputed cloud base tint.
+vec3 reflectedSkyBase(vec3 dir, float skyLight, vec3 cloudBaseTint) {
+    vec3 rawSky = skyColor(dir);
+    vec3 sky = rawSky * agSkyStrength + sunSeen(dir);
 #if CLOUDS >= 2
-    vec4 clouds = cloudsInReflection(dir);
+    vec4 clouds = cloudsInReflectionBase(dir, cloudBaseTint, rawSky);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;
 #endif
     // Water under an overhang or by a cliff (its sky light a level or two short of full) sees the cover overhead,
     // not open sky, in much of its reflection: it shows less of the sky.
     return sky * smoothstep(0.0, 0.6, skyLight) * (0.4 + 0.6 * pow(skyLight, 6.0));
+}
+
+// The sky seen in a direction (view space), with the sun and Afterglow's clouds in it, dimmed where little sky light
+// reaches, reusing a precomputed skyAmbient().
+vec3 reflectedSkyWith(vec3 dir, float skyLight, vec3 skyAmb) {
+    vec3 rawSky = skyColor(dir);
+    vec3 sky = rawSky * agSkyStrength + sunSeen(dir);
+#if CLOUDS >= 2
+    vec4 clouds = cloudsInReflectionWith(dir, skyAmb, rawSky);
+    sky = sky * (1.0 - clouds.a) + clouds.rgb;
+#endif
+    // Water under an overhang or by a cliff (its sky light a level or two short of full) sees the cover overhead,
+    // not open sky, in much of its reflection: it shows less of the sky.
+    return sky * smoothstep(0.0, 0.6, skyLight) * (0.4 + 0.6 * pow(skyLight, 6.0));
+}
+
+vec3 reflectedSky(vec3 dir, float skyLight) {
+    return reflectedSkyWith(dir, skyLight, skyAmbient());
 }
 #endif

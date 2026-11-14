@@ -22,28 +22,35 @@ const ivec3 workGroups = ivec3(16, 12, 16);
 layout(rgba32ui) uniform uimage3D light_list_img;
 
 shared uint best[4];
+shared bool groupKnown;
 
 void main() {
     if (gl_LocalInvocationIndex < 4u) {
         best[gl_LocalInvocationIndex] = 0u;
     }
+    if (gl_LocalInvocationIndex == 0u) {
+        groupKnown = cellKnown(cellOf(ivec3(gl_WorkGroupID) * 8, windowStart(cameraPositionInt)));
+    }
     barrier();
+    if (!groupKnown) {
+        if (gl_LocalInvocationIndex == 0u) {
+            imageStore(light_list_img, ivec3(gl_WorkGroupID), uvec4(0u));
+        }
+        return;
+    }
     ivec3 texel = ivec3(gl_GlobalInvocationID);
-    ivec3 cell = cellOf(texel, windowStart(cameraPositionInt));
-    if (cellKnown(cell)) {
-        uint block = blockAt(cell);
-        uint emission = (block >> 8) & 0xFu;
-        if (emission > 0u) {
-            // Brightest first, then by place: emission in the top bits, so the largest keys win the four places.
-            uint entry = blockLightEntry(ivec3(gl_LocalInvocationID), emission, block & 0xFFu);
-            for (int i = 0; i < 4; i++) {
-                uint was = atomicMax(best[i], entry);
-                if (was == 0u || was == entry) {
-                    break;
-                }
-                // A brighter entry took this place: carry the one it pushed out to the next.
-                entry = min(was, entry);
+    uint block = texelFetch(blocks_sampler, texel, 0).r;
+    uint emission = (block >> 8) & 0xFu;
+    if (emission > 0u) {
+        // Brightest first, then by place: emission in the top bits, so the largest keys win the four places.
+        uint entry = blockLightEntry(ivec3(gl_LocalInvocationID), emission, block & 0xFFu);
+        for (int i = 0; i < 4; i++) {
+            uint was = atomicMax(best[i], entry);
+            if (was == 0u || was == entry) {
+                break;
             }
+            // A brighter entry took this place: carry the one it pushed out to the next.
+            entry = min(was, entry);
         }
     }
     barrier();

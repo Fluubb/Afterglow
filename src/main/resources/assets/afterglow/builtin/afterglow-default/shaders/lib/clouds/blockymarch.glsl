@@ -36,19 +36,18 @@ const float BLOCKY_FAR = 4000.0;
 // its colour from the sky behind the cloud (sky), a little lighter and nearer the cloud's own light than it, so the
 // shaded bases and sides sit in the sky instead of standing grey against it. distant (0..1) is how far into the
 // distance fog the cloud is: there the reads toward the sun are left out.
-vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant, vec3 sky) {
+vec3 blockyLightPrecomputed(vec3 worldPos, vec3 toSun, float distant, float fwdGlow, vec3 sun, vec3 skyAmbientCol,
+        vec3 sky, vec3 afterglowCol) {
     float v = CLOUD_HEIGHT_IN(worldPos);
     float form = mix(0.18, 1.0, pow(v, 0.8));
     float open = 0.75;
     if (distant < 1.0) {
         open = mix(exp(-0.45 * cloudDepthToSun(worldPos, toSun)), open, distant);
     }
-    float c = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
-    float s = form * mix(0.4, 1.0, open) + 0.25 * open * c * c * c * c;
-    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+    float s = form * mix(0.4, 1.0, open) + open * fwdGlow;
     vec3 lit = sun * (0.07 + 0.42 * s)
         // The sky lights the tops more than the bases.
-        + cloudSkyLight() * mix(0.75, 1.15, v) * (1.0 - 0.25 * rainStrength);
+        + skyAmbientCol * mix(0.75, 1.15, v);
     // Once the sun is down the sky is brighter than the light left on the cloud: the cloud's light is then no less
     // than the sky's in any colour, or the cloud would be a dark shape with a darker rim against the dusk.
     lit = max(lit, sky * 1.12);
@@ -56,7 +55,16 @@ vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant, vec3 sk
     vec3 shade = mix(sky, lit, 0.35) * 1.12;
     return mix(shade, lit, smoothstep(0.1, 0.75, s))
         // The afterglow burns most on the bases, on what faces the sun; the rim keeps some, so it is not left dark.
-        + cloudAfterglow(viewDir) * mix(1.0, 0.45, v) * 1.2 * (0.4 + 0.6 * open);
+        + afterglowCol * mix(1.0, 0.45, v) * (0.4 + 0.6 * open);
+}
+
+vec3 blockyLight(vec3 viewDir, vec3 worldPos, vec3 toSun, float distant, vec3 sky) {
+    float c = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
+    float fwdGlow = 0.25 * c * c * c * c;
+    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+    vec3 skyAmbientCol = cloudSkyLight() * (1.0 - 0.25 * rainStrength);
+    vec3 afterglowCol = cloudAfterglow(viewDir) * 1.2;
+    return blockyLightPrecomputed(worldPos, toSun, distant, fwdGlow, sun, skyAmbientCol, sky, afterglowCol);
 }
 
 // The Blocky clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short
@@ -68,6 +76,11 @@ vec4 marchBlocky(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
     }
     vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
     vec3 sky = skyColor(viewDir) * agSkyStrength;
+    float c = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
+    float fwdGlow = 0.25 * c * c * c * c;
+    vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
+    vec3 skyAmbientCol = cloudSkyLight() * (1.0 - 0.25 * rainStrength);
+    vec3 afterglowCol = cloudAfterglow(viewDir) * 1.2;
     // How many blocks one pixel spans, per block of distance.
     float pixel = 2.0 / viewHeight / gbufferProjection[1][1];
     float sigma = CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
@@ -97,7 +110,8 @@ vec4 marchBlocky(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         float ds = min(max(BLOCKY_IN_STEP * (1.0 + t / 600.0), 2.0 * w), end - t);
         float stepT = exp(-sigma * density * ds);
         if (lit % BLOCKY_LIGHT_EVERY == 0) {
-            S = blockyLight(viewDir, p, toSun, smoothstep(400.0, 1000.0, t), sky);
+            S = blockyLightPrecomputed(p, toSun, smoothstep(400.0, 1000.0, t), fwdGlow, sun, skyAmbientCol, sky,
+                afterglowCol);
         }
         lit++;
         color += T * S * (1.0 - stepT);

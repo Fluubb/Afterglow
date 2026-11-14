@@ -111,11 +111,16 @@ vec3 cloudSunLight() {
     return cloudSunLightAt(0.0);
 }
 
+// The light of the open sky on the clouds, given precomputed skyAmbient().
+vec3 cloudSkyLightWith(vec3 amb) {
+    vec3 skyLight = amb * agSkyStrength;
+    return mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.25 + 0.6 * goldenHour());
+}
+
 // The light of the open sky on the clouds, with most of its blue greyed out: blue under an orange-lit cloud reads as
 // purple.
 vec3 cloudSkyLight() {
-    vec3 skyLight = skyAmbient() * agSkyStrength;
-    return mix(skyLight, vec3(dot(skyLight, vec3(0.2126, 0.7152, 0.0722))), 0.25 + 0.6 * goldenHour());
+    return cloudSkyLightWith(skyAmbient());
 }
 
 // The afterglow: once the sun is below the horizon its last red light still reaches the clouds, from beneath. Their
@@ -133,19 +138,27 @@ vec3 cloudAfterglow(vec3 viewDir) {
 
 // The light on the shaded bases of clouds with depth, which is what the player mostly sees of them from below:
 // for views of the clouds that are not marched (water). Rain greys it as it does the march.
+vec3 cloudBaseLightWith(vec3 amb) {
+    return cloudSunLight() * 0.3 * (1.0 - 0.7 * rainStrength) + cloudSkyLightWith(amb) * 0.5 * (1.0 - 0.25 * rainStrength);
+}
+
 vec3 cloudBaseLight() {
-    return cloudSunLight() * 0.3 * (1.0 - 0.7 * rainStrength) + cloudSkyLight() * 0.5 * (1.0 - 0.25 * rainStrength);
+    return cloudBaseLightWith(skyAmbient());
 }
 
 // The haze between the eye and a cloud d blocks away, laid over the cloud's premultiplied colour and cover: the same
 // air as the land's haze (thinner along the climb to the clouds), so far clouds melt into the sky as far land does,
 // without the land's fade at the edge of the loaded world. Cumulus keeps only the thin haze: it fades out over the
 // distance its Cumulus Distance option sets (CLOUD_FAR_FADE), so far towers stay in sight as far as that reaches.
-vec3 cloudHaze(vec3 premultiplied, float alpha, vec3 viewDir, float d) {
+vec3 cloudHazeFromSky(vec3 premultiplied, float alpha, vec3 viewDir, float d, vec3 rawSky) {
     float amount = 1.0 - exp(-d * 0.00045 * agFogDensity * (1.0 + 6.0 * rainStrength));
 #if CLOUDS != 4
     amount = max(amount, hazeAmount(viewDir * d));
 #endif
-    return premultiplied * (1.0 - amount) + hazeColorTo(viewDir) * alpha * amount;
+    return premultiplied * (1.0 - amount) + hazeColorFromSky(viewDir, fogOpen(-1.0), rawSky) * alpha * amount;
+}
+
+vec3 cloudHaze(vec3 premultiplied, float alpha, vec3 viewDir, float d) {
+    return cloudHazeFromSky(premultiplied, alpha, viewDir, d, skyColor(viewDir));
 }
 #endif
