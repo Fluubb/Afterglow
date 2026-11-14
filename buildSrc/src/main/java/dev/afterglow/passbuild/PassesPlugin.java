@@ -252,6 +252,10 @@ public class PassesPlugin implements Plugin<Project> {
                     if (!variant.isEmpty()) {
                         command.add("-D");
                         command.add(PassesConfig.Entry.macro(variant) + "=1");
+                        // A variant is there to use what the profile does not promise; core's PassFixturesTest
+                        // checks that the base build needs none of it.
+                        command.add("-warnings-disable");
+                        command.add("41012");
                     }
                     Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
                     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();

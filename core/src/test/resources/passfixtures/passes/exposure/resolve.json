@@ -1,0 +1,66 @@
+{
+  "entry": "main",
+  "workgroup": [
+    1,
+    1,
+    1
+  ],
+  "bindings": [
+    {
+      "binding": 0,
+      "name": "frame",
+      "kind": "uniform_buffer"
+    },
+    {
+      "binding": 1,
+      "name": "bins",
+      "kind": "storage_buffer"
+    },
+    {
+      "binding": 2,
+      "name": "exposure",
+      "kind": "storage_image"
+    }
+  ],
+  "constants": [
+    {
+      "id": 0,
+      "name": "DIMENSION",
+      "default": 0
+    }
+  ],
+  "pushConstantSize": 0,
+  "capabilities": [],
+  "frame": [
+    {
+      "name": "viewSize",
+      "offset": 0,
+      "size": 16
+    },
+    {
+      "name": "exposureMix",
+      "offset": 16,
+      "size": 16
+    },
+    {
+      "name": "frameTime",
+      "offset": 32,
+      "size": 4
+    },
+    {
+      "name": "exposureDarken",
+      "offset": 36,
+      "size": 4
+    },
+    {
+      "name": "sunHeight",
+      "offset": 40,
+      "size": 4
+    },
+    {
+      "name": "twilight",
+      "offset": 44,
+      "size": 4
+    }
+  ]
+}
