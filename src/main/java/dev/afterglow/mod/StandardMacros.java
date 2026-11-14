@@ -1,7 +1,6 @@
 package dev.afterglow.mod;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import dev.afterglow.core.RenderStage;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -15,10 +14,7 @@ final class StandardMacros {
     static Map<String, String> build(AfterglowConfig config, boolean customImages) {
         Map<String, String> macros = new LinkedHashMap<>();
         macros.put("MC_VERSION", String.valueOf(versionNumber(SharedConstants.getCurrentVersion().name())));
-        macros.put("MC_GL_VERSION", "450");
-        macros.put("MC_GLSL_VERSION", "450");
-        macros.put("MC_RENDER_QUALITY", "1.0");
-        macros.put("MC_SHADOW_QUALITY", "1.0");
+        macros.putAll(dev.afterglow.core.FixedMacros.build());
 
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         macros.put(os.contains("win") ? "MC_OS_WINDOWS" : os.contains("mac") ? "MC_OS_MAC"
@@ -28,7 +24,6 @@ final class StandardMacros {
             macros.put(macro, "");
         }
 
-        macros.putAll(RenderStage.macros());
         GameReadings.biomeNumbers().forEach((name, number) -> macros.put("BIOME_" + name, String.valueOf(number)));
 
         macros.putAll(dev.afterglow.core.IrisFeatures.macros(customImages));

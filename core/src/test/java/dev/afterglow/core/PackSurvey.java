@@ -22,7 +22,9 @@ import org.junit.jupiter.api.Test;
  *
  * Runs only when AFTERGLOW_SURVEY_PACK names a pack folder or zip:
  *   AFTERGLOW_SURVEY_PACK=run/shaderpacks/Pack.zip ./gradlew :core:test --tests '*PackSurvey*' --rerun
- * Optional: AFTERGLOW_SURVEY_OPTIONS="NAME=value,OTHER=value", AFTERGLOW_SURVEY_DIMENSION, AFTERGLOW_SURVEY_OUT.
+ * Optional: AFTERGLOW_SURVEY_OPTIONS="NAME=value,OTHER=value", AFTERGLOW_SURVEY_DIMENSION, AFTERGLOW_SURVEY_OUT,
+ * AFTERGLOW_SURVEY_IRIS=false (read the pack as a device without the pack's own images does), and
+ * AFTERGLOW_SURVEY_DUMP=folder (write each program there as the rewriter gets it).
  */
 class PackSurvey {
     private static final Pattern POST = Pattern.compile("(composite|deferred)\\d*|final");
@@ -57,13 +59,12 @@ class PackSurvey {
         }
         Map<String, String> macros = new LinkedHashMap<>();
         macros.put("MC_VERSION", "260300");
-        macros.put("MC_GL_VERSION", "450");
-        macros.put("MC_GLSL_VERSION", "450");
-        macros.put("MC_RENDER_QUALITY", "1.0");
-        macros.put("MC_SHADOW_QUALITY", "1.0");
+        macros.putAll(FixedMacros.build());
         macros.put("MC_OS_WINDOWS", "");
         macros.put("MC_GL_VENDOR_NVIDIA", "");
-        macros.putAll(RenderStage.macros());
+        // As on a Vulkan device that can hold a pack's images, where Afterglow presents itself as Iris;
+        // AFTERGLOW_SURVEY_IRIS=false surveys the pack as other devices read it.
+        macros.putAll(IrisFeatures.macros(!env("AFTERGLOW_SURVEY_IRIS", "true").equals("false")));
         String defines = PackCompiler.macroDefines(macros);
 
         StringBuilder report = new StringBuilder();
@@ -76,19 +77,27 @@ class PackSurvey {
         try (PackFiles files = PackFiles.open(pack); ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
             Map<String, String> sources = new LinkedHashMap<>();
-            for (String path : files.listFiles()) {
-                if (path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")) {
-                    sources.put(path, files.read(path).orElse(""));
-                }
+            java.util.Set<String> sourcePaths = PackSources.paths(files);
+            for (String path : sourcePaths) {
+                sources.put(path, files.read(path).orElse(""));
             }
             PackOptions options = PackOptions.discover(sources, files.read("shaders/shaders.properties").orElse(null));
             PackOptions.Checked checked = options.check(overrides);
-            files.setTransform((path, text) ->
-                path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")
-                    ? options.apply(text, checked.accepted()) : text);
+            files.setTransform((path, text) -> sourcePaths.contains(path) ? options.apply(text, checked.accepted()) : text);
             String folder = DimensionFolders.parse(files.read("shaders/dimension.properties").orElse(null))
                 .folderFor(dimension).orElse("");
             long optionNanos = System.nanoTime() - start;
+            // The programs the pack switches off itself (program.<name>.enabled) are not its blockers.
+            ProgramSwitches switches = ProgramSwitches.NONE;
+            String properties = files.read("shaders/shaders.properties").orElse(null);
+            if (properties != null) {
+                MacroTable table = new MacroTable(macros);
+                options.macroValues(checked.accepted()).forEach(table::define);
+                java.util.Set<String> defined = new java.util.HashSet<>(macros.keySet());
+                defined.addAll(options.macroValues(checked.accepted()).keySet());
+                switches = ProgramSwitches.parse(Preprocessor.process(properties, table, "shaders/shaders.properties").text(), defined);
+            }
+            List<String> switchedOff = new ArrayList<>();
 
             TreeSet<String> names = new TreeSet<>();
             String inFolder = "shaders/" + folder + "/";
@@ -107,6 +116,10 @@ class PackSurvey {
                 boolean gbuffer = ProgramSelector.GBUFFER_NAMES.contains(name) || name.equals("shadow");
                 if (!post && !gbuffer) {
                     notLoaded.add(name);
+                    continue;
+                }
+                if (switches.isDisabled(files.read("shaders/" + folder + "/" + name + ".fsh").isPresent() ? folder : "", name)) {
+                    switchedOff.add(name);
                     continue;
                 }
                 int before = totalFailures();
@@ -134,6 +147,8 @@ class PackSurvey {
             report.append("\nPrograms with nothing stopping them (").append(clean.size()).append("): ").append(clean).append("\n");
             report.append("Programs Afterglow does not load at all (").append(notLoaded.size()).append("): ")
                 .append(notLoaded).append("\n");
+            report.append("Programs the pack switches off itself (").append(switchedOff.size()).append("): ")
+                .append(switchedOff).append("\n");
             report.append("\nCauses, by how many programs each stops:\n");
             causes.entrySet().stream()
                 .sorted((a, b) -> b.getValue().programs.size() - a.getValue().programs.size())
@@ -145,6 +160,8 @@ class PackSurvey {
             report.append("\nPreprocessor warnings (").append(warnings.size()).append(")");
             warnings.stream().limit(40).forEach(w -> report.append("\n  ").append(w));
             report.append("\n");
+            files.setTransform(null);
+            asTheModLoadsIt(pack, files, dimension, overrides, macros, validator, report);
         }
         Path out = Path.of(env("AFTERGLOW_SURVEY_OUT", "build/pack-survey.txt"));
         if (out.getParent() != null) {
@@ -152,6 +169,64 @@ class PackSurvey {
         }
         Files.writeString(out, report.toString(), StandardCharsets.UTF_8);
         System.out.println(report);
+    }
+
+    /**
+     * The pack read and compiled whole, as the mod does it: whether it loads, which program draws what, and the
+     * stages it runs without. The survey above compiles each program alone, so it shows blockers this hides (the
+     * mod stops at the first) and hides what only shows between programs.
+     */
+    private static void asTheModLoadsIt(Path pack, PackFiles files, String dimension, Map<String, String> overrides,
+                                        Map<String, String> macros, ShadercValidator validator, StringBuilder report) {
+        report.append("\nAs the mod loads it:\n");
+        try {
+            ShaderPack loaded = ShaderPackLoader.load(pack.getFileName().toString(), files,
+                new LoadContext(dimension, overrides, macros));
+            PackCompiler.CompiledPack compiled = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            report.append("  It loads.\n");
+            Map<String, List<String>> kinds = new LinkedHashMap<>();
+            for (PackCompiler.GbufferProgram program : compiled.gbufferPrograms()) {
+                kinds.computeIfAbsent(program.programName(), k -> new ArrayList<>()).add(program.kind().name().toLowerCase());
+            }
+            report.append("  Geometry programs: ").append(kinds.isEmpty() ? "none" : kinds).append("\n");
+            report.append("  Shadow program: ").append(compiled.shadowProgram() != null ? "yes"
+                : loaded.shadowProgram() == null ? "the pack has none here" : "NOT USED").append("\n");
+            report.append("  Full-screen programs: ").append(names(compiled.beginFragmentPrograms())).append(names(compiled.preparePrograms()))
+                .append(names(compiled.deferredPrograms())).append(names(compiled.programs())).append("\n");
+            List<String> compute = new ArrayList<>();
+            compiled.setupPrograms().forEach(c -> compute.add(c.name()));
+            compiled.beginPrograms().forEach(c -> compute.add(c.name()));
+            compiled.computePrograms().forEach(c -> compute.add(c.name()));
+            compiled.passComputePrograms().values().forEach(l -> l.forEach(c -> compute.add(c.name())));
+            report.append("  Compute programs: ").append(compute).append("\n");
+            Map<String, String> errors = new LinkedHashMap<>();
+            errors.put("geometry programs", compiled.gbufferError());
+            errors.put("shadow", compiled.shadowError());
+            errors.put("shadowcomp", compiled.computeError());
+            errors.put("begin", compiled.beginError());
+            errors.put("pass compute", compiled.passComputeError());
+            errors.put("prepare", compiled.prepareError());
+            errors.put("setup", compiled.setupError());
+            errors.put("fragment shadowcomp", compiled.shadowcompFragmentError());
+            errors.forEach((what, error) -> {
+                if (error != null) {
+                    report.append("  RUNS WITHOUT its ").append(what).append(": ").append(error).append("\n");
+                }
+            });
+            report.append("  Warnings (").append(compiled.warnings().size()).append("):\n");
+            compiled.warnings().stream().limit(60).forEach(w -> report.append("    ").append(w).append("\n"));
+        } catch (PackException e) {
+            report.append("  IT DOES NOT LOAD: ").append(e.getMessage()).append("\n");
+        } catch (Exception e) {
+            report.append("  LOADING CRASHED: ").append(e).append("\n");
+            for (int i = 0; i < Math.min(6, e.getStackTrace().length); i++) {
+                report.append("    at ").append(e.getStackTrace()[i]).append("\n");
+            }
+        }
+    }
+
+    private static List<String> names(List<PackCompiler.CompiledProgram> programs) {
+        return programs.stream().map(PackCompiler.CompiledProgram::name).toList();
     }
 
     private static String env(String name, String fallback) {
@@ -188,6 +263,12 @@ class PackSurvey {
             ResolvedSource resolved = IncludeResolver.resolve(files, path);
             Preprocessor.Result result = Preprocessor.process(resolved.text(), new MacroTable(macros), path);
             warnings.addAll(result.warnings());
+            String dump = env("AFTERGLOW_SURVEY_DUMP", "");
+            if (!dump.isEmpty()) {
+                // Each program as the rewriter gets it: includes expanded, conditionals evaluated.
+                Files.createDirectories(Path.of(dump));
+                Files.writeString(Path.of(dump, path.replace('/', '_')), result.text(), StandardCharsets.UTF_8);
+            }
             return new ResolvedSource(result.text(), resolved.origins());
         } catch (PackException e) {
             fail(program, "reading: " + e.getMessage(), path);

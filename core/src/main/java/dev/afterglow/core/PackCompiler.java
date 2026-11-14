@@ -808,7 +808,8 @@ public final class PackCompiler {
                     throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
                         fragmentFile, 0);
                 }
-                if (slot == SamplerNames.UNSUPPORTED) {
+                // Black is what `specular` reads from a resource pack without specular maps: nothing to warn of.
+                if (slot == SamplerNames.UNSUPPORTED && !sampler.equals("specular")) {
                     String warning = program.name() + " samples " + sampler + ", which Afterglow does not provide; it reads as black";
                     if (!warnings.contains(warning)) {
                         warnings.add(warning);
