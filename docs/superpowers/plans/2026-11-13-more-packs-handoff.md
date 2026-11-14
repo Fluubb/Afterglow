@@ -1,21 +1,15 @@
 # More shader packs: where the work stands (2026-11-13)
 
 Task: make more published packs run, starting from what stops Photon and others. This is a handoff note for the
-next session; delete it when the work is merged.
+next session. The work in "Done" is merged; "Still to do" is not started.
 
 ## State of the branch
 
-Everything below is committed on `ccr-19d2a842-ddwv6a` (the same commits as `ccr-78b37613-gigvmn`). After these
-changes the core suite was run to the end: 667 tests, 1 failing (`BuiltinPackTest.theWearMovesWithTheClouds`,
-which fails on the untouched branch too). Two tests in `GbufferSamplersTest` expected the old behaviour (a warning
-for `specular`, `colortex0` refused in a geometry program) and were rewritten for the new one. The mod compiles
-(`./gradlew compileJava`). Nothing here has been seen in the game.
-
-First things to do next session:
-
-1. Write unit tests for the remaining items in "Done" (GlslRewriterTest, PackOptionsTest, CustomUniformsTest,
-   PassDirectivesTest); only `normals` / `specular` and `gcolor` / `colortex0` have one so far.
-2. Update README's "Trying real packs".
+Merged into `main` on 2026-11-25 (first merged with the Cumulus cluster work on `ccr-496507b4-luzh9o` on
+2026-11-14; only this work went to `main`). Every item under "Done" has a unit test (GlslRewriterTest,
+GbufferRewriteTest, PassDirectivesTest, CustomUniformsTest, PackOptionsTest); where each surveyed pack stands is in
+CLAUDE.md, "Status with published packs". The packs were not surveyed again after the merge, and nothing here has
+been seen in the game. "Done" is kept as the record; "Still to do" is the next work.
 
 ## Setting up a fresh cloud session
 

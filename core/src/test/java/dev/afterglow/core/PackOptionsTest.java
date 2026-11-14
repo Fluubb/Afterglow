@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
 
 class PackOptionsTest {
@@ -173,5 +176,24 @@ class PackOptionsTest {
         assertTrue(report.contains("SHADOW_QUALITY = -1   (default 2; allowed: -1 0 1 2 3 4 5)"), report);
         assertTrue(report.contains("BLOOM = true   (default true; allowed: true false)"), report);
         assertTrue(PackOptions.NONE.options().isEmpty());
+    }
+
+    @Test
+    void optionsAreFoundAndSetInIncludedFilesOfAnyName(@TempDir Path tmp) throws Exception {
+        // Sildur's keeps its options in `shaders.settings`, which only an #include marks as source.
+        Files.createDirectories(tmp.resolve("shaders/lib"));
+        Files.writeString(tmp.resolve("shaders/final.fsh"), "#include \"/shaders.settings\"\nvoid main() { gl_FragData[0] = vec4(GLOW); }\n");
+        Files.writeString(tmp.resolve("shaders/final.vsh"), "void main() { gl_Position = ftransform(); }\n");
+        Files.writeString(tmp.resolve("shaders/shaders.settings"), "#define GLOW 1 //[0 1 2]\n#include \"lib/more.inc\"\n");
+        Files.writeString(tmp.resolve("shaders/lib/more.inc"), "#define DEEP 3 //[3 4]\n");
+        Files.writeString(tmp.resolve("shaders/notes.txt"), "#define STRAY 1 //[0 1]\n");
+        try (PackFiles files = PackFiles.open(tmp)) {
+            assertEquals(java.util.Set.of("shaders/final.fsh", "shaders/final.vsh", "shaders/shaders.settings", "shaders/lib/more.inc"),
+                PackSources.paths(files));
+            PackOptions options = PackOptions.read(files);
+            assertEquals("shaders/shaders.settings", option(options, "GLOW").file());
+            assertNotNull(option(options, "DEEP"), "an include of an include");
+            assertNull(option(options, "STRAY"), "a file nothing includes is not source");
+        }
     }
 }

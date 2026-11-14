@@ -207,4 +207,60 @@ class GbufferRewriteTest {
             Stage.FRAGMENT, ENTITY, new int[] {0}, Varyings.NONE);
         assertTrue(body(r).contains("texture(Sampler0, uv) * texture(Sampler2, uv)"), body(r));
     }
+
+    @Test
+    void aFragmentStagesOwnOutputsGoToThePassesAttachments() throws Exception {
+        // Draw buffer place 1 is attachment 2 here; `colour` has no location and takes the lowest free place, 0;
+        // `spare` would be place 2, which the program does not draw to.
+        Result r = frag("layout(location = 1) out vec4 data;\nout vec3 colour;\nout vec4 spare;\n"
+            + "void main() { colour = vec3(1); data = vec4(0); spare = vec4(0); }", 0, 2);
+        assertTrue(body(r).contains("layout(location = 2) out vec4 data;"), body(r));
+        assertTrue(body(r).contains("layout(location = 0) out vec3 colour;"), body(r));
+        assertTrue(body(r).contains("\nvec4 spare;"), body(r));
+        assertFalse(r.source().contains("out vec4 afterglow_out0"), "the pack's own first output stands: " + r.source());
+        assertTrue(body(r).contains("#define afterglow_out0 vec4(colour, 1.0)"), "the alpha test reads it: " + body(r));
+    }
+
+    @Test
+    void anOwnFirstOutputOfFourChannelsIsTheAlphaTestsColour() throws Exception {
+        Result r = frag("out vec4 colour;\nvoid main() { colour = vec4(1); }", 0);
+        assertTrue(body(r).contains("layout(location = 0) out vec4 colour;"), body(r));
+        assertTrue(body(r).contains("#define afterglow_out0 colour"), body(r));
+    }
+
+    @Test
+    void anOwnFirstOutputThatIsNoColourSwitchesTheAlphaTestOff() throws Exception {
+        Result r = frag("out float depth;\nvoid main() { depth = 1.0; }", 0);
+        assertTrue(body(r).contains("#define AFTERGLOW_NO_ALPHA_TEST"), body(r));
+    }
+
+    @Test
+    void ownOutputsKeepTheLineNumbersAfterThem() throws Exception {
+        Result r = frag("layout(location = 0)\n  out vec4 colour;\nvoid main() { colour = vec4(1); }", 0);
+        String body = body(r);
+        assertEquals(2, body.substring(0, body.indexOf("void afterglow_main")).chars().filter(c -> c == '\n').count(), body);
+    }
+
+    @Test
+    void packVariablesNamedLikeTheGamesVertexInputsMoveAside() throws Exception {
+        Result v = vert(TERRAIN, "varying vec4 Color;\nvarying vec3 Normal;\n"
+            + "void main() { gl_Position = ftransform(); Color = gl_Color; Normal = gl_Normal; }");
+        assertTrue(v.source().contains("layout(location = 1) in vec4 Color;"), "the game's own input keeps its name: " + v.source());
+        assertTrue(body(v).contains("layout(location = 0) out vec4 afterglow_pack_Color;"), body(v));
+        assertTrue(body(v).contains("afterglow_pack_Color = afterglow_Color; afterglow_pack_Normal = afterglow_Normal;"), body(v));
+        Result f = GlslRewriter.rewriteGbuffer("varying vec4 Color;\nvarying vec3 Normal;\nvoid main() { gl_FragData[0] = Color + vec4(Normal, 0); }",
+            Stage.FRAGMENT, TERRAIN, new int[] {0}, v.varyings());
+        assertTrue(body(f).contains("layout(location = 0) in vec4 afterglow_pack_Color;"), body(f));
+        assertTrue(body(f).contains("layout(location = 1) in vec3 afterglow_pack_Normal;"), body(f));
+    }
+
+    @Test
+    void severalNamesForTheDrawnTextureAreOneSampler() throws Exception {
+        Result r = frag("uniform sampler2D tex;\nuniform sampler2D gcolor;\nuniform sampler2D colortex0;\n"
+            + "void main() { gl_FragData[0] = texture2D(tex, vec2(0)) + texture2D(gcolor, vec2(0)) + texture2D(colortex0, vec2(0)); }", 0);
+        assertEquals(List.of("Sampler0"), r.samplers());
+        String body = body(r);
+        assertEquals(body.indexOf("uniform sampler2D Sampler0;"), body.lastIndexOf("uniform sampler2D Sampler0;"), body);
+        assertFalse(body.contains("gcolor") || body.contains("colortex0"), body);
+    }
 }

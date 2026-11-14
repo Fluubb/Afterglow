@@ -98,4 +98,17 @@ class PassDirectivesTest {
             """));
         assertArrayEquals(new int[0], PassDirectives.mipmapped("void main() {}"));
     }
+
+    @Test
+    void lowPrecisionFormatsTakeTheNextOneUp() throws Exception {
+        for (String name : java.util.List.of("R3_G3_B2", "RGB4", "RGB5", "RGB565", "RGBA2", "RGBA4", "RGB5_A1")) {
+            assertEquals(BufferFormat.RGBA8_UNORM, PassDirectives.parse("const int colortex1Format = " + name + ";").formats().get(1), name);
+        }
+        for (String name : java.util.List.of("RGB10", "RGB12", "RGBA12")) {
+            assertEquals(BufferFormat.RGBA16_UNORM, PassDirectives.parse("const int colortex1Format = " + name + ";").formats().get(1), name);
+        }
+        assertEquals(BufferFormat.RGBA8_SNORM, BufferFormat.byLegacyName("RG8_SNORM").orElseThrow());
+        assertEquals(BufferFormat.RGBA16_SNORM, BufferFormat.byLegacyName("R16_SNORM").orElseThrow());
+        assertEquals(BufferFormat.RG11B10_FLOAT, BufferFormat.byLegacyName("RGB9_E5").orElseThrow());
+    }
 }

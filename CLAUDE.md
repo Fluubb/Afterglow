@@ -378,6 +378,17 @@ deferred1, composite 0/1/4–7, final). `gbuffers_weather` unused (samples the d
 rain; game clouds still drawn. Only midday-by-the-lake and a torch-lit chest/bed/cow at night checked. Not tried on
 OpenGL.
 
+**Surveyed only** (put through `PackSurvey`, the real loader and compiler with no game; none seen in the game; not
+surveyed again since the fixes were merged; what is left: `docs/superpowers/plans/2026-11-13-more-packs-handoff.md`):
+- Compile whole: Bliss, MakeUp Ultra Fast, Miniature, Nostalgia, Vanilla Plus, Super Duper Vanilla.
+- Compile without their geometry programs: Sildur's Vibrant (`gbuffers_water` reads `colortex4`) and Insanity
+  (`gbuffers_skytextured` reads `gaux1`). A geometry program that reads a colour buffer its own stage writes is
+  refused.
+- Do not compile: Photon and Mellow (raw 3D textures, `texture.<stage>.<sampler> = ... TEXTURE_3D ...`) and Solas
+  (its image samplers are refused in geometry and composite programs).
+- `AFTERGLOW_SURVEY_OUT=/abs/out.txt` writes the report elsewhere; `AFTERGLOW_SURVEY_DUMP=folder` writes each
+  program as the rewriter gets it; `AFTERGLOW_SURVEY_IRIS=false` reads the pack without the Iris macros.
+
 Uniforms still zero include `darknessLightFactor`, `playerMood`, `heavyFog`, `isElytraFlying`, held-item IDs,
 `eyePosition`, `relativeEyePosition`, `playerLookVector`, `entityColor`, `lightningBoltPosition`, `velocity`,
 `bedrockLevel`, `endFlashIntensity`/`Position`, `isRightHanded`. `specular`/`normals` read black (no PBR maps).
