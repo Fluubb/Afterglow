@@ -28,7 +28,7 @@ gradlePlugin {
     plugins {
         passes {
             id = 'afterglow.passes'
-            implementationClass = 'dev.afterglow.build.PassesPlugin'
+            implementationClass = 'dev.afterglow.passbuild.PassesPlugin'
         }
     }
 }
