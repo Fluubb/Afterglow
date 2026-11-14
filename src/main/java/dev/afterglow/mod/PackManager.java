@@ -996,6 +996,11 @@ public final class PackManager {
             pendingMessage = "pack " + packName + ": " + taauProblem + " (see the log)";
             problem = problem == null ? taauProblem : problem + "; " + taauProblem;
         }
+        String passProblem = runner == null ? null : runner.takeNewNativePassFailure();
+        if (passProblem != null) {
+            pendingMessage = "pack " + packName + ": " + passProblem + " (see the log)";
+            problem = problem == null ? passProblem : problem + "; " + passProblem;
+        }
     }
 
     private void fail(String reason, Throwable cause) {

@@ -314,6 +314,27 @@ public final class PackImages implements AutoCloseable {
         return 0;
     }
 
+    /** A view of the whole image the pack declared under this name; 0 when there is none yet. */
+    public long vkImageView(String name) {
+        for (ImageDirectives.Image image : directives.images()) {
+            if (image.name().equals(name) && image.index() < images.size()) {
+                return images.get(image.index())[2];
+            }
+        }
+        return 0;
+    }
+
+    /** Width and height now of the image the pack declared under this name; null when there is none yet. */
+    public int[] size(String name) {
+        for (ImageDirectives.Image image : directives.images()) {
+            if (image.name().equals(name) && image.index() < images.size()) {
+                int[] size = image.size(width, height);
+                return new int[] {size[0], size[1]};
+            }
+        }
+        return null;
+    }
+
     /** Clears the images the pack asked to have cleared each frame. Outside any render pass. */
     public void clearForFrame() {
         if (set == 0 || directives.images().stream().noneMatch(ImageDirectives.Image::clear)) {
