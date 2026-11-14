@@ -16,8 +16,9 @@ superpowers:executing-plans. Work is on `ccr-93eb7d4e-nnstin`, which holds `ccr-
   - 8.5: `-Dafterglow.exposureProbe=true`, with and without `-Dafterglow.noSubgroups=true`: equal `ev`.
   - 9.5: `shot.sh` scenes against `main` before F. If bloom is too strong or weak, change the `1 / (level + 2)`
     weight in `bloom.slang` or the `0.12` in `final.fsh`.
-  - 10.2, 10.3: `measure.sh` for the checkpoint's speed table; then the keep/drop choice.
+  - 10.2, 10.3: `measure.sh` for the checkpoint's speed table.
   - A build on Windows (and macOS if there is one): `fetchSlang` has only run on Linux.
+- **Decided (2026-11-14): keep Slang.** Nothing more in F follows from the checkpoint.
 - Not done: the final whole-branch review by a fresh reviewer.
 
 ## To resume in a fresh cloud session
@@ -87,4 +88,5 @@ Final: minor (deferred): the frame block is written at frame start with the size
 Final: minor (deferred): AFTERGLOW_TAAU is defined too late for a pack's #ifdef to see it (same gap as the pass macros had); nothing uses it that way.
 Final: minor (deferred): exposure history is lost on a resize (PackImages remakes every image when one is relative).
 Final: minor (deferred): SpirvPasses.forget is never called by the mod; modules and the pipeline cache live until the game exits.
+Task 10: Decision: the user chose to keep Slang (2026-11-14), before the in-game speed table was filled in.
 ```

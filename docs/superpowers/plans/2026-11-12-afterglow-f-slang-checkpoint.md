@@ -3,9 +3,10 @@
 Spec: `docs/superpowers/specs/2026-11-12-afterglow-slang-foundation-design.md` §6. Plan: Task 10 of
 `2026-11-12-afterglow-f-native-spirv-passes.md`.
 
-**Status: draft.** Everything below that could be measured in a cloud session is filled in. The GPU times (the
-heading "Speed") need the game on a real graphics card and are still empty. The recommendation at the end is
-provisional until they are in.
+**Decision (2026-11-14): keep Slang.** The user chose it on the evidence below, before the GPU times under
+"Speed" were measured. N1 onward is written in Slang. The speed table is still worth filling in when the game is
+next run, and a GLSL histogram measurably faster on a real GPU, or a failing Windows or macOS build, would be
+reasons to look again.
 
 ## 1. Build cost
 
@@ -95,13 +96,9 @@ What is known without the game: on a software Vulkan device the Slang base build
 the GLSL build of the histogram give **bit-identical bins** for the same picture, with every metering mode, and a
 picture with NaN and infinite pixels.
 
-## Recommendation (provisional)
+## Recommendation
 
-**Keep Slang**, on what is known so far: it cost about a second and a half of build time, eight small frictions
-that are all now handled by the build, and no bug. Its gain in F is also small (imports, two entry points a file),
-so this is "no reason to drop it" more than "clearly better". Two things could change that:
-
-- (b) against (c) showing the GLSL histogram measurably faster on a real GPU;
-- `fetchSlang` or `compileSlang` failing on Windows or macOS.
-
-The choice is the user's, once the table above is filled in.
+**Keep Slang** (chosen): it cost about a second and a half of build time, eight small frictions that are all now
+handled by the build, and no bug. Its gain in F is also small (imports, two entry points a file), so this is "no
+reason to drop it" more than "clearly better". Nothing more is needed in F for this choice; `histogram.comp` stays
+as the comparison fixture.
