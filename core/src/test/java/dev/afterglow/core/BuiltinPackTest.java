@@ -333,7 +333,7 @@ class BuiltinPackTest {
         // Shadows off: no pass keeps the clusters, so nothing may read their image.
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4", "SHADOWS", "false"));
         assertTrue(pack.images().images().stream().noneMatch(i -> i.name().startsWith("cloud_cluster")), "no images");
-        assertTrue(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "still marched");
+        assertTrue(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "still marched");
     }
 
     @Test
