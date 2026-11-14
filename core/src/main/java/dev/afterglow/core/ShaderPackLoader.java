@@ -66,7 +66,7 @@ public final class ShaderPackLoader {
         OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options()).withoutMacroReaders(sources);
         warnings.addAll(kinds.warnings());
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros, kinds.mood());
-        NativePasses nativePasses = NativePasses.parse(processedProperties, allMacros);
+        NativePasses nativePasses = NativePasses.parse(processedProperties, allMacros, context.dimension());
         warnings.addAll(customUniforms.warnings());
         IrisFeatures features = IrisFeatures.parse(processedProperties);
         List<String> missing = features.missing(context.macros().keySet());

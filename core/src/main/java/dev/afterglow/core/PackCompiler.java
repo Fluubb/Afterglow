@@ -128,7 +128,10 @@ public final class PackCompiler {
         }
         String macros = macroDefines(pack.macros()) + pack.entityIds().defines()
             + (shadowSettings.hardwareFiltering() ? "#define AFTERGLOW_SHADOW_LINEAR\n" : "")
-            + (pack.nativePasses().taau() ? "#define AFTERGLOW_TAAU\n" : "");
+            + (pack.nativePasses().taau() ? "#define AFTERGLOW_TAAU\n" : "")
+            + pack.nativePasses().passes().stream()
+                .map(request -> "#define " + PassCatalog.macro(request.name()) + "\n")
+                .collect(java.util.stream.Collectors.joining());
 
         // The shadow program first: when it cannot be used, the other programs are warned that there is no
         // shadow pass. The pack still runs; a pack always has something else to draw with.

@@ -121,4 +121,129 @@ class NativePassesTest {
         assertTrue(p.blockVolume().isEmpty());
         assertEquals(List.of(), p.warnings(), "the images are warned about on their own");
     }
+
+    private static final String BLOOM = "afterglow.pass.bloom=BLOOM\nafterglow.pass.bloom.levels=BLOOM_LEVELS\n"
+        + "afterglow.pass.bloom.output=bloom_img\n";
+    private static final String BLOOM_IMAGE =
+        "image.bloom_img = bloom_sampler rgba rgba16f half_float false true 0.5 0.5\n";
+    private static final String EXPOSURE = "afterglow.pass.exposure=true\nafterglow.pass.exposure.output=exposure_img\n";
+
+    @Test
+    void bloomRequestReadsLevelsThroughMacros() {
+        NativePasses p = NativePasses.parse(BLOOM, Map.of("BLOOM", "true", "BLOOM_LEVELS", "5"));
+        assertEquals(List.of(new NativePasses.PassRequest("bloom", "bloom_img", Map.of("LEVELS", 5))), p.passes());
+        assertEquals(List.of(), p.warnings());
+    }
+
+    @Test
+    void aToggleOptionSwitchesAPass() {
+        // A toggle option that is on is a macro with no value; one that is off is no macro at all.
+        assertEquals(1, NativePasses.parse(BLOOM, Map.of("BLOOM", "", "BLOOM_LEVELS", "4")).passes().size());
+        NativePasses off = NativePasses.parse(BLOOM, Map.of("BLOOM_LEVELS", "4"));
+        assertEquals(List.of(), off.passes());
+        assertEquals(List.of(), off.warnings(), "a pass that is off is not checked");
+    }
+
+    @Test
+    void bloomLevelsDefaultToSix() {
+        NativePasses p = NativePasses.parse("afterglow.pass.bloom=true\nafterglow.pass.bloom.output=bloom_img\n", Map.of());
+        assertEquals(Map.of("LEVELS", 6), p.passes().get(0).constants());
+    }
+
+    @Test
+    void bloomLevelsOutOfRangeWarnsAndUsesSix() {
+        NativePasses p = NativePasses.parse("afterglow.pass.bloom=true\nafterglow.pass.bloom.levels=7\n"
+            + "afterglow.pass.bloom.output=bloom_img\n", Map.of());
+        assertEquals(Map.of("LEVELS", 6), p.passes().get(0).constants());
+        assertEquals(1, p.warnings().size());
+        assertTrue(p.warnings().get(0).contains("afterglow.pass.bloom.levels"), p.warnings().get(0));
+        assertTrue(p.warnings().get(0).contains("4 5 6"), p.warnings().get(0));
+    }
+
+    @Test
+    void exposureDimensionFollowsMacros() {
+        assertEquals(1, NativePasses.parse(EXPOSURE, Map.of("NETHER", "")).passes().get(0).constants().get("DIMENSION"));
+        assertEquals(2, NativePasses.parse(EXPOSURE, Map.of("END", "")).passes().get(0).constants().get("DIMENSION"));
+        assertEquals(0, NativePasses.parse(EXPOSURE, Map.of()).passes().get(0).constants().get("DIMENSION"));
+    }
+
+    @Test
+    void exposureDimensionFollowsTheDimensionLoaded() {
+        assertEquals(1, NativePasses.parse(EXPOSURE, Map.of(), "minecraft:the_nether").passes().get(0)
+            .constants().get("DIMENSION"));
+        assertEquals(2, NativePasses.parse(EXPOSURE, Map.of(), "minecraft:the_end").passes().get(0)
+            .constants().get("DIMENSION"));
+        assertEquals(0, NativePasses.parse(EXPOSURE, Map.of(), "minecraft:overworld").passes().get(0)
+            .constants().get("DIMENSION"));
+    }
+
+    @Test
+    void missingOutputDropsThePass() {
+        NativePasses p = NativePasses.parse("afterglow.pass.bloom=true\n", Map.of());
+        assertEquals(List.of(), p.passes());
+        assertEquals(1, p.warnings().size());
+        assertTrue(p.warnings().get(0).endsWith("; the pass is off"), p.warnings().get(0));
+    }
+
+    @Test
+    void unknownPassWarns() {
+        NativePasses p = NativePasses.parse("afterglow.pass.froxels=true\nafterglow.pass.froxels.size=4\n", Map.of());
+        assertEquals(List.of(), p.passes());
+        assertEquals(1, p.warnings().size(), "one warning for the pass, not one for each of its lines");
+        assertTrue(p.warnings().get(0).contains("froxels"), p.warnings().get(0));
+    }
+
+    @Test
+    void unknownKeyWarns() {
+        NativePasses p = NativePasses.parse(EXPOSURE + "afterglow.pass.exposure.levels=4\n", Map.of());
+        assertEquals(1, p.passes().size());
+        assertEquals(1, p.warnings().size());
+        assertTrue(p.warnings().get(0).contains("afterglow.pass.exposure.levels"), p.warnings().get(0));
+    }
+
+    @Test
+    void outputMustMatchItsShape() throws PackException {
+        String exposureImage = "image.exposure_img = exposure_sampler rgba rgba16f half_float false false 1 1\n";
+        NativePasses good = NativePasses.parse(BLOOM + EXPOSURE, Map.of("BLOOM", "", "BLOOM_LEVELS", "6"))
+            .checkedAgainst(ImageDirectives.parse(BLOOM_IMAGE + exposureImage));
+        assertEquals(2, good.passes().size());
+        assertEquals(List.of(), good.warnings());
+
+        NativePasses relative = NativePasses.parse(EXPOSURE, Map.of()).checkedAgainst(ImageDirectives.parse(
+            "image.exposure_img = exposure_sampler rgba rgba16f half_float false true 1 1\n"));
+        assertEquals(List.of(), relative.passes());
+        assertEquals(1, relative.warnings().size());
+        assertTrue(relative.warnings().get(0).contains("image.exposure_img"), relative.warnings().get(0));
+        assertTrue(relative.warnings().get(0).endsWith("; the pass is off"), relative.warnings().get(0));
+
+        NativePasses big = NativePasses.parse(EXPOSURE, Map.of()).checkedAgainst(ImageDirectives.parse(
+            "image.exposure_img = exposure_sampler rgba rgba16f half_float false false 2 2\n"));
+        assertEquals(List.of(), big.passes());
+
+        NativePasses rgba8 = NativePasses.parse(BLOOM, Map.of("BLOOM", "", "BLOOM_LEVELS", "6")).checkedAgainst(
+            ImageDirectives.parse("image.bloom_img = bloom_sampler rgba rgba8 unsigned_byte false true 0.5 0.5\n"));
+        assertEquals(List.of(), rgba8.passes());
+        assertEquals(1, rgba8.warnings().size());
+
+        NativePasses missing = NativePasses.parse(EXPOSURE, Map.of()).checkedAgainst(ImageDirectives.parse(BLOOM_IMAGE));
+        assertEquals(List.of(), missing.passes());
+        assertTrue(missing.warnings().get(0).contains("image.exposure_img"), missing.warnings().get(0));
+    }
+
+    @Test
+    void passesWithoutThePacksImagesAreDroppedQuietly() {
+        NativePasses p = NativePasses.parse(EXPOSURE, Map.of()).checkedAgainst(ImageDirectives.NONE);
+        assertEquals(List.of(), p.passes());
+        assertEquals(List.of(), p.warnings(), "the images are warned about on their own");
+    }
+
+    @Test
+    void taauStillParses() {
+        NativePasses p = NativePasses.parse("afterglow.pass.taau=true\nafterglow.pass.taau.scale=0.5\n" + BLOOM,
+            Map.of("BLOOM", "", "BLOOM_LEVELS", "4"));
+        assertTrue(p.taau());
+        assertEquals(0.5, p.scale());
+        assertEquals(List.of(new NativePasses.PassRequest("bloom", "bloom_img", Map.of("LEVELS", 4))), p.passes());
+        assertEquals(List.of(), p.warnings());
+    }
 }
