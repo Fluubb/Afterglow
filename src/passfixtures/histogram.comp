@@ -1,0 +1,80 @@
+#version 450
+// A GLSL copy of src/main/passes/exposure/histogram.slang (its base build), for the "keep Slang?" checkpoint: the
+// same bindings, workgroup and whole-number sums, so the two give the very same bins. Keep both alike. Not shipped,
+// unless the build is run with -PwithGlslHistogram, which adds it as the exposure histogram's "glsl" build.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(binding = 0) uniform PassFrame {
+    vec4 viewSize;
+    vec4 exposureMix;
+    float frameTime;
+    float exposureDarken;
+    float sunHeight;
+    float twilight;
+} frame;
+layout(binding = 1) uniform sampler2D source;
+layout(binding = 2) buffer BinsBlock {
+    uint data[];
+} bins;
+
+layout(push_constant) uniform Push {
+    int block;
+} push;
+
+const int BINS = 36;
+const float LOG_LOW = -14.0;
+const float WEIGHT_ONE = 256.0;
+const float EV_OFFSET = 20.0;
+
+shared uint local[2 * BINS];
+
+float luminance(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+    uint index = gl_LocalInvocationIndex;
+    if (index < uint(2 * BINS)) {
+        local[index] = 0u;
+    }
+    memoryBarrierShared();
+    barrier();
+
+    vec2 size = frame.viewSize.xy;
+    vec2 corner = vec2(gl_GlobalInvocationID.xy) * float(push.block);
+    bool inside = corner.x < size.x && corner.y < size.y;
+    uint bin = 0u;
+    uint wFixed = 0u;
+    uint sFixed = 0u;
+    if (inside) {
+        float quarter = float(push.block) * 0.25;
+        vec3 colour = textureLod(source, (corner + vec2(quarter, quarter)) * frame.viewSize.zw, 0.0).rgb
+            + textureLod(source, (corner + vec2(3.0 * quarter, quarter)) * frame.viewSize.zw, 0.0).rgb
+            + textureLod(source, (corner + vec2(quarter, 3.0 * quarter)) * frame.viewSize.zw, 0.0).rgb
+            + textureLod(source, (corner + vec2(3.0 * quarter, 3.0 * quarter)) * frame.viewSize.zw, 0.0).rgb;
+        float luma = luminance(colour) * 0.25;
+        if (!isnan(luma) && !isinf(luma)) {
+            vec2 uv = (corner + 2.0 * quarter) * frame.viewSize.zw;
+            float aspect = size.x / max(size.y, 1.0);
+            vec2 off = (uv - 0.5) * vec2(aspect, 1.0);
+            float centre = 1.0 - smoothstep(0.0, 0.9, length(off));
+            float spot = 1.0 - smoothstep(0.08, 0.22, length(off));
+            float w = frame.exposureMix.w < 0.5 ? 1.0 : frame.exposureMix.w < 1.5 ? 0.15 + centre : 0.002 + spot;
+            float ev = log2(max(luma, 1e-6));
+            bin = uint(clamp(int((ev - LOG_LOW) * 2.0), 0, BINS - 1));
+            wFixed = uint(round(w * WEIGHT_ONE));
+            sFixed = uint(round((min(ev, 2.0) + EV_OFFSET) * float(wFixed)));
+        }
+    }
+
+    if (wFixed != 0u) {
+        atomicAdd(local[2u * bin], wFixed);
+        atomicAdd(local[2u * bin + 1u], sFixed);
+    }
+    memoryBarrierShared();
+    barrier();
+
+    if (index < uint(2 * BINS) && local[index] != 0u) {
+        atomicAdd(bins.data[index], local[index]);
+    }
+}

@@ -33,6 +33,7 @@ import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
+import org.gradle.api.tasks.Sync;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.TaskProvider;
 
@@ -65,10 +66,24 @@ public class PassesPlugin implements Plugin<Project> {
             t.getMarker().set(new File(slang.home(), ".afterglow-verified"));
         });
 
-        TaskProvider<?> manifests = passTasks(project, "", passes, passes, build.dir("passes-spv"), build.dir("passes"),
-            slang, fetchSlang);
         TaskProvider<?> fixtureManifests = passTasks(project, "Fixture", fixtures, passes,
-            build.dir("passfixtures-spv"), build.dir("passfixtures"), slang, fetchSlang);
+            build.dir("passfixtures-spv"), build.dir("passfixtures"), slang, fetchSlang, null);
+        // -PwithGlslHistogram: the GLSL copy of the exposure histogram ships too, as its "glsl" build, for measuring
+        // one language against the other in the game (-Dafterglow.exposureGlsl=true runs it).
+        boolean withGlslHistogram = project.hasProperty("withGlslHistogram");
+        TaskProvider<Sync> glslHistogram = project.getTasks().register("glslHistogramPass", Sync.class, t -> {
+            t.setGroup("passes");
+            t.into(build.dir("passes-spv/extra"));
+            if (withGlslHistogram) {
+                t.dependsOn("compileFixturePassGlsl");
+                t.from(build.file("passfixtures-spv/glsl/histogram/main.spv"), spec -> {
+                    spec.into("exposure");
+                    spec.rename(name -> "histogram.glsl.spv");
+                });
+            }
+        });
+        TaskProvider<?> manifests = passTasks(project, "", passes, passes, build.dir("passes-spv"), build.dir("passes"),
+            slang, fetchSlang, glslHistogram);
 
         TaskProvider<ValidateSpirv> validate = project.getTasks().register("validateSpirv", ValidateSpirv.class, t -> {
             t.setGroup("passes");
@@ -117,7 +132,8 @@ public class PassesPlugin implements Plugin<Project> {
     private static TaskProvider<?> passTasks(Project project, String kind, File sources, File includes,
                                              org.gradle.api.provider.Provider<org.gradle.api.file.Directory> spv,
                                              org.gradle.api.provider.Provider<org.gradle.api.file.Directory> out,
-                                             SlangToolchain slang, TaskProvider<FetchSlang> fetchSlang) {
+                                             SlangToolchain slang, TaskProvider<FetchSlang> fetchSlang,
+                                             TaskProvider<Sync> extra) {
         File config = new File(sources, "passes.properties");
         TaskProvider<CompileSlang> compileSlang = project.getTasks().register("compile" + kind + "Slang",
             CompileSlang.class, t -> {
@@ -156,6 +172,12 @@ public class PassesPlugin implements Plugin<Project> {
                 t.args("manifests", out.get().getAsFile().getAbsolutePath(),
                     spv.get().dir("glsl").getAsFile().getAbsolutePath(),
                     spv.get().dir("slang").getAsFile().getAbsolutePath());
+                if (extra != null) {
+                    t.dependsOn(extra);
+                    t.getInputs().files(project.fileTree(spv.map(d -> d.dir("extra"))))
+                        .withPathSensitivity(PathSensitivity.RELATIVE);
+                    t.args(spv.get().dir("extra").getAsFile().getAbsolutePath());
+                }
             });
     }
 
@@ -319,7 +341,8 @@ public class PassesPlugin implements Plugin<Project> {
 
     /**
      * The manifests core's tests read, checked in under core/src/test/resources/passfixtures: the fixture in both
-     * languages as fixture.slang.json and fixture.comp.json, and every shipped pass's manifest under passes/.
+     * languages as fixture.slang.json and fixture.comp.json, the GLSL copy of the exposure histogram as
+     * histogram.comp.json, and every shipped pass's manifest under passes/.
      */
     public abstract static class PassFixtures extends DefaultTask {
         @InputDirectory
@@ -342,10 +365,12 @@ public class PassesPlugin implements Plugin<Project> {
             Path fixtures = getFixtures().get().getAsFile().toPath();
             wanted.put("fixture.slang.json", read(fixtures.resolve("fixture/fixture.json")));
             wanted.put("fixture.comp.json", read(fixtures.resolve("fixture/main.json")));
+            wanted.put("histogram.comp.json", read(fixtures.resolve("histogram/main.json")));
             Path shipped = getShipped().get().getAsFile().toPath();
             try (Stream<Path> walk = Files.walk(shipped)) {
                 for (Path p : walk.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
-                    if (!p.getParent().equals(shipped)) {
+                    // The "glsl" build of -PwithGlslHistogram is for measuring, not part of what is checked in.
+                    if (!p.getParent().equals(shipped) && !p.getFileName().toString().endsWith(".glsl.json")) {
                         wanted.put("passes/" + shipped.relativize(p).toString().replace('\\', '/'), read(p));
                     }
                 }

@@ -45,9 +45,11 @@ dependencies {
 // one the tests skip themselves.
 test {
 	useJUnitPlatform()
-	dependsOn 'passManifests'
+	dependsOn 'passManifests', 'passFixtureManifests'
 	systemProperty 'afterglow.passes', layout.buildDirectory.dir('passes').get().asFile.absolutePath
+	systemProperty 'afterglow.passfixtures', layout.buildDirectory.dir('passfixtures').get().asFile.absolutePath
 	inputs.dir(layout.buildDirectory.dir('passes')).withPropertyName('passes')
+	inputs.dir(layout.buildDirectory.dir('passfixtures')).withPropertyName('passFixtures')
 	testLogging {
 		events 'failed', 'skipped'
 		exceptionFormat 'full'

@@ -64,6 +64,15 @@ class PassFixturesTest {
         assertEquals("", PassVariants.pick(variants, java.util.Set.of()).orElseThrow().variant());
     }
 
+    /** The GLSL copy of the histogram (src/passfixtures/histogram.comp) binds exactly what the Slang one does. */
+    @Test
+    void glslHistogramMatchesSlang() throws Exception {
+        PassManifest slang = PassFrameTest.fixture("passes/exposure/histogram.json");
+        PassManifest glsl = PassFrameTest.fixture("histogram.comp.json");
+        assertSameShape(slang, glsl);
+        assertEquals(slang.capabilities(), glsl.capabilities());
+    }
+
     @Test
     void resolveManifestMatchesWhatExposurePassBinds() throws Exception {
         PassManifest m = PassFrameTest.fixture("passes/exposure/resolve.json");

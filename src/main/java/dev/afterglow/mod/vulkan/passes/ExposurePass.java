@@ -23,6 +23,11 @@ public final class ExposurePass implements NativePass {
     static final long LARGE_PICTURE = 10_000_000L;
     /** -Dafterglow.exposureProbe=true: every 120 frames, log the exposure the pass holds and the build it runs. */
     static final boolean PROBE = Boolean.getBoolean("afterglow.exposureProbe");
+    /**
+     * -Dafterglow.exposureGlsl=true: run the histogram's GLSL build, which only a jar built with -PwithGlslHistogram
+     * has. For measuring one language against the other.
+     */
+    static final boolean GLSL = Boolean.getBoolean("afterglow.exposureGlsl");
 
     private final SpirvPasses host;
     private final PassOutputs outputs;
@@ -37,6 +42,12 @@ public final class ExposurePass implements NativePass {
 
     public ExposurePass(PassRequest request, SpirvPasses host, PassOutputs outputs, Consumer<String> log)
             throws PackException {
+        this(request, host, outputs, log, GLSL ? "glsl" : null);
+    }
+
+    /** histogramBuild names the build of the histogram to run when there is one by that name; null for the best. */
+    public ExposurePass(PassRequest request, SpirvPasses host, PassOutputs outputs, Consumer<String> log,
+                        String histogramBuild) throws PackException {
         this.host = host;
         this.outputs = outputs;
         this.output = request.outputImage();
@@ -45,7 +56,7 @@ public final class ExposurePass implements NativePass {
         PassPipeline madeResolve = null;
         PassBuffer madeBins = null;
         try {
-            madeHistogram = host.pipeline("exposure", "histogram", request.constants());
+            madeHistogram = host.pipeline("exposure", "histogram", request.constants(), histogramBuild);
             madeResolve = host.pipeline("exposure", "resolve", request.constants());
             madeBins = new PassBuffer(host.device(), "exposure bins", BIN_WORDS * 4L, false, false);
             probe = PROBE ? new PassBuffer(host.device(), "exposure probe", 8, true, false) : null;

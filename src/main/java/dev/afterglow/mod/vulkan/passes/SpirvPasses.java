@@ -140,6 +140,15 @@ public final class SpirvPasses implements AutoCloseable {
      * the request gave. Throws "<pass> is off: the device lacks ..." when the device can run no build of it.
      */
     public PassPipeline pipeline(String pass, String entry, Map<String, Integer> constants) throws PackException {
+        return pipeline(pass, entry, constants, null);
+    }
+
+    /**
+     * As above, but with a build asked for by name: when this build of Afterglow has it and the device can run it,
+     * it is the one taken, whatever the others could use. For comparing builds of one entry point.
+     */
+    public PassPipeline pipeline(String pass, String entry, Map<String, Integer> constants, String wanted)
+            throws PackException {
         String key = pass + "." + entry;
         List<String> variants = index.get(key);
         if (variants == null) {
@@ -155,7 +164,13 @@ public final class SpirvPasses implements AutoCloseable {
                 throw new PackException(path + ": " + e.getMessage(), null, 0);
             }
         }
-        PassVariants.Choice choice = PassVariants.pick(manifests, device.capabilities()).orElse(null);
+        PassVariants.Choice choice = null;
+        if (wanted != null && manifests.containsKey(wanted)) {
+            choice = PassVariants.pick(Map.of(wanted, manifests.get(wanted)), device.capabilities()).orElse(null);
+        }
+        if (choice == null) {
+            choice = PassVariants.pick(manifests, device.capabilities()).orElse(null);
+        }
         if (choice == null) {
             throw new PackException(pass + " is off: the device lacks "
                 + String.join(", ", PassVariants.lacking(manifests, device.capabilities())), null, 0);

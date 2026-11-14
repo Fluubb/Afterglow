@@ -328,6 +328,44 @@ class NativePassesDeviceTest {
         }
     }
 
+    /** The GLSL copy of the histogram (src/passfixtures/histogram.comp) counts exactly as the Slang one. */
+    @Test
+    void theGlslHistogramCountsExactlyAsTheSlangOne() throws PackException {
+        Path fixtures = Path.of(System.getProperty("afterglow.passfixtures", "build/passfixtures"));
+        PassAssets withGlsl = path -> switch (path) {
+            case "index.json" -> new String(ASSETS.read(path), java.nio.charset.StandardCharsets.UTF_8)
+                .replace("\"subgroup\"", "\"glsl\", \"subgroup\"").getBytes();
+            case "exposure/histogram.glsl.spv" -> Files.readAllBytes(fixtures.resolve("histogram/main.spv"));
+            case "exposure/histogram.glsl.json" -> Files.readAllBytes(fixtures.resolve("histogram/main.json"));
+            default -> ASSETS.read(path);
+        };
+        for (float metering : new float[] {0f, 1f, 2f}) {
+            float[] mix = {1f, 1f, 2f, metering};
+            float[] picture = noisy(853, 479);
+            picture[4 * 1000] = Float.NaN;
+            Metered slang = meter(Set.of(), 853, 479, picture, 0, mix, 1f, 0f, 1);
+            Outputs outputs = new Outputs();
+            outputs.images.put("exposure_img", blank("exposure_img", 1, 1));
+            PassImage image = vulkan.image("picture", 853, 479, picture);
+            PassBuffer frame = frame(853, 479, mix, 2f, 0.05f, 1f, 0f);
+            ExposurePass[] pass = new ExposurePass[1];
+            SpirvPasses host = SpirvPasses.create(vulkan.passDevice(vulkan.capabilities), withGlsl,
+                List.of(new PassRequest("exposure", "exposure_img", Map.of("DIMENSION", 0))), outputs,
+                (request, h, o) -> pass[0] = new ExposurePass(request, h, o, line -> { }, "glsl"));
+            assertEquals(List.of(), host.failures());
+            assertEquals("glsl", pass[0].variant());
+            vulkan.run(commands -> host.dispatchAll(new NativePass.Context(commands,
+                new Descriptor.Sampled(image.view(), host.linearSampler()), frame.buffer(), 853, 479),
+                NativePass.Timer.NONE));
+            assertArrayEquals(slang.bins(), vulkan.read(pass[0].bins()), "metering " + metering);
+            assertEquals(slang.exposure(), vulkan.read(outputs.images.get("exposure_img"))[0], "metering " + metering);
+            host.close();
+            image.close();
+            frame.close();
+            outputs.images.values().forEach(PassImage::close);
+        }
+    }
+
     @Test
     void exposureBringsAnEvenPictureToTheKey() throws PackException {
         // Half the key's brightness: one stop up, so an exposure of 2. No history on the first frame.
