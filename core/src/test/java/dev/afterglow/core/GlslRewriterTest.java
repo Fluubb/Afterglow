@@ -292,4 +292,106 @@ class GlslRewriterTest {
         assertFalse(r.source().contains("afterglow_FogParameters"));
         assertFalse(r.usesUniformBlock());
     }
+
+    @Test
+    void moreLegacyTextureFunctionsAreRenamed() throws Exception {
+        Result r = frag("uniform sampler2D colortex1;\n"
+            + "vec4 deep(sampler3D volume, samplerCube sky) { return texture3DLod(volume, vec3(0), 0.0) + textureCubeLod(sky, vec3(1), 0.0); }\n"
+            + "void main() { gl_FragData[0] = texelFetch2D(colortex1, ivec2(0), 0) + texture2DOffset(colortex1, vec2(0), ivec2(1))\n"
+            + "  + texture2DLodOffset(colortex1, vec2(0), 0.0, ivec2(1)) + texture2DProjLod(colortex1, vec3(0, 0, 1), 0.0); }");
+        String body = body(r);
+        assertTrue(body.contains("texelFetch(colortex1, ivec2(0), 0)"), body);
+        assertTrue(body.contains("textureOffset(colortex1, vec2(0), ivec2(1))"), body);
+        assertTrue(body.contains("textureLodOffset(colortex1, vec2(0), 0.0, ivec2(1))"), body);
+        assertTrue(body.contains("textureProjLod(colortex1, vec3(0, 0, 1), 0.0)"), body);
+        assertTrue(body.contains("textureLod(volume, vec3(0), 0.0)"), body);
+        assertTrue(body.contains("textureLod(sky, vec3(1), 0.0)"), body);
+    }
+
+    @Test
+    void aVariableNamedSamplerIsRenamed() throws Exception {
+        // `sampler` is a keyword in the GLSL the game compiles; packs name a sampler parameter that.
+        Result r = frag("uniform sampler2D colortex1;\nvec4 read(sampler2D sampler, vec2 c) { return texture2D(sampler, c); }\n"
+            + "void main() { gl_FragData[0] = read(colortex1, vec2(0)); }");
+        assertTrue(body(r).contains("vec4 read(sampler2D afterglow_sampler, vec2 c) { return texture(afterglow_sampler, c); }"), body(r));
+        assertEquals(List.of("colortex1"), r.samplers());
+    }
+
+    @Test
+    void theFogCoordinatePassesFromVertexToFragment() throws Exception {
+        Result v = GlslRewriter.rewrite("varying vec2 uv;\nvoid main() { gl_Position = ftransform(); uv = vec2(0); gl_FogFragCoord = gl_Position.z; }",
+            Stage.VERTEX, 0);
+        assertTrue(v.source().contains("layout(location = 1) out float afterglow_FogFragCoord;"), v.source());
+        assertTrue(body(v).contains("afterglow_FogFragCoord = gl_Position.z;"), body(v));
+        Result f = GlslRewriter.rewrite("varying vec2 uv;\nvoid main() { gl_FragData[0] = vec4(gl_FogFragCoord); }",
+            Stage.FRAGMENT, 1, v.varyings());
+        assertTrue(f.source().contains("layout(location = 1) in float afterglow_FogFragCoord;"), f.source());
+        assertTrue(body(f).contains("vec4(afterglow_FogFragCoord)"), body(f));
+    }
+
+    @Test
+    void theFogCoordinateIsZeroWhenNoVertexStageWritesIt() throws Exception {
+        Result f = frag("void main() { gl_FragData[0] = vec4(gl_FogFragCoord); }");
+        assertTrue(f.source().contains("float afterglow_FogFragCoord = 0.0;"), f.source());
+        assertFalse(f.source().contains("in float afterglow_FogFragCoord"), f.source());
+    }
+
+    @Test
+    void aPackFunctionNamedLikeANewerBuiltInGetsItsOwnName() throws Exception {
+        Result r = frag("float round(float x) { return floor(x + 0.5); }\n"
+            + "void main() { gl_FragData[0] = vec4(round(0.4), trunc(1.5), 0, 0); }");
+        assertTrue(body(r).contains("float afterglow_pack_round(float x)"), body(r));
+        assertTrue(body(r).contains("vec4(afterglow_pack_round(0.4), trunc(1.5), 0, 0)"), "only the one the pack defines: " + body(r));
+    }
+
+    @Test
+    void aNewerBuiltInThePackOnlyCallsKeepsItsName() throws Exception {
+        Result r = frag("void main() { float round = 1.0; gl_FragData[0] = vec4(fma(1.0, 2.0, 3.0)); }");
+        assertFalse(body(r).contains("afterglow_pack_"), body(r));
+    }
+
+    @Test
+    void aNumberDeclaredAsAnotherKindThanTheBlockHoldsIsConverted() throws Exception {
+        Result r = frag("uniform int frameTimeCounter;\nuniform float frameCounter;\n"
+            + "void main() { gl_FragData[0] = vec4(frameCounter, float(frameTimeCounter), 0, 0); }");
+        assertTrue(r.usesUniformBlock());
+        assertTrue(body(r).contains("int frameTimeCounter = int(afterglow_u_frameTimeCounter);"), body(r));
+        assertTrue(body(r).contains("float frameCounter = float(afterglow_u_frameCounter);"), body(r));
+        assertFalse(r.source().contains("#define frameCounter"), "no macro for a converted uniform");
+        assertTrue(r.unknownUniforms().isEmpty());
+    }
+
+    @Test
+    void aUniformThePackAlsoDefinesIsReadThroughAGlobal() throws Exception {
+        // Our own `#define viewWidth afterglow_u_viewWidth` would be defined a second time by the pack's.
+        Result r = frag("uniform float viewWidth;\n#define viewWidth 640.0\nvoid main() { gl_FragData[0] = vec4(viewWidth); }");
+        assertTrue(body(r).contains("float viewWidth = float(afterglow_u_viewWidth);"), body(r));
+        assertFalse(r.source().contains("#define viewWidth afterglow_u_viewWidth"), r.source());
+        assertTrue(body(r).contains("#define viewWidth 640.0"), body(r));
+    }
+
+    @Test
+    void samplerNamesInACommentAfterADirectiveAreNotUses() throws Exception {
+        Result r = frag("uniform sampler2D colortex1;\nuniform sampler2D shadowtex0;\n"
+            + "#define SHADOW_MODE 1 // [0 1] shadowtex0 or colortex1\n"
+            + "#define OTHER 2 /* colortex1 */\nvoid main() { gl_FragData[0] = vec4(SHADOW_MODE + OTHER); }");
+        assertTrue(r.samplers().isEmpty(), r.samplers().toString());
+        assertFalse(body(r).contains("uniform sampler2D"), body(r));
+    }
+
+    @Test
+    void aSamplerNamedInADirectiveItselfIsStillAUse() throws Exception {
+        Result r = frag("uniform sampler2D colortex1;\n#define READ(c) texture2D(colortex1, c) // the colour\n"
+            + "void main() { gl_FragData[0] = READ(vec2(0)); }");
+        assertEquals(List.of("colortex1"), r.samplers());
+    }
+
+    @Test
+    void gatherOnAComparisonSampler() throws Exception {
+        Result r = frag("#version 400\nuniform sampler2DShadow shadowtex0;\n"
+            + "void main() { gl_FragData[0] = textureGather(shadowtex0, vec2(0.5), 0.5); }");
+        assertTrue(body(r).contains("uniform sampler2D shadowtex0;"), body(r));
+        assertTrue(body(r).contains("afterglow_shadowGather(shadowtex0, vec2(0.5), 0.5)"), body(r));
+        assertTrue(r.source().contains("vec4 afterglow_shadowGather(sampler2D s, vec2 c, float ref)"), r.source());
+    }
 }

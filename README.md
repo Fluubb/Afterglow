@@ -420,6 +420,19 @@ in the game; loading and compiling, failures included, are covered by unit tests
 
 Two published packs have been tried so far. Both run in part.
 
+Eleven more have only been read, not run: each was put through the pack survey (`PackSurvey`, the real loader and
+compiler with no game), and none has been seen in the game.
+
+- Compile whole: Bliss, MakeUp Ultra Fast, Miniature, Nostalgia, Vanilla Plus, Super Duper Vanilla.
+- Compile without their geometry programs: Sildur's Vibrant (`gbuffers_water` reads `colortex4`) and Insanity
+  (`gbuffers_skytextured` reads `gaux1`). A geometry program that reads a colour buffer its own stage writes is
+  refused.
+- Do not compile: Photon and Mellow (raw 3D textures, `texture.<stage>.<sampler> = ... TEXTURE_3D ...`) and Solas
+  (its image samplers are refused in geometry and composite programs).
+
+To survey a pack yourself:
+`AFTERGLOW_SURVEY_PACK=/abs/pack.zip AFTERGLOW_SURVEY_OUT=/abs/out.txt ./gradlew :core:test --tests '*PackSurvey*' --rerun -q`.
+
 **Complementary Reimagined r5.9.3** (written for Iris), on Minecraft 26.3 with Vulkan:
 
 - How to run it: set `"pack"` to the zip in `config/afterglow.json`. No option overrides are needed.

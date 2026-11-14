@@ -203,4 +203,28 @@ class CustomUniformsTest {
         assertEquals(7, buffer.getInt(layout.offsetOf("biome")));
         assertEquals(layout.offsetOf("afterglowCustom0") + CustomUniforms.SLOTS * 16, layout.size());
     }
+
+    @Test
+    void readsOneElementOfAMatrixByColumnAndRow() {
+        // UniformLayoutTest.sample(): every matrix is a translation by (7, 8, 9), which is column 3.
+        CustomUniforms u = CustomUniforms.parse("""
+            uniform.float.x=gbufferModelViewInverse.3.0
+            uniform.float.y=gbufferModelView.3.1 + gbufferModelView.3.2
+            uniform.float.one=gbufferModelView.0.0
+            uniform.float.none=gbufferModelView.0.3
+            """, Map.of());
+        assertTrue(u.warnings().isEmpty(), u.warnings().toString());
+        FrameState s = UniformLayoutTest.sample();
+        assertEquals(7f, value(u, "x", s));
+        assertEquals(17f, value(u, "y", s));
+        assertEquals(1f, value(u, "one", s));
+        assertEquals(0f, value(u, "none", s));
+    }
+
+    @Test
+    void aMatrixElementOutsideTheMatrixIsNotRead() {
+        assertNull(UniformLayout.STANDARD.reader("gbufferModelView", "4.0"));
+        assertNull(UniformLayout.STANDARD.reader("gbufferModelView", "x"));
+        assertNotNull(UniformLayout.STANDARD.reader("gbufferModelView", "3.3"));
+    }
 }

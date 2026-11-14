@@ -5,17 +5,11 @@ next session; delete it when the work is merged.
 
 ## State of the branch
 
-Everything below is committed on `ccr-19d2a842-ddwv6a` (the same commits as `ccr-78b37613-gigvmn`). After these
-changes the core suite was run to the end: 667 tests, 1 failing (`BuiltinPackTest.theWearMovesWithTheClouds`,
-which fails on the untouched branch too). Two tests in `GbufferSamplersTest` expected the old behaviour (a warning
-for `specular`, `colortex0` refused in a geometry program) and were rewritten for the new one. The mod compiles
-(`./gradlew compileJava`). Nothing here has been seen in the game.
-
-First things to do next session:
-
-1. Write unit tests for the remaining items in "Done" (GlslRewriterTest, PackOptionsTest, CustomUniformsTest,
-   PassDirectivesTest); only `normals` / `specular` and `gcolor` / `colortex0` have one so far.
-2. Update README's "Trying real packs".
+Merged into `ccr-496507b4-luzh9o` on 2026-11-14, on top of `main` at 65c84dc. Every item under "Done" now has a unit
+test (GlslRewriterTest, GbufferRewriteTest, PassDirectivesTest, CustomUniformsTest, PackOptionsTest), and README's
+"Trying real packs" lists where each surveyed pack stands. The core suite passes whole: 688 tests, none failing
+(`theWearMovesWithTheClouds` was replaced by a test of what the Blocky clouds do now). The packs were not surveyed
+again after the merge, and nothing here has been seen in the game.
 
 ## Setting up a fresh cloud session
 
