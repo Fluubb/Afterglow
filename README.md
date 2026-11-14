@@ -185,6 +185,24 @@ the first full-screen program, so it includes `shadow`.
 `-Dafterglow.screenshotOptions="NAME=value,..."` applies options as Apply does once the pack runs, for unattended
 checks with the screenshot options.
 
+A pack can also ask for two of Afterglow's own compute passes, which run on the finished picture just before
+`final` (before TAAU's pass) and each write one of the pack's images (`image.` lines, so they need the Vulkan
+renderer with the pack's images on):
+
+- `afterglow.pass.bloom=<on>`, `afterglow.pass.bloom.levels=` 4, 5 or 6 (default 6) and
+  `afterglow.pass.bloom.output=<image>`: bloom of `colortex0`, into a 2D `rgba16f` image sized by the screen
+  (relative; 0.5 0.5 is plenty).
+- `afterglow.pass.exposure=<on>` and `afterglow.pass.exposure.output=<image>`: auto exposure metered from
+  `colortex0`, into a 2D `rgba16f` image of 1 1 that is not cleared. Its texel holds the exposure in r and the log2
+  brightness the eye has adapted to in g; r is 0 until there is one. It reads the pack's custom uniforms
+  `agExposureMix` (strength, speed, most stops up, metering 0 whole 1 centre 2 spot), `agExposureDarken` and
+  `agTwilight` when the pack has them.
+
+`<on>` is `true` or the name of an option. While a pass is on the pack's programs see `AFTERGLOW_PASS_BLOOM` or
+`AFTERGLOW_PASS_EXPOSURE`. A pass that cannot run (no such image, an image of the wrong shape, a device that lacks
+what it needs) is off: the pack screen says why, and its image stays empty. The built-in pack's bloom and auto
+exposure are these passes. Other loaders ignore the keys.
+
 A pack can ask Afterglow for temporal anti-aliasing and upscaling (TAAU): `afterglow.pass.taau=true`, with
 `afterglow.pass.taau.scale=` 0.5, 0.67, 0.75 or 1.0 and `afterglow.pass.taau.sharpness=` 0 to 1 (numbers, or options
 whose values are numbers) in its shaders.properties. The world is then drawn at that fraction of the window with a
@@ -256,7 +274,15 @@ of pixels).
 
     ./gradlew build        # mod jar in build/libs
     ./gradlew :core:test   # tests that run without the game
+    ./gradlew test         # those, and the native passes run on this machine's Vulkan device (skipped without one)
     ./gradlew runClient    # start the game with the mod
+
+The build compiles Afterglow's native passes (`src/main/passes`) to SPIR-V. Passes written in Slang need the Slang
+compiler: the first build downloads the release pinned in `gradle/slang.versions` from GitHub, checks its SHA-256 and
+keeps it under `~/.gradle/caches/afterglow-slang/`. Nothing of Slang ships in the jar, only the SPIR-V and a small
+manifest for each pass. After changing a pass, run `./gradlew syncPassFixtures` and commit the manifests it writes
+under `core/src/test/resources/passfixtures`; `./gradlew check` fails when they are stale. With `spirv-val` on the
+`PATH`, `check` also validates every module.
 
 Start the game with `-Dafterglow.frameTimes=true` to log the average frame time every 2000 frames.
 Start the game with `-Dafterglow.meshTimes=true` to log the average chunk-section meshing time.
