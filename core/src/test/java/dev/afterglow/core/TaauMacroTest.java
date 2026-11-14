@@ -64,4 +64,24 @@ class TaauMacroTest {
             BLOOM.replace("rgba16f half_float", "rgba8 unsigned_byte"));
         assertFalse(dropped.programs().get(0).fragmentSource().contains("AFTERGLOW_PASS_"));
     }
+
+    @Test
+    void aProgramCanBranchOnAPassMacro(@TempDir Path tmp) throws Exception {
+        String branching = COMPOSITE.replace("void main() {",
+            "#ifdef AFTERGLOW_PASS_BLOOM\nconst float withBloom = 1.0;\n#else\nconst float withoutBloom = 1.0;\n#endif\nvoid main() {");
+        for (boolean asked : new boolean[] {true, false}) {
+            Path dir = tmp.resolve(asked ? "asked" : "not");
+            Files.createDirectories(dir.resolve("shaders"));
+            Files.writeString(dir.resolve("shaders/final.fsh"), branching);
+            Files.writeString(dir.resolve("shaders/shaders.properties"), asked ? BLOOM : "");
+            LoadContext context = new LoadContext("minecraft:overworld", java.util.Map.of(),
+                java.util.Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
+            try (PackFiles files = PackFiles.open(dir); ShadercValidator validator = new ShadercValidator()) {
+                String source = PackCompiler.compile(ShaderPackLoader.load("p", files, context), validator)
+                    .programs().get(0).fragmentSource();
+                assertEquals(asked, source.contains("withBloom"), source);
+                assertEquals(!asked, source.contains("withoutBloom"), source);
+            }
+        }
+    }
 }

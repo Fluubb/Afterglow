@@ -640,14 +640,97 @@ class BuiltinPackTest {
     }
 
     @Test
-    void hasCompositesBloomAndFinal() throws Exception {
+    void hasCompositesAndFinal() throws Exception {
         java.util.List<String> names = compile(Map.of()).programs().stream().map(PackCompiler.CompiledProgram::name).toList();
         assertTrue(names.containsAll(java.util.List.of("composite", "composite1", "composite2", "composite3",
-            "composite4", "composite5", "composite6", "composite7", "final")), names.toString());
-        java.util.List<String> noBloom = compile(Map.of("BLOOM", "false")).programs().stream()
-            .map(PackCompiler.CompiledProgram::name).toList();
-        assertFalse(noBloom.contains("composite5"), noBloom.toString());
-        assertFalse(noBloom.contains("composite6"), noBloom.toString());
+            "composite4", "final")), names.toString());
+    }
+
+    /** Bloom and auto exposure are Afterglow's native passes now: the programs that did them are gone. */
+    @Test
+    void noBloomOrExposurePrograms() throws Exception {
+        for (Map<String, String> options : java.util.List.of(Map.<String, String>of(),
+                Map.of("BLOOM", "false", "AUTO_EXPOSURE", "false"))) {
+            java.util.List<String> names = compile(options).programs().stream()
+                .map(PackCompiler.CompiledProgram::name).toList();
+            for (String gone : java.util.List.of("composite5", "composite6", "composite7")) {
+                assertFalse(names.contains(gone), names.toString());
+            }
+        }
+    }
+
+    private static String finalSource(PackCompiler.CompiledPack compiled) {
+        return compiled.programs().stream().filter(PackCompiler.CompiledProgram::isFinal).findFirst().orElseThrow()
+            .fragmentSource();
+    }
+
+    private static NativePasses.PassRequest request(PackCompiler.CompiledPack compiled, String name) {
+        return compiled.nativePasses().passes().stream().filter(r -> r.name().equals(name)).findFirst().orElse(null);
+    }
+
+    @Test
+    void requestsBothPassesByDefault() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of());
+        assertEquals(java.util.List.of("bloom", "exposure"),
+            compiled.nativePasses().passes().stream().map(NativePasses.PassRequest::name).toList());
+        assertEquals("bloom_img", request(compiled, "bloom").outputImage());
+        assertEquals("exposure_img", request(compiled, "exposure").outputImage());
+        assertEquals(6, request(compiled, "bloom").constants().get("LEVELS"));
+        assertEquals(0, request(compiled, "exposure").constants().get("DIMENSION"));
+        String source = finalSource(compiled);
+        assertTrue(source.contains("#define AFTERGLOW_PASS_BLOOM"), "bloom's macro");
+        assertTrue(source.contains("#define AFTERGLOW_PASS_EXPOSURE"), "exposure's macro");
+        assertTrue(source.contains("bloom_sampler"), source);
+        assertTrue(source.contains("exposure_sampler"), source);
+    }
+
+    @Test
+    void bloomOffRemovesItsPassAndMacro() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of("BLOOM", "false"));
+        assertNull(request(compiled, "bloom"));
+        assertNotNull(request(compiled, "exposure"));
+        assertFalse(finalSource(compiled).contains("AFTERGLOW_PASS_BLOOM\n"));
+        assertFalse(finalSource(compiled).contains("#define AFTERGLOW_PASS_BLOOM"));
+        assertTrue(compiled.images().images().stream().noneMatch(i -> i.name().equals("bloom_img")),
+            "no image is kept for a pass that is off");
+    }
+
+    @Test
+    void autoExposureOffRemovesItsPassAndMacro() throws Exception {
+        PackCompiler.CompiledPack compiled = compile(Map.of("AUTO_EXPOSURE", "false"));
+        assertNull(request(compiled, "exposure"));
+        assertNotNull(request(compiled, "bloom"));
+        assertFalse(finalSource(compiled).contains("#define AFTERGLOW_PASS_EXPOSURE"));
+        assertTrue(compiled.images().images().stream().noneMatch(i -> i.name().equals("exposure_img")));
+    }
+
+    @Test
+    void bloomLevelsReachTheConstant() throws Exception {
+        for (int levels : new int[] {4, 5, 6}) {
+            assertEquals(levels, request(compile(Map.of("BLOOM_LEVELS", String.valueOf(levels))), "bloom")
+                .constants().get("LEVELS"));
+        }
+    }
+
+    @Test
+    void netherAndEndSetDimension() throws Exception {
+        assertEquals(1, request(compile("minecraft:the_nether", Map.of()), "exposure").constants().get("DIMENSION"));
+        assertEquals(2, request(compile("minecraft:the_end", Map.of()), "exposure").constants().get("DIMENSION"));
+    }
+
+    /** Where the pack's images cannot be had there are no passes: final is compiled without them and still loads. */
+    @Test
+    void withoutThePacksImagesThereAreNoPasses() throws Exception {
+        Map<String, String> macros = new java.util.HashMap<>(macros());
+        macros.remove(IrisFeatures.CUSTOM_IMAGES);
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                new LoadContext("minecraft:overworld", Map.of(), macros));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack compiled = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertEquals(java.util.List.of(), compiled.nativePasses().passes());
+            assertFalse(finalSource(compiled).contains("#define AFTERGLOW_PASS_"));
+        }
     }
 
     static final java.util.List<String> PRESETS = java.util.List.of("POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA");
@@ -779,8 +862,8 @@ class BuiltinPackTest {
 
     @Test
     void mipmapsOnlyWhereALevelIsRead() throws Exception {
-        assertEquals(java.util.List.of("composite5", "composite7"), programsWantingMips(Map.of()));
-        assertEquals(java.util.List.of("composite7"), programsWantingMips(Map.of("BLOOM", "false")));
+        // Bloom and auto exposure read mipmaps of colortex0 while they were programs; the native passes need none.
+        assertEquals(java.util.List.of(), programsWantingMips(Map.of()));
         assertEquals(java.util.List.of(), programsWantingMips(Map.of("BLOOM", "false", "AUTO_EXPOSURE", "false")));
     }
 

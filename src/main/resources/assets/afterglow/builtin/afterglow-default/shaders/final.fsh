@@ -2,12 +2,13 @@
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 uniform sampler2D colortex0;
-#ifdef AUTO_EXPOSURE
-// Written by composite3 into a block in its corner.
-uniform sampler2D colortex4;
+#ifdef AFTERGLOW_PASS_EXPOSURE
+// One texel, written by Afterglow's exposure pass: r the exposure, g the log2 brightness the eye has adapted to.
+uniform sampler2D exposure_sampler;
 #endif
-#ifdef BLOOM
-uniform sampler2D colortex3;
+#ifdef AFTERGLOW_PASS_BLOOM
+// Written by Afterglow's bloom pass.
+uniform sampler2D bloom_sampler;
 #endif
 varying vec2 texcoord;
 
@@ -114,14 +115,14 @@ vec3 splitTone(vec3 color, vec4 split, float balance) {
 
 void main() {
     vec3 color = texture2D(colortex0, texcoord).rgb;
-#ifdef BLOOM
-    color += texture2D(colortex3, texcoord).rgb * 0.12 * agBloomStrength;
+#ifdef AFTERGLOW_PASS_BLOOM
+    color += texture2D(bloom_sampler, texcoord).rgb * 0.12 * agBloomStrength;
 #endif
     float exposure = 1.0;
     // The log2 brightness the eye has adapted to; without auto exposure, as bright as a lit day.
     float adapted = -1.0;
-#ifdef AUTO_EXPOSURE
-    vec2 meter = texture2D(colortex4, vec2(0.008)).rg;
+#ifdef AFTERGLOW_PASS_EXPOSURE
+    vec2 meter = texture2D(exposure_sampler, vec2(0.5)).rg;
     exposure = meter.r > 0.0 ? meter.r : 1.0;
     adapted = meter.r > 0.0 ? meter.g : adapted;
 #endif
