@@ -154,12 +154,25 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
 // of its own, the colour of the sky behind the cloud, so the shaded sides fill with sky first and melt into it while
 // the tops still stand out. The air is thickest low down: a ray that runs near level passes through far more of it
 // than one that climbs, so a far cloud's base is taken long before its head. From high above the clouds the air is
-// thin, and the low air counts for less.
+// thin, and the low air counts for less. Where there is a far surface (lib/horizon.glsl) for the bases to end on,
+// the low air is deeper still: a far giant's lowest part is nearly the horizon's colour, where without the surface
+// so much air would only make the whole cloud a pale ghost against open sky. The rate along climbing rays is the
+// same either way, so the crowns keep their light.
 vec3 cloudAir(vec3 premultiplied, float alpha, vec3 viewDir, vec3 dir, float d) {
+#ifdef HORIZON
+    float low = 1.0 + 5.0 * exp(-abs(dir.y) * 20.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+#else
     float low = 1.0 + 2.0 * exp(-abs(dir.y) * 20.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+#endif
     vec3 taken = 1.0 - exp(-d * 0.0003 * agFogDensity * (1.0 + 6.0 * rainStrength) * low * vec3(0.7, 0.9, 1.25));
     // In rain the air is the haze's own grey, as for the other styles.
     vec3 air = mix(skyColor(viewDir) * agSkyStrength, hazeColorTo(viewDir), rainStrength);
+#ifdef HORIZON
+    // Below level the air behind a cloud ends on the far surface: its colour there, so a base meets it unseen.
+    if (dir.y < 0.0) {
+        air = horizonColor(viewDir, dir, air);
+    }
+#endif
     return premultiplied * (1.0 - taken) + air * alpha * taken;
 }
 #endif

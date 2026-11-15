@@ -160,14 +160,14 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
   `horizonColor(viewDir, dir, <the air as today>)`, so a base meets the surface in its colour. The rate along
   climbing rays (`0.0003`) and its colour split are not changed.
 
-- [ ] **Step 1: Pack test** `theLowAirIsDeeperOnlyWithTheHorizon`: the marcher's source contains `5.0 * exp(` with
+- [x] **Step 1: Pack test** `theLowAirIsDeeperOnlyWithTheHorizon`: the marcher's source contains `5.0 * exp(` with
   `FAR_HORIZON` on and `2.0 * exp(` with it off.
-- [ ] **Step 2: Run** (FAIL), **implement**, **run** (PASS).
+- [x] **Step 2: Run** (FAIL), **implement**, **run** (PASS).
 - [ ] **Step 3: Look and tune** the `5.0`: the same view as Task 2, at Cumulus Distance 12000, Fog Density 1, then
   0 and 16, then rain. Target (spec): at about 8,000 blocks a giant's lowest part is nearly the horizon's colour
   and its crown is no dimmer than on the commit before (compare the crown's pixels in the two pictures; within 5%).
   If the crown dims, lower the number; never raise the climbing rate. Record the final number in the spec's notes.
-- [ ] **Step 4: Commit.**
+- [x] **Step 4: Commit.**
 
 ### Task 4: Thin shelves across the giants
 

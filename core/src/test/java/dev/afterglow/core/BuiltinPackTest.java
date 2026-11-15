@@ -707,6 +707,17 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theLowAirIsDeeperOnlyWithTheHorizon() throws Exception {
+        // With a horizon for the bases to end on, the air along level rays is thicker; without one it is as it was.
+        String on = cumulusMarchSource(Map.of());
+        String off = cumulusMarchSource(Map.of("FAR_HORIZON", "false"));
+        assertTrue(on.contains("float low = 1.0 + 5.0 * exp(") && !on.contains("float low = 1.0 + 2.0 * exp("), "deeper low air");
+        assertTrue(off.contains("float low = 1.0 + 2.0 * exp(") && !off.contains("float low = 1.0 + 5.0 * exp("), "today's low air");
+        assertTrue(on.contains("air = horizonColor(viewDir, dir, air)"), "a base meets the surface in its colour");
+        assertTrue(on.contains("d * 0.0003 * agFogDensity"), "the rate along climbing rays is not raised");
+    }
+
+    @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
         assertTrue(deferred2Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
