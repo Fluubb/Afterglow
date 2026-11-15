@@ -150,7 +150,7 @@ light from a block the player holds, coloured light from torches, lanterns, lava
 blocks and through stained glass, with sharp shadows from them (Light Range grows from Potato to High), a round sun with a glow, a sunset that reddens the low sky, its own drifting
 clouds, the ground carried on beyond the loaded world as far, hazed land out to the horizon (Far Horizon, on the
 Atmosphere page, with Afterglow's own clouds; far Cumulus stand behind it, and at High Cloud Quality and up the giant
-ones are crossed by thin shelves of cloud and dark below; not yet seen in the game, see
+ones are crossed by thin shelves of cloud and dark below; seen only on a software renderer, with open faults, see
 `docs/superpowers/specs/2026-11-14-afterglow-far-cloud-weight-design.md`), light shafts, ambient occlusion, water with drifting waves of layered noise that deepens with depth and glints
 in the sun, whose waves run with the current where it flows and calm into a mirror far away, with foam at its edges
 and lines of foam washing in to the shore, rings where rain falls on it, the sky and clouds and (by screen-space rays

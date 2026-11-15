@@ -149,10 +149,10 @@ Considered for the horizon (the user's choice, 2026-11-14: the first, then the s
 8. **Cost table** at 1080p High, against the measured base.
 9. **Rain, thunder, mountains, water reflections:** as before, with the horizon in the reflections.
 
-## Built (2026-11-15): all four parts, compiled and checked by number; not seen in the game at all
+## Built (2026-11-15): all four parts, compiled and checked by number; seen only on a software renderer
 
-Nothing here has been looked at: the game could not be started where this was built (the build did not configure
-there), not even on the software renderer the giants were seen on. Every number below is the first one written
+When this was built the game could not be started (the build did not configure there); it was looked at afterwards,
+in six automatic pictures on llvmpipe (see "Seen in game" below). Every number below is the first one written
 down, untuned. What was run: the pack's tests (`BuiltinPackTest`, by `javac` and the JUnit console, since Gradle
 would not configure), and numeric checks of the surface's geometry and of `layerSpan` as GLSL in WebGL2
 (`tools/cloud-preview/horizon-check.js`, cases A to G).
@@ -191,7 +191,41 @@ would not configure), and numeric checks of the surface's geometry and of `layer
 - **With Far Horizon off and the two defines removed, the compiled sources are those of the commit before** (every
   program, at five option sets, comments aside).
 
-Checks: 1 to 6 and 9 not seen (no game). 7: held by the compiled sources, not by a picture. 8: not measured (no
-real card; `.superpowers/sdd/clm.sh` is not in the repository); the surface's 0.05 ms and the 10% are unverified.
-Not checked either: the eye below sea level, in a cave or under water; render distance 8 on a hill; from above the
-clouds; Fog Density 0 and 16; rain; motion along a shelf; a flight through one.
+### Seen in game (2026-11-15), on llvmpipe only
+
+Six automatic pictures at 854x480 on llvmpipe (software Vulkan), Cumulus, Cloud Quality 3, Near Clouds 0, Far
+Clouds 2, render distance as the game's default, in a fresh hilly plains world, each about 120 s after joining:
+
+- **Ground, afternoon, facing west, Far Horizon on and off:** hills close by hide the horizon, so the pair says little
+  about the surface; they differ mostly in the clouds, which drift between launches. A haze-coloured sheet with a
+  sharp vertical edge stands by the hill on the right in both: not from this work.
+- **Ground, early afternoon, facing north:** a long bank of giants, grey shaded bases under bright crowns. No shelf
+  stands out at that distance.
+- **Ground, sunset, facing west:** warm low sky; haze-coloured sheets rise over the near hills, the same vertical
+  edge on the right.
+- **From y 300, afternoon, 12 degrees down:** past the loaded land the far surface is one flat grey-beige haze, with
+  almost no ground in it: it reads as fog, not land. The loaded land ends in a whiter rim, brighter than the surface
+  just past it: the ring this design set out to avoid, inverted (light, not dark). The giants' bases are very dark
+  and flat from there.
+- **From y 300, night:** stars show below the horizon line, where the surface should cover them.
+
+Read from the pictures, not yet from the code: the land's edge seems to fade to a colour lighter than the surface
+(the rim from above, and perhaps the vertical sheets by the hills); the surface's 6% of ground tone is too little to
+read as ground from above; and the surface does not cover the stars at night, at least from y 300.
+
+How the pictures were made (no file of this is in the repository): JDK 25 in `/opt/jdk25`, `JAVA_HOME=/opt/jdk25 sh
+./gradlew build` (retry: Maven fetches fail now and then), `mesa-vulkan-drivers` for lavapipe, and `runClient` under
+Xvfb (OpenGL finds no GLX visual there and the game falls back to Vulkan). A world must exist first:
+`--quickPlaySingleplayer` does not make one, and the first launch stops on the welcome screen; both were got past by
+clicking the menus with `xdotool` (a Creative world with commands on, `run/saves/afterglow-test`). Each picture is
+then one launch with `--quickPlaySingleplayer afterglow-test` and the `afterglow.screenshot*` properties
+(`AutoScreenshot`) added to `runClient`'s JVM arguments by a Gradle init script. The day runs on during the wait (120
+s is 2,400 ticks), and a teleport is kept in the save: `execute positioned over motion_blocking_no_leaves run tp @s ~
+~2 ~ YAW PITCH` puts the eye back on the ground.
+
+Checks: 1 seen in part (giants from the ground; the horizon hidden by hills). 3 seen from y 300 only: findings above.
+4 seen at sunset from the ground and at night from y 300: stars below the horizon. 2, 5, 6 and 9 not seen. 7: held by
+the compiled sources, not by a picture. 8: not measured (no real card; `.superpowers/sdd/clm.sh` is not in the
+repository); the surface's 0.05 ms and the 10% are unverified. Not checked either: the eye below sea level, in a cave
+or under water; render distance 8 on a hill; from above the clouds; Fog Density 0 and 16; rain; motion along a shelf;
+a flight through one.
