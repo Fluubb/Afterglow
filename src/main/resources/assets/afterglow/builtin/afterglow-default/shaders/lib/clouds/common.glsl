@@ -69,16 +69,25 @@ float cloudDepth() {
 
 // Where a ray from the eye (at height eyeY, going up by dirY per block) is inside the layer between the shells at
 // heights bottom and top: from x to y along it, (-1, -1) for nowhere. From below, rays going down never reach it
-// (they would meet it only on the far side of the world). The far end stops at 16000 blocks, where the haze has
-// taken everything.
+// (they would meet it only on the far side of the world), but for Cumulus where there is a far surface
+// (lib/horizon.glsl, which lib/fog.glsl includes): there a ray that goes down yet passes over the surface's edge
+// carries on to the layer beyond, where the curve brings it down, so far clouds run on down to the horizon and
+// stand behind it; one that meets the surface meets it before any cloud, and has none. The far end stops at 16000
+// blocks, where the haze has taken everything.
 vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
     vec2 b = shellHits(eyeY, dirY, bottom);
     vec2 t = shellHits(eyeY, dirY, top);
     vec2 span;
     if (eyeY < bottom) {
+#if defined HORIZON && CLOUDS == 4
+        if (b.x < 0.0 || (dirY <= 0.0 && horizonHit(eyeY, dirY, min(HORIZON_SEA, eyeY - 4.0)) >= 0.0)) {
+            return vec2(-1.0);
+        }
+#else
         if (dirY <= 0.0 || b.x < 0.0) {
             return vec2(-1.0);
         }
+#endif
         span = vec2(b.x, t.x);
     } else if (eyeY > top) {
         if (t.x < 0.0) {

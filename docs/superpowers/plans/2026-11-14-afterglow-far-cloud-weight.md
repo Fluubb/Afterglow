@@ -134,19 +134,19 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
   layer a ray with `dirY <= 0.0` is admitted when `horizonHit(eyeY, dirY, min(63.0, eyeY - 4.0)) < 0.0`; its span is
   `(b.x, t.x)` as for rising rays. Otherwise as today. `common.glsl` includes `lib/horizon.glsl`.
 
-- [ ] **Step 1: Add cases** to `horizon-check.js`:
+- [x] **Step 1: Add cases** to `horizon-check.js`:
   - E: `layerSpan(70, -0.01, 192, 4000).x` is `4478`.
   - F: `layerSpan(70, -0.02, 192, 4000)` is `(-1, -1)`.
   - G: `layerSpan(70, 0.05, 192, 4000)` equals its value on the commit before (print both from a copy of the old
     function kept in the check).
-- [ ] **Step 2: Run.** Expected: E fails with `-1`.
-- [ ] **Step 3: Pack test** `cumulusSinksBehindTheHorizonAndBlockyDoesNot`: with `CLOUDS=4` the marcher's source
+- [x] **Step 2: Run.** Expected: E fails with `-1`.
+- [x] **Step 3: Pack test** `cumulusSinksBehindTheHorizonAndBlockyDoesNot`: with `CLOUDS=4` the marcher's source
   (`deferred1_a`) contains the `horizonHit` call inside `layerSpan`; with `CLOUDS=3` it does not.
-- [ ] **Step 4: Implement.** The comment on `layerSpan` is rewritten to say what is now true.
+- [x] **Step 4: Implement.** The comment on `layerSpan` is rewritten to say what is now true.
 - [ ] **Step 5: Run** the check and the pack tests (PASS), then look: Cumulus High, Near Clouds 0, Far Clouds 2,
   afternoon, ground: giants run down to the horizon line, no level cut with sky under it. From y 400 and y 2000
   looking down, turning: clouds over the surface, no smear at its edge.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
 ### Task 3: The low air, retuned
 

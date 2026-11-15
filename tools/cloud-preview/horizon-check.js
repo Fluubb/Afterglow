@@ -22,7 +22,38 @@ const CASES = [
   { name: 'C: with the eye at y 40 the surface is at 36', eye: 40, glsl: 'vec4(horizonLevel())', want: [near(36, 0.01)] },
   { name: 'D: the edge from y 70 lies between 0.0150 and 0.0156 down', eye: 70,
     glsl: 'vec4(horizonHit(70.0, -0.0150, 63.0), horizonHit(70.0, -0.0156, 63.0), 0.0, 0.0)', want: [near(-1, 0), v => v > 0] },
+  { name: 'E: a ray going down by 0.01 passes over the edge and enters the layer at 4478', eye: 70,
+    glsl: 'vec4(layerSpan(70.0, -0.01, 192.0, 4000.0), 0.0, 0.0)', want: [near(4478), v => v > 4478] },
+  { name: 'F: a ray going down by 0.02 meets the surface, and no cloud', eye: 70,
+    glsl: 'vec4(layerSpan(70.0, -0.02, 192.0, 4000.0), 0.0, 0.0)', want: [near(-1, 0), near(-1, 0)] },
+  { name: 'G: a rising ray enters and leaves the layer where it did before', eye: 70,
+    glsl: 'vec4(layerSpan(70.0, 0.05, 192.0, 4000.0), layerSpanBefore(70.0, 0.05, 192.0, 4000.0))',
+    want: [v => v > 0, v => v > 0, v => v > 0, v => v > 0], all: v => v[0] === v[2] && v[1] === v[3] },
 ];
+
+// layerSpan as it was on the commit before the far surface, for case G.
+const LAYER_SPAN_BEFORE = `vec2 layerSpanBefore(float eyeY, float dirY, float bottom, float top) {
+    vec2 b = shellHits(eyeY, dirY, bottom);
+    vec2 t = shellHits(eyeY, dirY, top);
+    vec2 span;
+    if (eyeY < bottom) {
+        if (dirY <= 0.0 || b.x < 0.0) {
+            return vec2(-1.0);
+        }
+        span = vec2(b.x, t.x);
+    } else if (eyeY > top) {
+        if (t.x < 0.0) {
+            return vec2(-1.0);
+        }
+        span = vec2(t.x, b.x >= 0.0 ? b.x : t.y);
+    } else {
+        span = vec2(0.0, dirY > 0.0 ? t.x : (b.x >= 0.0 ? b.x : t.x));
+    }
+    if (span.y < 0.0 || span.x > 16000.0) {
+        return vec2(-1.0);
+    }
+    return vec2(span.x, min(span.y, 16000.0));
+}`;
 
 function build() {
   const horizonFile = path.join(PACK, 'lib/horizon.glsl');
@@ -46,6 +77,7 @@ ${horizon}
 const float CLOUD_EARTH_RADIUS = 60000.0;
 ${cut(common, 'vec2 shellHits(')}
 ${cut(common, 'vec2 layerSpan(')}
+${LAYER_SPAN_BEFORE}
 out vec4 fragColor;
 void main() {
   fragColor = vec4(0.0);
@@ -84,7 +116,7 @@ ${cases}
   await browser.close();
   let failed = 0;
   CASES.forEach((c, i) => {
-    const ok = c.want.every((w, k) => w(got[i][k]));
+    const ok = c.want.every((w, k) => w(got[i][k])) && (!c.all || c.all(got[i]));
     if (!ok) failed++;
     console.log((ok ? 'PASS ' : 'FAIL ') + c.name + ': ' + got[i].slice(0, c.want.length).map(v => +v.toFixed(3)).join(', '));
   });

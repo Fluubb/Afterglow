@@ -698,6 +698,15 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusSinksBehindTheHorizonAndBlockyDoesNot() throws Exception {
+        // From below the layer, Cumulus rays that go down but pass over the far surface's edge reach the layer.
+        String call = "horizonHit(eyeY, dirY, min(";
+        assertTrue(cumulusMarchSource(Map.of()).contains(call), "Cumulus runs down to the horizon");
+        assertFalse(cumulusMarchSource(Map.of("FAR_HORIZON", "false")).contains(call), "not without the horizon");
+        assertFalse(deferred2Source(Map.of("CLOUDS", "3")).contains(call), "Blocky is cut at the level line as before");
+    }
+
+    @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
         assertTrue(deferred2Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
