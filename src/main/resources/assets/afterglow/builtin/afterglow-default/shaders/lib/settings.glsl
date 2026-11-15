@@ -24,6 +24,8 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define BLOOM
 #define BLOOM_LEVELS 6 // [4 5 6]
 #define AUTO_EXPOSURE
+// Far Horizon: the ground carried on beyond the loaded world (lib/horizon.glsl).
+#define FAR_HORIZON
 #define CLOUDS 3 // [0 1 2 3 4]
 // How finely the clouds with depth (Blocky, Cumulus) are drawn: 1 low, 2 medium, 3 high, 4 ultra.
 #define CLOUD_QUALITY 2 // [1 2 3 4]
@@ -44,6 +46,10 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define LIGHT_RANGE 192 // [64 96 128 192]
 // Sharp shadows from block light (lib/blockshadows.glsl): how many of the nearest lights each surface traces.
 #define BLOCK_SHADOWS 4 // [0 2 4]
+// The far surface is drawn by deferred2, which runs where Afterglow draws the clouds, in the overworld.
+#if defined FAR_HORIZON && CLOUDS >= 2 && !defined NETHER && !defined END
+#define HORIZON
+#endif
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
 #if defined NETHER || defined END
 #undef SHADOWS

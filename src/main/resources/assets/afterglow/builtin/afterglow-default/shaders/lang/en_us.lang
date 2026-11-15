@@ -100,6 +100,8 @@ option.sunPathRotation.comment=How far the sun's path leans from straight overhe
 
 option.FOG_DENSITY=Fog Density
 option.FOG_DENSITY.comment=How thick the haze in the distance is.
+option.FAR_HORIZON=Far Horizon
+option.FAR_HORIZON.comment=Carries the ground on beyond the loaded world as far, hazed land out to the horizon, so distant clouds stand behind it.
 option.BIOME_MOOD=Biome Mood
 option.BIOME_MOOD.comment=How much the air changes by biome: warm and hazy in deserts and badlands, blue and crisp in the cold, misty in swamps, damp in jungles and dim in dark woods.
 option.SKY_STRENGTH=Sky Light

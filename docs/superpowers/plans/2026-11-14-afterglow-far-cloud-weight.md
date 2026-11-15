@@ -92,7 +92,7 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
   "Far Horizon": "Carries the ground on beyond the loaded world as far, hazed land out to the horizon, so distant
   clouds stand behind it."
 
-- [ ] **Step 1: Write the numeric check** `tools/cloud-preview/horizon-check.js`: builds a WebGL2 fragment shader
+- [x] **Step 1: Write the numeric check** `tools/cloud-preview/horizon-check.js`: builds a WebGL2 fragment shader
   from the pack's `lib/horizon.glsl` and `shellHits`/`layerSpan` cut from `lib/clouds/common.glsl` (stubbing
   `cameraPosition` as a uniform), renders each case to a float texel, reads it back, prints PASS/FAIL per case and
   exits non-zero on a failure. Cases (tolerance 2 blocks):
@@ -100,27 +100,27 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
   - B: `horizonHit(70, -0.02, 63)` is `425`.
   - C: `horizonLevel()` with the eye at y 40 is `36`.
   - D: `horizonHit(70, -0.0150, 63)` is `-1` and `horizonHit(70, -0.0156, 63)` is above 0 (the edge is at 0.01527).
-- [ ] **Step 2: Run it.** `node tools/cloud-preview/horizon-check.js`. Expected: fails, `lib/horizon.glsl` missing.
-- [ ] **Step 3: Write the pack tests** in `BuiltinPackTest`, in the style of
+- [x] **Step 2: Run it.** `node tools/cloud-preview/horizon-check.js`. Expected: fails, `lib/horizon.glsl` missing.
+- [x] **Step 3: Write the pack tests** in `BuiltinPackTest`, in the style of
   `fromInsideTheLayerRaysLeaveThroughTheTopWhenTheyMissTheBottom`:
   - `theFarHorizonIsOnByDefaultAndCompilesOff`: the default options define `FAR_HORIZON`; the pack compiles with
     zero warnings with it off; with it off no program's source contains `horizonColor`.
   - `theHorizonSharesTheCloudsPlanet`: `HORIZON_RADIUS` in `horizon.glsl` and `CLOUD_EARTH_RADIUS` in
     `clouds/common.glsl` have the same value.
   - `theNetherAndTheEndHaveNoHorizon`: no `world-1`/`world1` program's source contains `horizonColor`.
-- [ ] **Step 4: Run them.** Expected: FAIL (no such option).
-- [ ] **Step 5: Implement** `lib/horizon.glsl`, the option, and the drawing in `deferred2.glsl`: on a sky pixel
+- [x] **Step 4: Run them.** Expected: FAIL (no such option).
+- [x] **Step 5: Implement** `lib/horizon.glsl`, the option, and the drawing in `deferred2.glsl`: on a sky pixel
   (`depth >= 1.0`), where `isEyeInWater == 0`, `color = mix(color, horizonColor(viewDir, worldDir,
   hazeColorTo(viewDir)), horizonCover(worldDir))` before the clouds are laid over it. `deferred2` includes
   `lib/fog.glsl` for this whatever the cloud style.
-- [ ] **Step 6: The land's edge.** In `applyFog` (`lib/fog.glsl`), the part of the amount that comes from the edge of
+- [x] **Step 6: The land's edge.** In `applyFog` (`lib/fog.glsl`), the part of the amount that comes from the edge of
   the loaded world (`smoothstep(far * 0.72, far, ...)` in `fogAmountWorld`) fades to
   `horizonColor(viewDir, worldRay / d, fog)` in place of `fog`; the haze's own part is unchanged.
-- [ ] **Step 7: Run** the numeric check and the pack tests. Expected: all PASS.
+- [x] **Step 7: Run** the numeric check and the pack tests. Expected: all PASS.
 - [ ] **Step 8: Look** (software device): noon, ground, render distance 8 and 16, land and sea; from y 300; sunset
   facing the sun; Far Horizon off. Expected: a soft line with slightly darker land under it, no join at the loaded
   edge, the sun sets behind it, off equals before. Save the pictures under the scratchpad and report what they show.
-- [ ] **Step 9: Commit.**
+- [x] **Step 9: Commit.**
 
 ### Task 2: The clouds sink behind it
 

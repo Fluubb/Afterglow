@@ -635,6 +635,68 @@ class BuiltinPackTest {
         assertTrue(deferred2Source(Map.of()).contains("b.x >= 0.0 ? b.x : t.x"), "no clear band just below level");
     }
 
+    /** The source of every program the pack compiles to. */
+    static java.util.List<String> allSources(PackCompiler.CompiledPack pack) {
+        java.util.List<String> sources = new java.util.ArrayList<>();
+        for (java.util.List<PackCompiler.CompiledProgram> programs : java.util.List.of(pack.deferredPrograms(), pack.programs(),
+            pack.preparePrograms(), pack.beginFragmentPrograms(), pack.shadowcompFragmentPrograms())) {
+            programs.forEach(p -> { sources.add(p.vertexSource()); sources.add(p.fragmentSource()); });
+        }
+        pack.gbufferPrograms().forEach(p -> { sources.add(p.vertexSource()); sources.add(p.fragmentSource()); });
+        if (pack.shadowProgram() != null) {
+            sources.add(pack.shadowProgram().vertexSource());
+            sources.add(pack.shadowProgram().fragmentSource());
+        }
+        java.util.List<PackCompiler.ComputeProgram> compute = new java.util.ArrayList<>(pack.computePrograms());
+        compute.addAll(pack.beginPrograms());
+        compute.addAll(pack.setupPrograms());
+        pack.passComputePrograms().values().forEach(compute::addAll);
+        compute.forEach(p -> sources.add(p.source()));
+        sources.removeIf(java.util.Objects::isNull);
+        return sources;
+    }
+
+    static String packFile(String file) throws Exception {
+        return java.nio.file.Files.readString(PACK.resolve("shaders/" + file));
+    }
+
+    static String constant(String source, String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("const float " + name + " = ([0-9.]+);").matcher(source);
+        assertTrue(m.find(), name);
+        return m.group(1);
+    }
+
+    @Test
+    void theFarHorizonIsOnByDefaultAndCompilesOff() throws Exception {
+        PackOptions.Option option = options().options().stream().filter(o -> o.name().equals("FAR_HORIZON")).findFirst()
+            .orElseThrow(() -> new AssertionError("no Far Horizon option"));
+        assertTrue(option.toggle(), "a switch");
+        assertEquals("true", option.defaultValue(), "on by default");
+        assertTrue(deferred2Source(Map.of()).contains("horizonColor("), "drawn on the sky, under the clouds");
+        assertTrue(deferred1Source(Map.of()).contains("horizonColor("), "the land's edge fades to it");
+        for (String source : allSources(compile(Map.of("FAR_HORIZON", "false")))) {
+            assertFalse(source.contains("horizonColor"), "nothing of the far surface when it is off");
+        }
+    }
+
+    @Test
+    void theHorizonSharesTheCloudsPlanet() throws Exception {
+        assertEquals(constant(packFile("lib/clouds/common.glsl"), "CLOUD_EARTH_RADIUS"),
+            constant(packFile("lib/horizon.glsl"), "HORIZON_RADIUS"), "one curve for the clouds and the ground under them");
+    }
+
+    @Test
+    void theNetherAndTheEndHaveNoHorizon() throws Exception {
+        // The water's vertex program is one file for every dimension: it carries the overworld's fog functions, the
+        // surface's among them, and calls none of them. No program that colours a pixel may hold the surface.
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            for (String source : allSources(compile(dimension, Map.of()))) {
+                boolean vertex = source.contains("gl_Position") && !source.contains("gl_FragData");
+                assertFalse(!vertex && source.contains("horizonColor"), dimension);
+            }
+        }
+    }
+
     @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
