@@ -717,6 +717,37 @@ class BuiltinPackTest {
         assertTrue(on.contains("d * 0.0003 * agFogDensity"), "the rate along climbing rays is not raised");
     }
 
+    /** A function's whole text in a compiled source, from the start of its signature. */
+    static String functionBody(String source, String signature) {
+        int from = source.indexOf(signature);
+        assertTrue(from >= 0, signature);
+        return source.substring(from, source.indexOf("\n}\n", from));
+    }
+
+    @Test
+    void shelvesComeOnlyWithGiants() throws Exception {
+        String medium = cumulusMarchSource(Map.of("CLOUD_QUALITY", "2"));
+        assertFalse(medium.contains("cumulusShelf(") || medium.contains("cumulusShelfAt("), "no giants at Medium");
+        for (String quality : java.util.List.of("3", "4")) {
+            String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertTrue(march.contains("float cumulusShelf("), "shelves at Cloud Quality " + quality);
+            assertTrue(functionBody(march, "bool cumulusEmpty(").contains("cumulusShelfAt("),
+                "the march does not leap through a shelf");
+        }
+    }
+
+    @Test
+    void shelvesReadNoMoreNoise() throws Exception {
+        // A shelf is cut from the cluster map and the billows the cloud there has already read.
+        String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", "3"));
+        for (String function : java.util.List.of("float cumulusShelf(", "float cumulusShelfAt(")) {
+            String body = functionBody(march, function);
+            for (String read : java.util.List.of("texture2D(", "texture(", "noisetex", "cumulusBase", "cumulusNoise", "cumulusField(")) {
+                assertFalse(body.contains(read), function + " reads " + read);
+            }
+        }
+    }
+
     @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.

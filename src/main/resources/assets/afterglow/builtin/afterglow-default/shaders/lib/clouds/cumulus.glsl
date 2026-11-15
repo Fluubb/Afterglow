@@ -16,6 +16,10 @@
 #if defined CLOUD_CLUSTERS && CLOUD_QUALITY >= 3
 #define CUMULUS_GIANTS
 #endif
+// Shelves: thin, ragged sheets of cloud across some of the giants (cumulusShelf), so a giant is seen partly veiled.
+#ifdef CUMULUS_GIANTS
+#define CUMULUS_SHELVES
+#endif
 
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
@@ -257,10 +261,101 @@ float cumulusCover(vec4 cluster, float towers) {
         + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
 }
 
+#ifdef CUMULUS_SHELVES
+// How far downwind of its giant a shelf stands out, in cluster cells. Short enough that every point of a shelf still
+// reads its giant's size from the cluster map where it is (the gate in cumulusShelfAt).
+const float CUMULUS_SHELF_REACH = 0.3;
+
+// How much of a giant's shelf there is at a point, 0 to 1, before its edge is torn (cumulusShelf). About half the
+// giants carry one or two: flat sheets a few tens of blocks deep, at about a third and two thirds of the giant's
+// full height, each cluster's at heights of its own. A shelf lies where its cluster is, moved downwind, so it stands
+// out past the giant on that side; it comes once the giant has grown to its height and goes as it sinks, and rain
+// has none. field and cluster are cumulusField and clusterAt at the point. Away from giants it reads nothing; near
+// one, the cluster map once more.
+float cumulusShelfAt(vec3 worldPos, vec3 field, vec4 cluster) {
+    float above = worldPos.y - cloudAltitude();
+    // A reading's size is its cluster's right across it, fringe included: no giant here, no shelf.
+    if (cluster.z < 1.5 || above <= 0.0 || rainStrength >= 1.0) {
+        return 0.0;
+    }
+    vec2 upwind = -normalize(clusterVelocity() + vec2(1e-4, 0.0));
+    vec2 at = worldPos.xz + upwind * CUMULUS_SHELF_REACH * clusterCell();
+    // Which of the cells round that point carry shelves, and at what heights: each cell's own, weighted as the
+    // cluster map's filtered read weights the cells (clusterAt), so a shelf keeps one height right across its
+    // cluster and ends toward a neighbour that has none.
+    vec2 f = clusterCellAt(at) + (field.yz - vec2(0.0, 0.5)) * 0.7 - 0.5;
+    vec2 first = floor(f);
+    vec2 t = f - first;
+    float lower = 0.0;
+    float lowerHeight = 0.0;
+    float upper = 0.0;
+    float upperHeight = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 corner = vec2(float(i & 1), float(i >> 1));
+        vec2 cell = first + corner;
+        if (clusterHash(cell, 71.0) >= 0.5) {
+            continue;
+        }
+        vec2 w2 = mix(1.0 - t, t, corner);
+        float w = w2.x * w2.y;
+        lower += w;
+        lowerHeight += w * (0.28 + 0.12 * clusterHash(cell, 72.0));
+        if (clusterHash(cell, 74.0) < 0.5) {
+            upper += w;
+            upperHeight += w * (0.58 + 0.14 * clusterHash(cell, 73.0));
+        }
+    }
+    if (lower <= 0.45) {
+        return 0.0;
+    }
+    // The giant's full height: the shelf does not ride its top up and down, so it stays level.
+    float full = 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * cluster.z;
+    float halfDepth = 0.5 * max(0.02 * full, 24.0);
+    float slab = smoothstep(0.45, 0.7, lower) * (1.0 - smoothstep(0.0, 1.0, abs(above - lowerHeight / lower * full) / halfDepth));
+    if (upper > 0.45) {
+        slab = max(slab, smoothstep(0.45, 0.7, upper)
+            * (1.0 - smoothstep(0.0, 1.0, abs(above - upperHeight / upper * full) / halfDepth)));
+    }
+    if (slab <= 0.0) {
+        return 0.0;
+    }
+    // The cluster where the shelf comes from: a giant, cloudy, and grown to its height.
+    vec4 from = clusterAt(at, field);
+    float giant = cumulusTowers(from) * smoothstep(1.5, 3.0, cumulusSize(from));
+    return slab * smoothstep(0.3, 0.6, giant) * smoothstep(-0.15, -0.05, from.y) * smoothstep(0.7, 0.95, from.w)
+        * (1.0 - rainStrength);
+}
+
+// A shelf's cloud where there is this much of it (cumulusShelfAt), from 0 to 0.35: thin, so the giant shows through
+// it, and cut by the billows the cloud there reads (billows), so its edge is torn and it has holes, more of them
+// toward its edge. Reads further apart than the billows see their average, as the cloud itself does.
+float cumulusShelf(float amount, float billows, float stepSize) {
+    float puffFade = smoothstep(0.25, 0.5, stepSize / cumulusFeature());
+    float spread = mix(0.04, 0.15, puffFade);
+    float threshold = mix(0.6, 0.44, amount);
+    return 0.35 * amount * smoothstep(threshold - spread, threshold + spread, billows);
+}
+
+// What cumulusBody found on its way for the shelves (cumulusDensity): how much shelf there is at the point, the
+// billows it read there (below 0: none read) and the field's region.
+float cumulusShelfHere = 0.0;
+float cumulusShelfBillows = -1.0;
+float cumulusShelfFieldZ = 0.0;
+#endif
+
 // Whether there can be no cloud at a point: above the top of the cloud there or below its base, or in air so clear
-// that no billow becomes cloud (the gaps between clusters). The march leaps through such air (CLOUD_EMPTY).
+// that no billow becomes cloud (the gaps between clusters). The march leaps through such air (CLOUD_EMPTY). Where
+// a shelf can be there is cloud to meet.
 bool cumulusEmpty(vec3 worldPos) {
+#ifdef CUMULUS_SHELVES
+    vec3 field = cumulusField(worldPos.xz);
+    vec4 cluster = clusterAt(worldPos.xz, field);
+    if (cumulusShelfAt(worldPos, field, cluster) > 0.0) {
+        return false;
+    }
+#else
     vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
+#endif
     float towers = cumulusTowers(cluster);
     float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, cluster.w, cumulusSize(cluster), worldPos.xz);
     return h < 0.0 || h > 1.0 || cumulusCover(cluster, towers) < 0.08;
@@ -270,7 +365,12 @@ bool cumulusEmpty(vec3 worldPos) {
 // into billows. stepSize is how far apart the reads round this one are, in blocks: noise finer than that would be
 // hit or missed from one read to the next (bands when turning), so each part of the shape gives way to its average
 // as the reads spread past it, the wear first, then the puffs, then the towers.
+// With shelves this is the cloud's own body, and cumulusDensity (below) lays the shelves over it.
+#ifdef CUMULUS_SHELVES
+float cumulusBody(vec3 worldPos, float detail, float stepSize) {
+#else
 float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
+#endif
     vec3 field = cumulusField(worldPos.xz);
     // The cluster there: x how much it grows towers, y how cloudy it is, w its top's scale.
     vec4 cluster = clusterAt(worldPos.xz, field);
@@ -281,6 +381,11 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float size = cumulusSize(cluster);
     float top = cumulusTop(towers, cluster.w, size, worldPos.xz);
     float h = (worldPos.y - cloudAltitude()) / top;
+#ifdef CUMULUS_SHELVES
+    cumulusShelfHere = cumulusShelfAt(worldPos, field, cluster);
+    cumulusShelfBillows = -1.0;
+    cumulusShelfFieldZ = field.z;
+#endif
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
@@ -319,6 +424,9 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // bulge with billows of their own instead of rising as smooth walls.
     vec2 region = cumulusRegion(field.z);
     float billows = mix(cumulusBase(p / feature, region), 0.5, puffFade);
+#ifdef CUMULUS_SHELVES
+    cumulusShelfBillows = billows;
+#endif
     float base = billows;
     // A giant's body is a column sixteen billows wide, carrying the tower-sized columns as its lobes and the billows
     // on those.
@@ -401,4 +509,29 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)), 0.0, 0.85);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
+
+#ifdef CUMULUS_SHELVES
+// How much cloud there is at a point of the world (as cumulusBody, which see): the cloud's body and, across some of
+// the giants, their shelves. A shelf reaches out past its giant, where the body has read no billows: there they are
+// read here, at the point the body would read them, so the shelf is torn by one pattern inside the cloud and out.
+float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
+    float body = cumulusBody(worldPos, detail, stepSize);
+    float amount = cumulusShelfHere;
+    if (amount <= 0.0) {
+        return body;
+    }
+    float billows = cumulusShelfBillows;
+    if (billows < 0.0) {
+        float feature = cumulusFeature();
+        vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
+        p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (worldPos.y - cloudAltitude());
+        vec2 warp = texture2D(noisetex, p.xz / 2048.0 + cumulusTime() * 0.0004).rg - 0.5;
+        p.xz += warp * 30.0;
+        billows = mix(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
+                      smoothstep(0.25, 0.5, stepSize / feature));
+    }
+    float shelf = cumulusShelf(amount, billows, stepSize);
+    return 1.0 - (1.0 - body) * (1.0 - shelf);
+}
+#endif
 #endif

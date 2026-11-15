@@ -191,17 +191,17 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
   - Gives way as the steps widen, as the billows do (`puffFade`).
   - `cumulusEmpty` must not call air empty where a shelf can be: it treats the shelf's reach as cloud.
 
-- [ ] **Step 1: Pack tests:** `shelvesComeOnlyWithGiants` (Cloud Quality 2: no `cumulusShelf` in the marcher's
+- [x] **Step 1: Pack tests:** `shelvesComeOnlyWithGiants` (Cloud Quality 2: no `cumulusShelf` in the marcher's
   source; 3 and 4: present); `shelvesReadNoMoreNoise` (the count of `texture2D(` and `texture(` calls in
   `cumulusShelf`'s body is 0, cluster reads through `clusterAt` aside).
-- [ ] **Step 2: Run** (FAIL), **implement**, **run** (PASS, and every Cloud Quality still compiles).
+- [x] **Step 2: Run** (FAIL), **implement**, **run** (PASS, and every Cloud Quality still compiles).
 - [ ] **Step 3: Look and tune:** Near Clouds 0, Far Clouds 2, afternoon, three seeds or places so several giants
   show. About half carry a shelf; the giant is seen through it; no crown is hidden; none floats alone in clear sky
   far from its giant. Then spectator to a giant and through a shelf: it is cloud all the way, with no slab edge.
 - [ ] **Step 4: Motion:** `-Dafterglow.testSpin` with shelves in view: no bands or shimmer along a shelf that the
   commit before does not have on the giants themselves.
 - [ ] **Step 5: Rain and Fog Density 16:** no shelf shows where its giant does not.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
 ### Task 5: Shade
 
