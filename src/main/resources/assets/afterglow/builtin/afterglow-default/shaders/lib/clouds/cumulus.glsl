@@ -20,6 +20,10 @@
 #ifdef CUMULUS_GIANTS
 #define CUMULUS_SHELVES
 #endif
+// Deep shade: a giant is darker below, and a bank shades the bank behind it from the sun (cumulusMassToSun).
+#ifdef CUMULUS_GIANTS
+#define CUMULUS_DEEP_SHADE
+#endif
 
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
@@ -121,9 +125,17 @@ float cumulusLayerTop() {
 #endif
 }
 
+#ifdef CUMULUS_DEEP_SHADE
+// How much of a giant the cloud is at the point cumulusHeightIn last read, for the light under it (lib/clouds/march.glsl).
+float cumulusGiantHere = 0.0;
+#endif
+
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
 float cumulusHeightIn(vec3 worldPos) {
     vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
+#ifdef CUMULUS_DEEP_SHADE
+    cumulusGiantHere = cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster));
+#endif
     return clamp((worldPos.y - cloudAltitude())
         / cumulusTop(cumulusTowers(cluster), cluster.w, cumulusSize(cluster), worldPos.xz), 0.0, 1.0);
 }
@@ -260,6 +272,40 @@ float cumulusCover(vec4 cluster, float towers) {
     return clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength + packed
         + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
 }
+
+#ifdef CUMULUS_DEEP_SHADE
+// How many blocks of giant cloud lie between a point and the sun beyond from blocks along the way (toSun, world
+// space), where the reads through the cloud itself end: an estimate from the cluster map, which holds how cloudy
+// each cluster is, how big and how tall. Three reads of the map, each over twice as far as the last (to some eleven
+// thousand blocks), each counted as cloud over its stretch where the way to the sun passes under the head of a giant
+// there. No reads of the clouds' shapes: this is the broad shade one bank casts on the bank behind it when the sun
+// is low, and a very tall giant on its own base.
+float cumulusMassToSun(vec3 worldPos, vec3 toSun, float from) {
+    // Far Clouds at 0: no giants.
+    if (agCloudMix.y <= 0.0) {
+        return 0.0;
+    }
+    float level = 1.0 - toSun.y * toSun.y;
+    float mass = 0.0;
+    float last = from;
+    for (int i = 0; i < 3; i++) {
+        float at = last * 2.2;
+        // (Without the slow noise that moves the clusters off their grid: a few hundred blocks, this far away.)
+        vec4 cluster = clusterAt(worldPos.xz + toSun.xz * at, vec3(0.0, 0.0, 0.5));
+        float towers = cumulusTowers(cluster);
+        float size = cumulusSize(cluster);
+        float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size, towers) * cluster.w;
+        // How far up that cluster the way to the sun passes: the ground curves away under it as it goes.
+        float h = (worldPos.y + toSun.y * at + at * at * level / (2.0 * CLOUD_EARTH_RADIUS) - cloudAltitude()) / top;
+        // Giants only, where they are cloudy, and less toward their heads, which stand apart with sky between.
+        float share = towers * smoothstep(1.5, 3.0, size) * smoothstep(0.3, 0.6, cumulusCover(cluster, towers))
+            * step(0.0, h) * (1.0 - smoothstep(0.4, 0.8, h));
+        mass += share * (at - last);
+        last = at;
+    }
+    return mass;
+}
+#endif
 
 #ifdef CUMULUS_SHELVES
 // How far downwind of its giant a shelf stands out, in cluster cells. Short enough that every point of a shelf still

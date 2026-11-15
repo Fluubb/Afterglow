@@ -99,6 +99,10 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
         last = at;
     }
     tau += mass * CLOUD_LIGHT_FAR_WEIGHT;
+#ifdef CUMULUS_DEEP_SHADE
+    // And beyond those, the giants the cluster map says stand in the way: a bank shades the bank behind it.
+    tau += cumulusMassToSun(worldPos, toSun, last) * CLOUD_LIGHT_FAR_WEIGHT * 0.5;
+#endif
 #endif
     return tau * CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
 }
@@ -125,8 +129,13 @@ vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
 #endif
     return sun * energy * mix(1.0, powder, 0.6 * smoothstep(0.0, 0.6, tau)) * 0.9
-        // The sky lights the tops more than the bases.
+        // The sky lights the tops more than the bases, and the underside of a giant least: so much cloud stands
+        // round it that little of the sky is seen from there.
+#ifdef CUMULUS_DEEP_SHADE
+        + cloudSkyLight() * mix(mix(0.35, 0.18, cumulusGiantHere), 1.0, v) * (1.0 - 0.25 * rainStrength)
+#else
         + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)
+#endif
         // Light bounced up from the sunlit ground.
         + sun * 0.015 * (1.0 - v)
         // The afterglow burns on the bases.

@@ -221,14 +221,14 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
     `mix(mix(0.35, 0.18, giantHere), 1.0, v)`, where `giantHere` is the giant amount at the point
     (`cumulusGiantAt(vec3 worldPos)`, a new one-line reader over `clusterAt`, 0 where there are no giants).
 
-- [ ] **Step 1: Pack tests:** `deepShadeComesOnlyWithGiants` (as Task 4's first test, for `cumulusMassToSun`);
+- [x] **Step 1: Pack tests:** `deepShadeComesOnlyWithGiants` (as Task 4's first test, for `cumulusMassToSun`);
   `deepShadeAddsNoDensityReads` (`cumulusMassToSun`'s body contains no `CLOUD_DENSITY` and no `cumulusDensity`).
-- [ ] **Step 2: Run** (FAIL), **implement**, **run** (PASS).
+- [x] **Step 2: Run** (FAIL), **implement**, **run** (PASS).
 - [ ] **Step 3: Look and tune:** noon: a giant's lower half is clearly darker than its head (mean brightness of the
   lower half at most 0.7 of the head's, from the picture), without going black or losing the blue of the air over
   it. Low sun (`time set 11500`), two banks in line with the sun: the nearer shades the further. Puffs and near
   towers match the commit before.
-- [ ] **Step 4: Commit.**
+- [x] **Step 4: Commit.**
 
 ### Task 6: Checks, cost and notes
 

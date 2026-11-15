@@ -749,6 +749,33 @@ class BuiltinPackTest {
     }
 
     @Test
+    void deepShadeComesOnlyWithGiants() throws Exception {
+        String medium = cumulusMarchSource(Map.of("CLOUD_QUALITY", "2"));
+        assertFalse(medium.contains("cumulusMassToSun("), "no giants at Medium");
+        assertTrue(medium.contains("cloudSkyLight() * mix(0.35, 1.0, v)"), "today's sky light under the clouds");
+        for (String quality : java.util.List.of("3", "4")) {
+            String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertTrue(functionBody(march, "float cloudDepthToSun(")
+                .contains("cumulusMassToSun(worldPos, toSun, last) * CLOUD_LIGHT_FAR_WEIGHT * 0.5"),
+                "a bank shades the bank behind it at Cloud Quality " + quality);
+            assertTrue(functionBody(march, "vec3 cloudLightThrough(").contains("mix(mix(0.35, 0.18, "),
+                "a giant is darker below at Cloud Quality " + quality);
+        }
+        assertFalse(deferred2Source(Map.of("CLOUDS", "3")).contains("cumulusMassToSun("), "Blocky is lit as before");
+    }
+
+    @Test
+    void deepShadeAddsNoDensityReads() throws Exception {
+        // The cloud between a point and the sun beyond the reads' reach comes from the cluster map alone.
+        String body = functionBody(cumulusMarchSource(Map.of("CLOUD_QUALITY", "3")), "float cumulusMassToSun(");
+        for (String read : java.util.List.of("CLOUD_DENSITY", "cumulusDensity", "cumulusBody", "noisetex", "cumulusField(",
+            "cumulusTop(")) {
+            assertFalse(body.contains(read), "reads " + read);
+        }
+        assertTrue(body.contains("clusterAt("), "from the cluster map");
+    }
+
+    @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
         assertTrue(deferred2Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
