@@ -148,3 +148,50 @@ Considered for the horizon (the user's choice, 2026-11-14: the first, then the s
 7. **Far Horizon off, and each define off:** the picture matches the commit before.
 8. **Cost table** at 1080p High, against the measured base.
 9. **Rain, thunder, mountains, water reflections:** as before, with the horizon in the reflections.
+
+## Built (2026-11-15): all four parts, compiled and checked by number; not seen in the game at all
+
+Nothing here has been looked at: the game could not be started where this was built (the build did not configure
+there), not even on the software renderer the giants were seen on. Every number below is the first one written
+down, untuned. What was run: the pack's tests (`BuiltinPackTest`, by `javac` and the JUnit console, since Gradle
+would not configure), and numeric checks of the surface's geometry and of `layerSpan` as GLSL in WebGL2
+(`tools/cloud-preview/horizon-check.js`, cases A to G).
+
+- **The far surface** (`lib/horizon.glsl`; the option **Far Horizon**, on by default, on the Atmosphere page). A
+  shell at sea level (63, and never less than 4 blocks under the eye) on the clouds' own planet. `deferred2` draws it
+  on sky pixels below its edge, under the clouds, over the sun, moon and stars; the edge is a blend 0.004 wide in the
+  direction's height (some three or four pixels at 1080p). Its colour is the haze's with 6% of a dark ground tone
+  (`(0.05, 0.075, 0.085)` of the sky's and sun's light) under it: it is given as much air as loaded land that far off
+  gets, the land's fade at the loaded edge included, so it is never clearer than the land beside it. The plan asked
+  for the haze alone, which at render distance 8 to 16 leaves the surface just past the land mostly bare ground
+  tone, a dark ring; this design's own words ("a few per cent") decided it. The land's edge (`applyFog`) fades to the
+  same colour where the surface lies behind it; under ground and from under water it fades to its own fog as before.
+- **It is drawn only with Afterglow's own clouds** (Soft, Blocky, Cumulus): `deferred2` does not run with the game's
+  clouds or none, and the surface is off there altogether (`HORIZON` in `lib/settings.glsl`).
+- **Reflections do not show it.** Water mirrors the sky above the horizon, and the surface lies below it; a ripple
+  that throws a reflected ray below level still shows sky there. Check 9's "with the horizon in the reflections" is
+  not built.
+- **The clouds sink behind it** (`layerSpan`, Cumulus with the surface on): from below the layer, a ray that goes
+  down but passes over the surface's edge reaches the layer where the curve brings it down. From y 70 that is the
+  0.9 degrees under level; a ray that meets the surface has no cloud.
+- **The low air** (`cloudAir`, with the surface on): `1 + 5 * exp(-20 |dir.y|)`, from 2; below level the air behind a
+  cloud takes the surface's colour. By the formula, at Fog Density 1 and 8,000 blocks a level ray loses 92 to 99% to
+  the air; a crown seen 0.3 up loses under 1% more than before, one seen 0.1 up about 20% more. The 5 is the plan's
+  number, not tuned against the crowns.
+- **Shelves** (`CUMULUS_SHELVES`, where there are giants; `cumulusShelfAt`, `cumulusShelf`). About half the cluster
+  cells carry one, half of those a second: at 0.28 to 0.40 and 0.58 to 0.72 of the giant's full height (not its local
+  top, so a shelf stays level), `max(2% of that height, 24)` blocks deep, standing 0.3 of a cluster cell (some 380
+  blocks) downwind, up to 0.35 dense, torn by the billows the cloud there reads (more holes toward its edge). They
+  come once the giant has grown to its height, go as it sinks, and rain has none. Away from giants nothing more is
+  read; near one, the cluster map once more per read, and past the giant's edge the billows where the cloud itself
+  would not have read them. A scratch check over 16 by 16 cells of giants: 43% of the sky under some shelf.
+- **Shade** (`CUMULUS_DEEP_SHADE`, where there are giants). The sky light's floor under a giant is 0.18, from 0.35
+  (`cloudLightThrough`). `cumulusMassToSun` reads the cluster map three times toward the sun beyond the far reads
+  (at about 2,300, 5,100 and 11,200 blocks) and counts giants standing in the way, at half the far reads' weight.
+- **With Far Horizon off and the two defines removed, the compiled sources are those of the commit before** (every
+  program, at five option sets, comments aside).
+
+Checks: 1 to 6 and 9 not seen (no game). 7: held by the compiled sources, not by a picture. 8: not measured (no
+real card; `.superpowers/sdd/clm.sh` is not in the repository); the surface's 0.05 ms and the 10% are unverified.
+Not checked either: the eye below sea level, in a cave or under water; render distance 8 on a hill; from above the
+clouds; Fog Density 0 and 16; rain; motion along a shelf; a flight through one.

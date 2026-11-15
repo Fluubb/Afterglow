@@ -236,10 +236,16 @@ Node with Playwright (headless Chromium, WebGL2) for numeric shader checks, as `
 - Modify: the spec (a "Built" section in the giants design's style: what was built, the final numbers, what was
   seen and on what, what was not checked), `README.md` (the option; where the built-in pack's clouds are described)
 
-- [ ] **Step 1: Run** `./gradlew :core:test --rerun` and `node tools/cloud-preview/horizon-check.js`. Expected: PASS.
+- [x] **Step 1: Run** `./gradlew :core:test --rerun` and `node tools/cloud-preview/horizon-check.js`. Expected: PASS.
 - [ ] **Step 2: Each define off** (`FAR_HORIZON` by the option; the other two by removing the define locally, not
   committed): a picture of the Task 2 view matches the commit before the plan for that part.
 - [ ] **Step 3: The spec's checks 1 to 9**, each ticked or marked not seen with the reason.
 - [ ] **Step 4: Cost** (the user's machine): base first on the design's commit, then this branch, 1080p High, giants
   in view. Unticked until measured.
-- [ ] **Step 5: Write the notes, commit, push** to `ccr-8c506bc0-csy9pi`.
+- [x] **Step 5: Write the notes, commit, push** to `ccr-8c506bc0-csy9pi`.
+
+Done 2026-11-15: Step 1 by `javac` and the JUnit console (703 tests, all pass; Gradle needs a Java 25 JVM to
+configure and did not run) and the numeric check (A to G pass). Step 2 by the compiled sources, not by a picture:
+with Far Horizon off and both defines removed, every program at five option sets matches the commit before, comments
+aside. Step 3 is in the spec's "Built" section, the checks not seen marked with the reason. Step 4 waits for a real
+card. Pushed to this session's branch, `ccr-473d5ee4-vbov1c`.
