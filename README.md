@@ -259,7 +259,7 @@ of pixels).
     ./gradlew runClient    # start the game with the mod
 
 Start the game with `-Dafterglow.frameTimes=true` to log the average frame time every 2000 frames
-(`-Dafterglow.frameTimesWindow=N` averages over N frames instead, for slow devices).
+(`-Dafterglow.frameTimesWindow=N` averages over N frames instead, for slow devices; it applies to the GPU pass times too).
 Start the game with `-Dafterglow.meshTimes=true` to log the average chunk-section meshing time.
 Start it with `-Dafterglow.noQuadFetch=true` to turn off the per-quad terrain normals, tangents and mid-texture
 coordinates, if terrain looks wrong on your graphics card.

@@ -21,7 +21,7 @@ import org.lwjgl.vulkan.VkQueryPoolCreateInfo;
 public final class GpuTimer implements AutoCloseable {
     private static final int FRAMES = 4;
     private static final int MARKS = 64;
-    private static final int WINDOW = 2000;
+    private static final int WINDOW = Integer.getInteger("afterglow.frameTimesWindow", 2000);
 
     private final VkDevice device;
     private final long pool;
