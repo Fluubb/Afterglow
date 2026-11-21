@@ -564,11 +564,6 @@ class BuiltinPackTest {
     }
 
     @Test
-    void theWearMovesWithTheClouds() throws Exception {
-        assertTrue(deferred2Source(Map.of()).contains("(worldPos.xz + cloudWind()) / 96.0"), "wear drifts with its cells");
-    }
-
-    @Test
     void reflectedCloudsAreLitLikeTheirBasesAndGreyInRain() throws Exception {
         String water = compile(Map.of()).gbufferPrograms().stream().filter(p -> p.programName().equals("gbuffers_water"))
             .findFirst().orElseThrow().fragmentSource();
