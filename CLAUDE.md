@@ -1,0 +1,294 @@
+# CLAUDE.md
+
+Developer and agent notes for Afterglow. The player-facing guide is `README.md`; keep it short and put internals,
+verification status and debug flags here.
+
+## What this is
+
+A Fabric mod that runs OptiFine/Iris-format shader packs on Minecraft Java Edition 26.3's Vulkan renderer. It goes
+through the game's backend-neutral graphics API, so most of it also works on OpenGL. Exception: a pack's own images,
+storage buffers and compute programs need things that API lacks, so Afterglow creates them directly on the game's
+Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored with a warning).
+
+## Layout
+
+- `core/` — game-independent library (pack parsing, preprocessor, GLSL rewriting, options, custom uniforms…).
+  Depends only on JOML and (compileOnly) LWJGL/shaderc. Its JUnit tests run without the game.
+- `src/main/java/dev/afterglow/mod/` — the Fabric mod: `mixin/` (hooks into the game), `vulkan/` (direct Vulkan
+  work: images, buffers, compute), `sodium/` (optional Sodium hooks).
+- `src/main/resources/assets/afterglow/builtin/afterglow-default/` — the built-in pack "Afterglow Default".
+  `world-1/` and `world1/` hold small wrappers defining `NETHER` / `END` around the programs in `program/`.
+  Underwater look is in `lib/underwater.glsl`.
+- `testpacks/` — packs that exercise one feature each (see below).
+- `tools/cloud-noise/make_cloud_noise.py` — generates the built-in pack's `noisetex` (`--check` validates it).
+- `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds (`build.js`, `render.js`).
+- `docs/superpowers/specs/` and `docs/superpowers/plans/` — design specs and implementation plans per slice.
+  Start with `2026-10-10-afterglow-slice1-design.md`.
+- `launch.command` — macOS/zsh helper: downloads a known-good mod stack (Fabric API, Sodium 0.9.2, Iris 1.11.7,
+  Sodium Extra, Reese's Sodium Options, Lithium, FerriteCore, ImmediatelyFast, EntityCulling) into `run/mods/`,
+  writes a Fabric loader override for sodium-extra, then `./gradlew runClient`.
+
+## Build and test
+
+    ./gradlew build        # mod jar in build/libs
+    ./gradlew :core:test   # tests that run without the game
+    ./gradlew runClient    # start the game with the mod (game dir: run/)
+
+Versions live in `gradle.properties` (Minecraft 26.3, Fabric Loader 0.19.5, Sodium mc26.3-0.9.2). Java 25.
+CI (`.github/workflows/build.yml`) builds the jar on every push to `main`, uploads it, then runs `:core:test`
+(failures upload the test report).
+
+Pack survey — everything that stops a pack, without starting the game:
+
+    AFTERGLOW_SURVEY_PACK=run/shaderpacks/Pack.zip ./gradlew :core:test --tests '*PackSurvey*' --rerun
+
+Report: `core/build/pack-survey.txt`. `AFTERGLOW_SURVEY_OPTIONS="NAME=value,..."` applies option overrides.
+
+## Conventions
+
+- **Be honest about verification.** The project distinguishes "seen in the game", "seen on a software Vulkan
+  device only", and "covered by unit tests only". Keep that distinction in docs and commit messages.
+- Every hook into the game or Sodium is optional: if an update moves one, that feature is lost and the pack
+  still runs. Keep it that way.
+- Failures degrade, they don't crash: a failing pack falls back to Afterglow Default (Vulkan) or vanilla; a pack
+  whose gbuffer programs fail still runs composite/final; a failing shadow program runs without shadows; a
+  failing kind of program is skipped with a warning and the game draws that geometry.
+- Pack-specific extensions are written as `shaders.properties` comments (`# afterglow.…`) so Iris/OptiFine
+  ignore them.
+
+## Developer system properties (`-Dafterglow.…`)
+
+Diagnostics:
+- `frameTimes=true` — log average frame time every 2000 frames; on Vulkan also GPU time per pass
+  (`shadow`, `level` = frame start to first full-screen program incl. shadow, `deferred`, `final`; with TAAU,
+  `frame` = all of the level's GPU work and `taau` the pass's own share).
+- `meshTimes=true` — average chunk-section meshing time.
+- `logPipelines=true` — log each pipeline a stage binds, once, with the pack program or "the game's shader".
+
+Turning things off:
+- `noQuadFetch=true` — no per-quad terrain normals/tangents/mid-texcoords (if terrain looks wrong on a GPU).
+- `noPassSplit=true` — run deferred programs just before composites instead of between opaque and translucent
+  (also the fallback if the hook moves). Translucents are then drawn before them and `depthtex1` holds the whole
+  scene's depth.
+- `noShadowPass=true` — leave the shadow map undrawn (reads fully lit).
+- `noEntityShadows=true` — terrain only in the shadow map.
+- `noSurfaceCull=true` — keep terrain >8 blocks below the surrounding surface in the shadow map.
+- `noComposites=true` — skip composite and final.
+- `noLevelColor=true` — draw the level into the game's 8-bit target even if the pack asks for an HDR colortex0.
+- `noTaau=true` — keep render scale but skip the TAAU pass. `renderScale=0.5` forces a scale for any pack.
+- `showShadowMap=shadowtex0|shadowtex1|shadowcolor0|shadowcolor1` — show it full screen.
+
+Unattended screenshots:
+- `screenshotAfter=10` — save `screenshots/afterglow-auto-shot.png` 10 s into the world.
+- `screenshotName=NAME`, `screenshotCompare=true` (second picture with the pack off), `screenshotPitch=-40`,
+  `screenshotTurn=DEGREES`, `screenshotCamera=back|front|first`.
+- `screenshotCommand="time set midnight;..."` — commands run as the player first (needs cheats; the game
+  autosaves, so world changes can persist). `screenshotCleanup="..."` runs after the last picture.
+- `screenshotOptions="NAME=value,..."` — apply pack options as Apply does once the pack runs.
+- `packScreen=open|options|profile|page:NAME|pick:NAME|option:NAME=VALUE` — drive the pack screens without clicking.
+
+## Test packs (`testpacks/`, copy into `run/shaderpacks/`)
+
+- `afterglow-test` — depth, buffer flipping, uniforms.
+- `afterglow-gbuffer-textures-test` — pack textures in gbuffer programs.
+- `afterglow-deferred-test` — deferred stage, depth without translucents, pack textures, `gl_Fog`.
+- `afterglow-particles-test` — `final` turns marked pixels magenta (opaque particles), blue (translucent
+  particles), yellow (rain/snow), cyan (translucent entities, incl. third-person player). Particles must keep their
+  texture shapes.
+- `afterglow-ids-test` — chest red / ender chest blue / other block entities white (`gbuffers_block`,
+  `blockEntityId`); cow green / item frame yellow / other entities magenta (`gbuffers_entities`, `entityId`).
+  Cyan (stages disagree) and black (entity with block-entity ID or reverse) must never appear.
+- `afterglow-sky-hand-test` — teal sky, magenta sun/moon, no clouds, orange hand. Correct: green and blue added on
+  the hand (`depthtex0` hand range + hand program's mark), no red anywhere (`depthtex2` must not contain the hand).
+- `afterglow-water-test` — water coloured by `depthtex1`, stripes from the opaque stage, drifting `alphaTest` slits,
+  opaque via `blend`, magenta cast from the translucent stage that must stay out of the slits.
+- `afterglow-shadow-test` — shadows tinted under water/glass, map in a corner; left half locates via vertex
+  position, right half via `gl_FragCoord`: they must join without a seam.
+- `afterglow-terrain-test` — four panels (normals, tangents, block IDs, …) that must match with and without Sodium.
+- `afterglow-prepare-test` — bottom-left square: red rising right + green rising up = `begin` then `prepare` ran
+  in order; green alone = `begin` didn't run first; black = neither.
+- `afterglow-setup-test` — three squares: `setup` ran (stays green on resize); `prepare.csh` then `prepare_a.csh`
+  before `prepare.fsh`; shadow-map colour in four quarters when `shadowcomp.fsh`/`shadowcomp1.fsh` each read the
+  previous contents. Its `shaders.properties` explains other colours.
+- Also: `afterglow-begin-test`, `afterglow-voxel-test`, `afterglow-gbuffers-test`, `afterglow-frontend-test`,
+  `afterglow-passthrough`, `afterglow-broken` (must fail cleanly).
+
+## How things work
+
+### Frame structure
+- Sky pass: `gbuffers_skybasic` / `gbuffers_skytextured` (sky, stars, sunrise, sun, moon). The End's sky is still
+  the game's (its vertex colours match no sky layout).
+- Shadow pass before the main pass: terrain, entities and block entities via the pack's `shadow` program.
+- Main pass, stage 1 (opaque): terrain, entities, opaque particles. Then deferred programs (the main render pass
+  is closed and reopened — see `noPassSplit`). Stage 2 (translucent): `gbuffers_water`, translucent entities
+  (`gbuffers_entities_translucent`), translucent particles, `gbuffers_weather`.
+- Hand pass: `gbuffers_hand` (also translucent held items; there is no `gbuffers_hand_water`). Its depth is
+  remapped into 0.4375–0.5625 in `depthtex0`/`depthtex1` afterwards; `depthtex2` excludes the hand. Inside
+  `gbuffers_hand`, `gl_FragCoord.z` is the game's hand-pass depth. Iris draws the hand before deferred; here it is
+  after, so deferred effects don't reach it.
+- Composites, optional TAAU pass, `final`.
+- With `begin`/`prepare` fragment programs the order is: image clears and `begin` compute, `begin` fragment,
+  `prepare` (+ its `prepareN.csh`, `prepareN_a..z.csh` first), sky, shadow pass, `shadowcomp` (compute then
+  fragment), then the level. Iris draws shadows before `prepare`; here `prepare` sampling the shadow map sees last
+  frame's. A colour buffer these write is cleared at frame start only. `prepare` writing `colortex0` is covered by
+  the game's sky if the pack has no sky program. Without them, image clears and `begin` compute stay just before
+  the main pass.
+- `shadowcomp.fsh` (+ numbered) writes `shadowcolor0/1` (`DRAWBUFFERS:0`, `1`, `01`) and may read what it writes
+  (sees the previous contents). Not run without a shadow program.
+- `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
+  (images are recreated empty then — Iris runs them once only).
+- Compute: `shadowcomp*.csh` after shadow pass, `begin*.csh` at frame start, `deferredN_a..z.csh` /
+  `compositeN_a..z.csh` before their pass. Not yet run: compute programs whose pass has no fragment program, and
+  `final` compute.
+- **Status:** `prepare`, `begin`, `setup` and fragment `shadowcomp` have been seen running on Mesa llvmpipe only
+  (854x480, headless). Not tried on a GPU, on OpenGL, with a published pack, or failing in-game; loading and
+  compile failures are unit-tested.
+
+### Geometry and vertex data
+- Colour buffers 0–15; a pass may write eight.
+- Terrain vertex size is unchanged: normal, tangent and mid-texcoord are computed in the vertex shader from the
+  quad's corners; block ID lives in spare high bits of the lightmap coordinate (16-bit; Complementary's highest is
+  32016). Terrain gets `at_midBlock` (offset to block centre in 1/64 block, `.w` = 0).
+- Entities have normals, no tangents.
+- `entityId` / `blockEntityId` (from `entity.properties` / `block.properties`) ride in spare high bits of the
+  entity vertex light coordinate, set while each renderer submits; readable in both stages of entity, translucent
+  entity, block entity and hand programs. Unlisted = 0 (Iris gives -1). `blockEntityId` has 15 bits (>32767 loses
+  top bit). Seven optional hooks into the game's renderer. Not marked: text, custom geometry (end portal, beacon
+  beam), leashes; renderers that alter light values may carry wrong IDs.
+- `gbuffers_block` draws a model a block entity's renderer submitted (seen for chest, ender chest; signs, banners,
+  skulls, shulker boxes, bells unverified). Without it, `gbuffers_entities`; no fallback to `gbuffers_terrain`, no
+  `gbuffers_block_translucent`. Entity and block entity sharing texture + pipeline share a draw, assigned to
+  whichever submitted first (shulker / shulker box). Things now baked into terrain (e.g. beds) are terrain.
+- Items, plain armour pipelines and the end crystal's beam go through the entity program (since slice 11; none
+  yet seen in a picture).
+- `gl_MultiTexCoord2` for entities is the overlay coord (`x` = white flash 0–15, `y` = 3 while hurt else 10);
+  elsewhere `(0, 10)`. No `entityColor`.
+- Depth: a *plain* assignment of a pack value to `gl_Position.z` is converted to the game's reversed depth.
+  Compound assignments (`-=`), expressions using `gl_Position` itself, inside `for` headers or macros are left as
+  written (Complementary's tiny depth biases therefore push the wrong way; no visible effect).
+- Still vanilla-shaded: clouds a pack leaves on, End sky, glint, beacon beams, lightning, lines, block-breaking
+  overlay, glowing outlines, emissive layers (mob eyes), dragon dissolve, wind/energy swirls (their pipelines use
+  `GLINT`, `EMISSIVE`, `DISSOLVE`, `APPLY_TEXTURE_MATRIX`). They then get tone-mapped as if lit by the pack.
+- A new program kind that would write a colour buffer an older program of the same stage reads is left to the game,
+  with a warning.
+- While a pack has any translucent program, the game is forced onto classic transparency (setting left alone), so
+  translucents blend in draw order.
+
+### Shadows
+- Shadow lookups are compared in-shader with 4 texels blended (the game's API has no comparison sampler).
+- Entities and block entities only cast shadows while the camera sees them. Vanilla terrain casts shadows only
+  once its section has been meshed (seen once). `shadowEntities`, `shadowBlockEntities`, `shadowPlayer` are
+  honoured; `shadow.culling` and other shadow settings are ignored (every face drawn). Round entity shadows, name
+  tags and glint are excluded from the map.
+- Terrain >8 blocks below the lowest surface in its 3x3 chunks is culled from the map (`noSurfaceCull`).
+
+### HDR level target
+When a pack asks for colortex0 in a non-8-bit format (Complementary and BSL use RG11B10_FLOAT), the level from sky to
+hand is drawn into a texture of that format; game pipelines drawn there are rebuilt for it on first use. `final`
+writes the game's target; without `final` the result is copied. No measured frame-time cost with BSL at 854x480.
+
+### `shaders.properties` support
+- `blend`, `alphaTest` (seen in-game for water only; opaque/shadow unit-tested), `clouds=off`, `sun=false`,
+  `moon=false` (sun/moon unit-tested only), `program.<name>.enabled`, stage textures (`texture.<stage>.NAME`,
+  incl. `prepare`/`begin`), noise texture, per-dimension folders, preprocessor conditionals (also in
+  `block.properties`), `iris.features.required/optional` (`ENTITY_TRANSLUCENT`, `PER_BUFFER_BLENDING` count as
+  present on both renderers).
+- Custom uniforms: `uniform.<type>.<name>` / `variable.<type>.<name>` evaluated each frame in order; may read
+  standard uniforms, earlier definitions, numeric macros, `biome` (game declaration order; modded = -1),
+  `biome_precipitation`, `temperature`, `blindness`, `nightVision`, `darknessFactor`, `moonPhase`,
+  `heldBlockLightValue[2]`; functions `if`, `in`, `between`, `equals`, `smooth`, `min`, `max`, `clamp`, `frac`,
+  `fmod`, usual maths. `smooth` with three args takes the first as an id; use `smooth(id, value, up, down)`.
+  Missing inputs (`rainfall`, `biome_category`, held item IDs…) → definition dropped with a warning, value 0.
+  Max 64; no arrays or matrices.
+- **Hack to be aware of:** seven uniforms (`rainFactor`, `eyeBrightnessM`, `eyeBrightnessM2`, `isEyeInCave`,
+  `frameTimeSmooth`, the `framemod` family) are provided by name using Complementary's formulas, and a pack's own
+  definition of those names is ignored.
+- `wetness` follows `rainStrength` with half-lives 30 s (soak) / 10 s (dry).
+- `renderStage` is a per-pipeline compile-time constant with `MC_RENDER_STAGE_` macros, not a uniform. Entities and
+  block entities are both "entities", hand is always "hand solid", cutout terrain never "cutout mipped"; in the
+  shadow pass it is the terrain's stage.
+- Mipmaps: `const bool colortexNMipmapEnabled = true;` in a full-screen program → levels built just before it (2x2
+  average, in a kept copy) and kept until the buffer is written again. Not for geometry programs or buffers
+  replaced by pack textures.
+- Images: `image.NAME = <sampler> <format> <internalFormat> <pixelType> <clear> <relative> <sizes>` (2D, 3D,
+  screen-relative; Iris formats minus three-component; macro sizes). Cleared images are cleared each frame before
+  the shadow pass. Writable as images from any stage incl. the shadow vertex stage.
+- Storage buffers: `bufferObject.N = SIZE` (N 0–15) for `layout(std430, binding = N) buffer`; zero-initialised,
+  persistent across frames and resizes. A block without a matching line fails the program. Screen-relative buffers
+  not supported.
+- `customTexture.NAME = path` (pack PNG) or `namespace:path` (game texture, e.g. the block atlas as it is when the
+  program runs); wins over a built-in sampler name. Raw textures unsupported. `atlasSize` provided.
+- With images available Afterglow defines `IRIS_FEATURE_CUSTOM_IMAGES`, `IRIS_FEATURE_SSBO`, and presents itself as
+  Iris (`IS_IRIS`, `IRIS_VERSION` 11107), so BSL/Photon take Iris paths. If the pack fails or loses part of itself
+  with these on, or images/buffers can't be created (too large, >3/4 VRAM, unsupported format, over max SSBO size),
+  it is reloaded without them and chat says why. Images are recreated on resize and released on reload/change.
+- All programs get `cameraPositionInt`, `cameraPositionFract` and `previous` forms.
+
+### Afterglow-only pack extensions
+- `pack.properties` (UTF-8, beside `pack.png`): `title`, `version`, `author`.
+- `# afterglow.track.NAME = hue|warmth|tint|red|green|blue|light|colour` — coloured slider track.
+- `# afterglow.kind.NAME = mood` — live option applied without reload; needs a custom uniform reading it and no
+  shader using `NAME` as a macro; numeric/toggle options only.
+- TAAU: `afterglow.pass.taau=true`, `afterglow.pass.taau.scale=` 0.5/0.67/0.75/1.0,
+  `afterglow.pass.taau.sharpness=` 0–1 (numbers or numeric options). World drawn at that scale with per-frame
+  sub-pixel jitter; a pass between last composite and `final` rebuilds window-sized `colortex0` from history,
+  following camera motion (not per-mob), brightness-weighted to avoid flicker. `final` sees window size in
+  `viewWidth`/`viewHeight`. Pack gets `AFTERGLOW_TAAU` and `afterglowJitter` (render pixels);
+  `gbufferProjection` includes the jitter, as in Iris. Hand taken as drawn. Checked with and without Sodium.
+
+### Options and config
+- `config/afterglow.json`: `pack`, `enabled`, `options` (non-default values), `menuKey`/`reloadKey`/`toggleKey`
+  (SDL scancodes; 65 = F8, 66 = F9, 67 = F10).
+- `config/afterglow-options.txt` lists a loaded pack's options. Unknown names/values are reported in chat.
+- Patches: `config/afterglow/patches/<pack>/` as `NAME=value` files. Applying writes options where the pack's
+  options are kept anyway (Iris's `shaderpacks/<pack>.txt` when Iris is installed).
+- OptiFine-style constants are options when they have a value list in a comment, or are a `const bool` a screen
+  names. Constants aren't macros (`#if` in `shaders.properties` can't test them). Profiles' `program.NAME` switches
+  are ignored; `screen.NAME.comment` not shown.
+
+### Iris interop
+Iris runs only on OpenGL; on Vulkan it leaves its renderer out and Afterglow follows that. On Vulkan with Iris
+installed, Afterglow reads the pack and on/off from `config/iris.properties` and options from
+`shaderpacks/NAME.txt`; `afterglow.json` `options` are laid over them and `enabled` still works; changes to Iris's
+files are picked up within ~1 s. Afterglow's screen replaces Iris's on Vulkan and writes choices back to Iris's
+files (keeping other lines). If `iris.properties` doesn't exist yet, `afterglow.json` is used. Afterglow Default is
+stored in `afterglow.json` only.
+
+### Sodium
+- Sodium terrain uses `gbuffers_terrain` (solid, cutout) and `gbuffers_water` (translucent). Its vertex gets 16
+  extra bytes (offsets 20–36) for normal, tangent, mid-texcoord, block ID, decided once at startup (more VRAM even
+  with shaders off). Left alone when Iris is running packs.
+- Shadow pass: every built section within shadow distance, all faces. Draw commands are rebuilt from Afterglow's
+  list for the shadow pass then again for the camera; block face culling is toggled off during it. Five optional
+  hooks against Sodium 0.9.2's vertex and uniform layout.
+- Terrain programs compile per Sodium pipeline on first bind (during that frame).
+- Unchecked: chunk fade-in (pack program doesn't fade), Sodium + improved transparency, anything in motion.
+
+## Status with published packs
+
+Tested alongside Iris 1.11.7, Sodium 0.9.2, Lithium 0.26.2, Fabric API 0.162.0.
+
+**Complementary Reimagined r5.9.3** — loads at defaults on Vulkan with no overrides; sky, shadows, terrain,
+entities, water, rain, particles, hand, pack clouds, deferred and composites all run. Colored lighting
+(`COLORED_LIGHTING`, Very High profile, 192) and world-space reflections (`WORLD_SPACE_REFLECTIONS`, Ultra) work
+on Vulkan. Memory: colored lighting 18 bytes/voxel (128→18 MiB, 192→61, 256→144, 512→1152, 1024→4608 MiB);
+reflections add a buffer of 48.5 MiB at 128 up to 773 MiB at 512+. Ultra total 345 MiB; 512 + reflections 1957 MiB.
+On OpenGL it fails at defaults (`composite1` needs 15 texture units, the game's GL renderer has 12) — works with
+`SHADOW_QUALITY=-1`. Not yet looked at: sunrise, snow, underwater since slice 10 (dark-square particles there),
+the moon, things in motion, ID-keyed effects, `WORLD_SPACE_PLAYER_REF`. Lingering-potion clouds look split
+blue/grey — that is the pack's own colour rule for water-coloured particles, not a bug. A thin bright line along far
+waterlines has unknown cause. `cloudHeight` fixed at 192.
+
+**BSL v10.1.8** — runs on Vulkan (shadow, terrain, entity, block entity, sky, water, particle, hand, deferred,
+deferred1, composite 0/1/4–7, final). `gbuffers_weather` unused (samples the depth it draws into), so the game draws
+rain; game clouds still drawn. Only midday-by-the-lake and a torch-lit chest/bed/cow at night checked. Not tried on
+OpenGL.
+
+Uniforms still zero include `darknessLightFactor`, `playerMood`, `heavyFog`, `isElytraFlying`, held-item IDs,
+`eyePosition`, `relativeEyePosition`, `playerLookVector`, `entityColor`, `lightningBoltPosition`, `velocity`,
+`bedrockLevel`, `endFlashIntensity`/`Position`, `isRightHanded`. `specular`/`normals` read black (no PBR maps).
+
+Performance (854x480, by the lake, compare only numbers taken in the same sitting): Complementary loads in ~1.6 s
+plus ~0.8 s compiling pipeline variants (first frame freezes); BSL ~0.95 s + 0.45 s. Frame times BSL 3.5–3.9 ms,
+Complementary 2.9–3.2 ms; Complementary Ultra ~5.2 ms vs High 3.6 ms. Loading is parallelised: programs rewritten
+and validated per thread, files read concurrently, pipeline variants compiled on the game's background threads.
