@@ -20,6 +20,15 @@ superpowers:executing-plans. Work is on `ccr-93eb7d4e-nnstin`, which holds `ccr-
   - A build on Windows (and macOS if there is one): `fetchSlang` has only run on Linux.
 - **Decided (2026-11-14): keep Slang.** Nothing more in F follows from the checkpoint.
 - Not done: the final whole-branch review by a fresh reviewer.
+- **Landing (2026-11-23, branch `ccr-18652f96-5w4yti`):** merged with `main` at 8e80d5e (README kept as main's
+  player guide; the pass notes moved to CLAUDE.md). CI now installs llvmpipe, the validation layer and spirv-tools
+  and runs `test check -PrequireVulkan` plus buildSrc's tests. The four deferred minors:
+  - stale frame size after a resize: fixed, the frame block is written again when `ensureSize` finds a new size
+    after frame start (built; not run in the game);
+  - `AFTERGLOW_TAAU` too late for `#ifdef`: fixed in `ShaderPackLoader` (TaauMacroTest);
+  - `SpirvPasses.forget` never called: left as is, documented: the game destroys its device only on exit;
+  - exposure history lost on a resize: left open. Fixing it means keeping fixed-size pack images across a resize,
+    which changes what every pack sees (setup reruns, images "recreated empty"); a decision for the user.
 
 ## To resume in a fresh cloud session
 

@@ -258,6 +258,8 @@ writes the game's target; without `final` the result is copied. No measured fram
   specialisation constants from options, so a preset change re-creates pipelines without compiling; shader modules
   and the pipeline cache outlive reloads. Dispatches are timed as `native:<pass>/<entry>`.
 - The built-in pack's bloom and auto exposure are these passes (its old `composite5`–`7` are gone).
+- Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
+  screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
   Windows/macOS. GPU time against the old GLSL programs not measured

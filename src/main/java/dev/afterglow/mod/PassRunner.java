@@ -836,6 +836,21 @@ public final class PassRunner implements AutoCloseable {
         }
     };
 
+    /** The pack's custom uniforms as evaluated at this frame's start, for the native passes' frame block. */
+    private float[] passFrameCustom = new float[0];
+
+    /** Writes the frame block the native passes read, with the current render size. */
+    private void writePassFrame(FrameState state) {
+        if (nativePasses == null || passFrame == null) {
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer frame = stack.malloc(dev.afterglow.core.PassFrame.SIZE).order(ByteOrder.nativeOrder());
+            dev.afterglow.core.PassFrame.write(frame, state, width, height, passFrameCustom, pack.customUniforms().slots());
+            device.createCommandEncoder().writeToBuffer(passFrame.slice(), frame);
+        }
+    }
+
     /** The built-in passes, just before final: they read the finished picture and write the images final samples. */
     private void runNativePasses() {
         if (nativePasses == null || images == null || passFrame == null) {
@@ -1053,11 +1068,8 @@ public final class PassRunner implements AutoCloseable {
                 UniformLayout.STANDARD.writeViewSize(data, windowTarget.width, windowTarget.height);
                 device.createCommandEncoder().writeToBuffer(finalUniforms.slice(), data);
             }
-            if (nativePasses != null) {
-                ByteBuffer frame = stack.malloc(dev.afterglow.core.PassFrame.SIZE).order(ByteOrder.nativeOrder());
-                dev.afterglow.core.PassFrame.write(frame, state, width, height, custom, pack.customUniforms().slots());
-                device.createCommandEncoder().writeToBuffer(passFrame.slice(), frame);
-            }
+            passFrameCustom = custom;
+            writePassFrame(state);
         }
         frameStartDone = false;
         if (setupPending && setupCompute != null) {
@@ -1186,6 +1198,11 @@ public final class PassRunner implements AutoCloseable {
         if (nativePasses != null) {
             nativePasses.allocate(dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), w, h);
             noteNativePassFailures();
+            // A resize found after frame start (the level target changed later in the frame): the frame block
+            // was written with the old size, so write it again before the passes read it.
+            if (currentState != null) {
+                writePassFrame(currentState);
+            }
         }
         CommandEncoder encoder = device.createCommandEncoder();
         for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {

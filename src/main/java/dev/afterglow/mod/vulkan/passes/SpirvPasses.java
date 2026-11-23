@@ -222,7 +222,11 @@ public final class SpirvPasses implements AutoCloseable {
         return modulesMade;
     }
 
-    /** Destroys what is kept for a device across reloads. Only when the device itself is about to go. */
+    /**
+     * Destroys what is kept for a device across reloads. Only when the device itself is about to go. The mod never
+     * calls it: the game destroys its Vulkan device only when it exits, so what is kept here lives as long as the
+     * game, which is what a reload wants (no shader modules made again). The tests call it for their own devices.
+     */
     public static void forget(PassDevice device) {
         Shared shared = SHARED.remove(device.vk().address());
         if (shared != null) {
