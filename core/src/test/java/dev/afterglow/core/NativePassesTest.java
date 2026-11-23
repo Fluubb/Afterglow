@@ -308,4 +308,106 @@ class NativePassesTest {
         assertEquals(Map.of(), NativePasses.parse(CLOUD_GROUND, Map.of(), "minecraft:the_nether").passes().get(0)
             .constants());
     }
+
+    static final String CLOUD_MARCH = """
+        afterglow.pass.cloudmarch=true
+        afterglow.pass.cloudmarch.before=deferred1
+        afterglow.pass.cloudmarch.output=cloud_raw_img
+        afterglow.pass.cloudmarch.rawd=cloud_rawd_img
+        afterglow.pass.cloudmarch.hist0=cloud_hist0_img
+        afterglow.pass.cloudmarch.hist1=cloud_hist1_img
+        afterglow.pass.cloudmarch.histd0=cloud_histd0_img
+        afterglow.pass.cloudmarch.histd1=cloud_histd1_img
+        afterglow.pass.cloudmarch.noise=cloud_noise_img
+        afterglow.pass.cloudmarch.smooth=cloud_smooth_img
+        afterglow.pass.cloudmarch.resolution=CLOUD_RESOLUTION
+        afterglow.pass.cloudmarch.quality=CLOUD_QUALITY
+        afterglow.pass.cloudmarch.distance=CUMULUS_DISTANCE
+        """;
+    static final Map<String, String> CLOUD_MARCH_INPUTS = Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img",
+        "hist1", "cloud_hist1_img", "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img",
+        "noise", "cloud_noise_img", "smooth", "cloud_smooth_img");
+
+    /** The built-in pack's cloud images at a scale (0.25, 0.5 or 1.0 of the screen). */
+    static String cloudMarchImages(String scale) {
+        String s = scale + " " + scale;
+        return "image.cloud_raw_img = cloud_raw_sampler rgba rgba16f half_float false true " + s + "\n"
+            + "image.cloud_rawd_img = cloud_rawd_sampler red r32f float false true " + s + "\n"
+            + "image.cloud_hist0_img = cloud_hist0_sampler rgba rgba16f half_float false true " + s + "\n"
+            + "image.cloud_hist1_img = cloud_hist1_sampler rgba rgba16f half_float false true " + s + "\n"
+            + "image.cloud_histd0_img = cloud_histd0_sampler red r32f float false true " + s + "\n"
+            + "image.cloud_histd1_img = cloud_histd1_sampler red r32f float false true " + s + "\n"
+            + "image.cloud_noise_img = cloud_noise_sampler rgba rgba8 unsigned_byte false false 129 129 129\n"
+            + "image.cloud_smooth_img = cloud_smooth_sampler red r32f float false false 128 128\n";
+    }
+
+    static final Map<String, String> CLOUD_MACROS = Map.of("CLOUD_RESOLUTION", "1", "CLOUD_QUALITY", "3",
+        "CUMULUS_DISTANCE", "6000");
+
+    @Test
+    void cloudMarchIsParsedWithItsInputsConstantsAndProgram() throws PackException {
+        NativePasses p = NativePasses.parse(CLOUD_MARCH, CLOUD_MACROS)
+            .checkedAgainst(ImageDirectives.parse(cloudMarchImages("0.25")));
+        assertEquals(List.of(new NativePasses.PassRequest("cloudmarch", "cloud_raw_img",
+            Map.of("RESOLUTION", 1, "QUALITY", 3, "DISTANCE", 6000), CLOUD_MARCH_INPUTS, "deferred1")), p.passes());
+        assertEquals(List.of(), p.warnings());
+        assertEquals(PassCatalog.Stage.BEFORE_PROGRAM, PassCatalog.stage("cloudmarch"));
+    }
+
+    @Test
+    void cloudMarchConstantsDefaultWhenOutOfRange() {
+        NativePasses p = NativePasses.parse(CLOUD_MARCH, Map.of("CLOUD_RESOLUTION", "5", "CLOUD_QUALITY", "7",
+            "CUMULUS_DISTANCE", "5000"));
+        assertEquals(Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 4000), p.passes().get(0).constants());
+        assertEquals(3, p.warnings().size(), p.warnings().toString());
+        assertTrue(p.warnings().get(1).contains("cloudmarch.quality CLOUD_QUALITY is not one of 1 2 3 4; it is 2"), p.warnings().toString());
+    }
+
+    @Test
+    void cloudMarchWithoutBeforeIsOff() {
+        NativePasses p = NativePasses.parse(CLOUD_MARCH.replace("afterglow.pass.cloudmarch.before=deferred1\n", ""),
+            CLOUD_MACROS);
+        assertEquals(List.of(), p.passes());
+        assertEquals(List.of("afterglow.pass.cloudmarch.before is missing: it names the program the pass runs before; "
+            + "the pass is off"), p.warnings());
+    }
+
+    @Test
+    void cloudMarchIsDroppedOutsideTheOverworld() {
+        for (String dimension : List.of("minecraft:the_nether", "minecraft:the_end")) {
+            NativePasses p = NativePasses.parse(CLOUD_MARCH, CLOUD_MACROS, dimension);
+            assertEquals(List.of(), p.passes(), dimension);
+            assertEquals(List.of(), p.warnings(), dimension);
+        }
+        Map<String, String> nether = new java.util.HashMap<>(CLOUD_MACROS);
+        nether.put("NETHER", "");
+        assertEquals(List.of(), NativePasses.parse(CLOUD_MARCH, nether).passes());
+    }
+
+    @Test
+    void cloudMarchImagesMustHaveTheirShapes() throws PackException {
+        String good = cloudMarchImages("0.25");
+        String[][] wrong = {
+            {"cloud_raw_sampler rgba rgba16f", "cloud_raw_sampler rgba rgba8"},
+            {"cloud_hist1_sampler rgba rgba16f half_float false true 0.25 0.25", "cloud_hist1_sampler rgba rgba16f half_float true true 0.25 0.25"},
+            {"cloud_histd0_sampler red r32f float false true 0.25 0.25", "cloud_histd0_sampler red r32f float false true 0.5 0.5"},
+            {"cloud_rawd_sampler red r32f float false true", "cloud_rawd_sampler rgba rgba16f half_float false true"},
+            {"cloud_noise_sampler rgba rgba8 unsigned_byte false false 129 129 129", "cloud_noise_sampler rgba rgba8 unsigned_byte false false 128 128 128"},
+            {"cloud_noise_sampler rgba rgba8 unsigned_byte false", "cloud_noise_sampler rgba rgba8 unsigned_byte true"},
+            {"cloud_smooth_sampler red r32f float false false 128 128", "cloud_smooth_sampler red r32f float false false 64 64"},
+            {"cloud_raw_sampler rgba rgba16f half_float false true 0.25 0.25", "cloud_raw_sampler rgba rgba16f half_float false false 64 64"},
+        };
+        for (String[] w : wrong) {
+            assertTrue(good.contains(w[0]), w[0]);
+            NativePasses p = NativePasses.parse(CLOUD_MARCH, CLOUD_MACROS)
+                .checkedAgainst(ImageDirectives.parse(good.replace(w[0], w[1])));
+            assertEquals(List.of(), p.passes(), w[1]);
+            assertEquals(1, p.warnings().size(), w[1] + ": " + p.warnings());
+        }
+        // Half-scale images under Cloud Resolution 1 (a quarter): refused.
+        NativePasses half = NativePasses.parse(CLOUD_MARCH, CLOUD_MACROS)
+            .checkedAgainst(ImageDirectives.parse(cloudMarchImages("0.5")));
+        assertEquals(List.of(), half.passes());
+        assertTrue(half.warnings().get(0).contains("0.25"), half.warnings().toString());
+    }
 }
