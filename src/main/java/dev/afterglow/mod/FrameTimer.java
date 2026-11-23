@@ -3,7 +3,7 @@ package dev.afterglow.mod;
 /** Optional frame-time log, for comparing the mod against vanilla. Enabled with -Dafterglow.frameTimes=true. */
 final class FrameTimer {
     static final boolean ENABLED = Boolean.getBoolean("afterglow.frameTimes");
-    private static final int WINDOW = 2000;
+    private static final int WINDOW = Integer.getInteger("afterglow.frameTimesWindow", 2000);
     private long windowStart;
     private int frames;
 

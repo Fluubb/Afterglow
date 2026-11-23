@@ -79,6 +79,7 @@ Diagnostics:
 - `frameTimes=true` — log average frame time every 2000 frames; on Vulkan also GPU time per pass
   (`shadow`, `level` = frame start to first full-screen program incl. shadow, `deferred`, `final`; with TAAU,
   `frame` = all of the level's GPU work and `taau` the pass's own share).
+- `frameTimesWindow=N` — average over N frames instead of 2000 (for slow devices); applies to the GPU pass times too.
 - `meshTimes=true` — average chunk-section meshing time.
 - `logPipelines=true` — log each pipeline a stage binds, once, with the pack program or "the game's shader".
 - `exposureProbe=true` — every 120 frames, log the exposure the native exposure pass holds and which build runs.
