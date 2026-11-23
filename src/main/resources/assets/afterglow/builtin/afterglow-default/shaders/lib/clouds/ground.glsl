@@ -4,9 +4,11 @@
 // them instead of swallowing them. shadowcomp2 finds it again every frame from the shadow map: each texel of
 // cloud_ground_img holds the highest block top the shadow map saw in its 4x4 columns, plus 64 (0: nothing seen). The
 // texels wrap round the world (column modulo the map's size), so the map covers 256 blocks each way round the camera
-// (past the shadow map's reach, the land the camera sees fills it in), far enough for the low mountain cloud. shadowcomp3 holds it from frame to frame in cloud_held_img (a top rises at
-// once and sinks over a few seconds, so the shadow map moving does not make it flicker), shadowcomp4 and 5 widen each
-// top by the gap's reach, and shadowcomp6 and 7 soften it into cloud_smooth_img, which the clouds read.
+// (past the shadow map's reach, the land the camera sees fills it in), far enough for the low mountain cloud.
+// Afterglow's cloudground pass (src/main/passes/cloudground in Afterglow's source; it replaced shadowcomp3 to 7) then
+// holds it from frame to frame in cloud_held_img (a top rises at once and sinks over a few seconds, so the shadow map
+// moving does not make it flicker), widens each top by the gap's reach, and softens it into cloud_smooth_img, which
+// the clouds read. Its sizes and steps below must stay as the pass has them.
 // Defined only with CLOUD_GROUND (lib/settings.glsl). Needs GLSL 430.
 #ifdef CLOUD_GROUND
 // Texels each way, and blocks to a texel.

@@ -303,13 +303,23 @@ class BuiltinPackTest {
     }
 
     @Test
-    void theGroundMapIsHeldAndSmoothed() throws Exception {
+    void theGroundMapIsHeldAndSmoothedByTheNativePass() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2", "shadowcomp3", "shadowcomp4",
-                "shadowcomp5", "shadowcomp6", "shadowcomp7"),
-            pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2"),
+            pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
+            "shadowcomp3 to 7 are the cloudground pass now");
+        NativePasses.PassRequest ground = request(pack, "cloudground");
+        assertNotNull(ground, pack.nativePasses().warnings().toString());
+        assertEquals("cloud_smooth_img", ground.outputImage());
+        assertEquals(Map.of("ground", "cloud_ground_img", "held", "cloud_held_img", "view", "cloud_view_img"),
+            ground.inputs());
+        assertEquals(java.util.List.of(), pack.nativePasses().warnings());
         assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals("cloud_held_img") && !i.clear()),
             "held from frame to frame");
+        assertTrue(pack.images().images().stream().noneMatch(i -> i.name().startsWith("cloud_wrap_")),
+            "the widening and softening stay in the pass's shared memory");
+        assertNull(request(compile(Map.of()), "cloudground"), "Blocky asks for no ground");
+        assertNull(request(compile(Map.of("CLOUDS", "4", "SHADOWS", "false")), "cloudground"), "nor without shadows");
         assertTrue(cumulusMarchSource(Map.of()).contains("cloudGroundSmooth("));
         assertEquals(java.util.List.of("shadowcomp"),
             compile(Map.of()).computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
@@ -667,7 +677,8 @@ class BuiltinPackTest {
     void requestsBothPassesByDefault() throws Exception {
         PackCompiler.CompiledPack compiled = compile(Map.of());
         assertEquals(java.util.List.of("bloom", "exposure"),
-            compiled.nativePasses().passes().stream().map(NativePasses.PassRequest::name).toList());
+            compiled.nativePasses().passes().stream().map(NativePasses.PassRequest::name).toList(),
+            "cloudground only with Cumulus");
         assertEquals("bloom_img", request(compiled, "bloom").outputImage());
         assertEquals("exposure_img", request(compiled, "exposure").outputImage());
         assertEquals(6, request(compiled, "bloom").constants().get("LEVELS"));

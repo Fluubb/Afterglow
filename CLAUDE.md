@@ -157,7 +157,7 @@ Unattended screenshots:
   (sees the previous contents). Not run without a shadow program.
 - `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
   (images are recreated empty then — Iris runs them once only).
-- Compute: `shadowcomp*.csh` after shadow pass, `begin*.csh` at frame start, `deferredN_a..z.csh` /
+- Compute: `shadowcomp*.csh` after shadow pass (then Afterglow's own `SHADOW`-stage native passes), `begin*.csh` at frame start, `deferredN_a..z.csh` /
   `compositeN_a..z.csh` before their pass. Not yet run: compute programs whose pass has no fragment program, and
   `final` compute.
 - **Status:** `prepare`, `begin`, `setup` and fragment `shadowcomp` have been seen running on Mesa llvmpipe only
@@ -251,15 +251,29 @@ writes the game's target; without `final` the result is copied. No measured fram
     0.5 0.5 is plenty).
   - `afterglow.pass.exposure=<on>`, `.output=<image>` (2D `rgba16f`, 1 1, not cleared): r = exposure (0 until there
     is one), g = adapted log2 brightness. Reads custom uniforms `agExposureMix`, `agExposureDarken`, `agTwilight`.
+  - `afterglow.pass.cloudground=<on>`, `.output=` (2D r32f 128 128), `.ground=` (2D r32ui 128 128), `.held=`
+    (2D rgba32f 128 128, not cleared), `.view=` (2D r32ui 128 128, not cleared): the built-in pack's Cumulus ground
+    map held and shaped (was its `shadowcomp3`–`7`). Runs right after the pack's shadowcomp compute programs, only
+    where the shadow pass runs. Reads the camera's x/z, `frameTime` and the custom uniform `agCloudWrap` (push
+    constants, not the frame block); hold is one dispatch, the widen/soften chain one more in shared memory (16x16
+    tiles with an 8-texel border).
   - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
     (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
     stays empty.
 - Host (`SpirvPasses`): loads SPIR-V + manifest, picks a variant per device capability (subgroup builds), fills
   specialisation constants from options, so a preset change re-creates pipelines without compiling; shader modules
   and the pipeline cache outlive reloads. Dispatches are timed as `native:<pass>/<entry>`.
-- The built-in pack's bloom and auto exposure are these passes (its old `composite5`–`7` are gone).
+- The built-in pack's bloom and auto exposure are these passes (its old `composite5`–`7` are gone), and so is
+  its Cumulus ground map (old `shadowcomp3`–`7` gone, with the `cloud_wrap_a/b` images; `shadowcomp2`'s scatter
+  stays GLSL because the hold needs all of it done first).
+- A pass has a stage (`PassCatalog.stage`): `SHADOW` (after shadowcomp compute) or `FINAL` (before final);
+  `SpirvPasses.dispatch(stage, …)` runs one stage. Per-frame values a pass needs besides the frame block come in
+  `NativePass.Values` (camera, frame time, first component of each custom uniform).
 - Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
   screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
+- **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
+  `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
+  a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
   Windows/macOS. GPU time against the old GLSL programs not measured

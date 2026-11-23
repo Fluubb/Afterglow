@@ -1,7 +1,7 @@
 #version 430 compatibility
 // Finds the land the camera sees for the ground map under Cumulus clouds (lib/clouds/ground.glsl), just before
 // composite: one pixel of each 4x4 block of the screen a frame, a different one each frame, taken back to the world and
-// its height put in its column of cloud_view_img, the highest winning; shadowcomp3 takes it in next frame. At a low sun
+// its height put in its column of cloud_view_img, the highest winning; the cloudground pass takes it in next frame. At a low sun
 // the shadow map misses the ground in the mountains' lee, which the low mountain cloud needs. It runs after the water
 // is drawn, so a lake's surface is the ground here too, not its floor. Runs only where Cumulus has its ground map.
 #include "/lib/settings.glsl"
