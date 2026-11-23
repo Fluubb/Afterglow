@@ -35,6 +35,24 @@ class TaauMacroTest {
         assertFalse(compiled.programs().get(0).fragmentSource().contains("AFTERGLOW_TAAU"));
     }
 
+    @Test
+    void aProgramCanBranchOnTheTaauMacro(@TempDir Path tmp) throws Exception {
+        String branching = COMPOSITE.replace("void main() {",
+            "#ifdef AFTERGLOW_TAAU\nconst float withTaau = 1.0;\n#else\nconst float withoutTaau = 1.0;\n#endif\nvoid main() {");
+        for (boolean asked : new boolean[] {true, false}) {
+            Path dir = tmp.resolve(asked ? "asked" : "not");
+            Files.createDirectories(dir.resolve("shaders"));
+            Files.writeString(dir.resolve("shaders/composite.fsh"), branching);
+            Files.writeString(dir.resolve("shaders/shaders.properties"), asked ? "afterglow.pass.taau=true\n" : "");
+            try (PackFiles files = PackFiles.open(dir); ShadercValidator validator = new ShadercValidator()) {
+                String source = PackCompiler.compile(ShaderPackLoader.load("p", files), validator)
+                    .programs().get(0).fragmentSource();
+                assertEquals(asked, source.contains("withTaau"), source);
+                assertEquals(!asked, source.contains("withoutTaau"), source);
+            }
+        }
+    }
+
     static PackCompiler.CompiledPack compileWithImages(Path dir, String properties) throws Exception {
         Files.createDirectories(dir.resolve("shaders"));
         Files.writeString(dir.resolve("shaders/final.fsh"), COMPOSITE);

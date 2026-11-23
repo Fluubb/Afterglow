@@ -97,9 +97,13 @@ public final class ShaderPackLoader {
         nativePasses = nativePasses.checkedAgainst(images);
         warnings.addAll(nativePasses.warnings());
 
-        // The programs see AFTERGLOW_PASS_<NAME> for each pass that is kept. Their conditionals are evaluated as
-        // they are read, so the macros must be known here, not only when the programs are compiled.
+        // The programs see AFTERGLOW_PASS_<NAME> for each pass that is kept, and AFTERGLOW_TAAU when the pack asks
+        // for TAAU. Their conditionals are evaluated as they are read, so the macros must be known here, not only
+        // when the programs are compiled.
         Map<String, String> programMacros = new LinkedHashMap<>(context.macros());
+        if (nativePasses.taau()) {
+            programMacros.put("AFTERGLOW_TAAU", "");
+        }
         for (NativePasses.PassRequest request : nativePasses.passes()) {
             programMacros.put(PassCatalog.macro(request.name()), "");
         }
