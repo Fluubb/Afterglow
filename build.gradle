@@ -48,6 +48,8 @@ test {
 	dependsOn 'passManifests', 'passFixtureManifests'
 	systemProperty 'afterglow.passes', layout.buildDirectory.dir('passes').get().asFile.absolutePath
 	systemProperty 'afterglow.passfixtures', layout.buildDirectory.dir('passfixtures').get().asFile.absolutePath
+	// -PrequireVulkan (CI): the device tests fail instead of skipping where there is no Vulkan device or validation layer.
+	systemProperty 'afterglow.requireVulkan', providers.gradleProperty('requireVulkan').isPresent().toString()
 	inputs.dir(layout.buildDirectory.dir('passes')).withPropertyName('passes')
 	inputs.dir(layout.buildDirectory.dir('passfixtures')).withPropertyName('passFixtures')
 	testLogging {

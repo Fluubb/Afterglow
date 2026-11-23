@@ -22,8 +22,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The built passes, run for real: the SPIR-V the build made, through the host the mod uses, on whatever Vulkan
- * device this machine has (a software one will do). Skipped where there is none. With the validation layer
- * installed, any validation error fails the test that caused it.
+ * device this machine has (a software one will do). Skipped where there is none, unless the build was run with
+ * -PrequireVulkan (CI), which then also requires the validation layer. With the validation layer installed, any
+ * validation error fails the test that caused it.
  */
 class NativePassesDeviceTest {
     static VulkanHarness vulkan;
@@ -36,6 +37,10 @@ class NativePassesDeviceTest {
     @BeforeAll
     static void open() {
         vulkan = VulkanHarness.open();
+        if (Boolean.getBoolean("afterglow.requireVulkan")) {
+            assertNotNull(vulkan, "-PrequireVulkan is set but this machine has no Vulkan device with push descriptors");
+            assertTrue(vulkan.validating, "-PrequireVulkan is set but the Vulkan validation layer is not installed");
+        }
         assumeTrue(vulkan != null, "this machine has no Vulkan device with push descriptors");
         System.out.println("Native pass tests: validation layer " + (vulkan.validating ? "on" : "not installed")
             + ", device capabilities " + vulkan.capabilities);

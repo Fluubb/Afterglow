@@ -30,6 +30,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      # The device tests run the native passes on Mesa's software Vulkan device (llvmpipe)
+      # with the validation layer; spirv-val checks every SPIR-V module the build makes.
+      - name: Install a software Vulkan device and SPIR-V tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers spirv-tools libvulkan1
+
+      # Compiles the native passes too: the first run downloads the pinned slangc from
+      # GitHub (gradle/slang.versions); setup-gradle caches it with the rest of ~/.gradle.
       - name: Build the jar
         run: ./gradlew assemble
 
@@ -42,12 +51,20 @@ jobs:
 
       # Runs after the upload, so a failing test marks the run red
       # but the jar is still there to download.
+      # -PrequireVulkan: a missing Vulkan device, validation layer or spirv-val fails the
+      # run instead of quietly skipping the device tests and SPIR-V validation.
       - name: Run the tests
-        run: ./gradlew :core:test
+        run: ./gradlew test check -PrequireVulkan --continue
 
-      - name: Upload the test report
+      - name: Run the pass build's own tests
+        run: ./gradlew -p buildSrc test
+
+      - name: Upload the test reports
         if: failure()
         uses: actions/upload-artifact@v5
         with:
           name: test-report-${{ github.sha }}
-          path: core/build/reports/tests/test
+          path: |
+            core/build/reports/tests/test
+            build/reports/tests/test
+            buildSrc/build/reports/tests/test

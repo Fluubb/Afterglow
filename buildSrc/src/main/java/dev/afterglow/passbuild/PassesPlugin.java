@@ -45,7 +45,7 @@ import org.gradle.api.tasks.TaskProvider;
  *   compileSlang       src/main/passes/**.slang  -> build/passes-spv/slang
  *   compilePassGlsl    src/main/passes/**.comp   -> build/passes-spv/glsl
  *   passManifests      both                      -> build/passes (.spv, .json, index.json)
- *   validateSpirv      spirv-val on every module, when the machine has spirv-val
+ *   validateSpirv      spirv-val on every module, when the machine has spirv-val (required with -PrequireVulkan)
  *   syncPassFixtures   write the manifests core's tests read into core/src/test/resources/passfixtures
  *   checkPassFixtures  fail when those checked-in manifests are not what the build makes now
  */
@@ -90,6 +90,7 @@ public class PassesPlugin implements Plugin<Project> {
             t.dependsOn(manifests);
             t.getModules().set(build.dir("passes"));
             t.getStamp().set(build.file("tmp/validateSpirv.txt"));
+            t.getRequired().set(project.getProviders().gradleProperty("requireVulkan").isPresent());
         });
 
         File checkedIn = new File(root, "core/src/test/resources/passfixtures");
@@ -301,12 +302,20 @@ public class PassesPlugin implements Plugin<Project> {
         @OutputFile
         public abstract RegularFileProperty getStamp();
 
+        /** -PrequireVulkan: no spirv-val on PATH fails the task instead of skipping it (CI sets it). */
+        @Input
+        public abstract Property<Boolean> getRequired();
+
         @TaskAction
         public void validate() throws IOException, InterruptedException {
             File tool = onPath(System.getProperty("os.name", "").toLowerCase().contains("win") ? "spirv-val.exe"
                 : "spirv-val");
             Path stamp = getStamp().get().getAsFile().toPath();
             Files.createDirectories(stamp.getParent());
+            if (tool == null && getRequired().get()) {
+                throw new GradleException("validateSpirv: -PrequireVulkan is set but there is no spirv-val on PATH"
+                    + " (it comes with spirv-tools or the Vulkan SDK)");
+            }
             if (tool == null) {
                 // Slang's release has no spirv-val. Without one on PATH the modules go unchecked here.
                 getLogger().lifecycle("validateSpirv: skipped, there is no spirv-val on PATH");
