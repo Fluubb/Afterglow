@@ -22,6 +22,11 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
 - `testpacks/` — packs that exercise one feature each (see below).
 - `tools/cloud-noise/make_cloud_noise.py` — generates the built-in pack's `noisetex` (`--check` validates it).
 - `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds (`build.js`, `render.js`).
+- `src/main/passes/` — Afterglow's own native passes (Slang, or GLSL `.comp`), compiled to SPIR-V at build time;
+  `common/` is shared between them. `passes.properties` lists the entry points. `src/passfixtures/` holds the
+  build's test fixtures. `buildSrc/` is the Gradle plugin that builds them (`dev.afterglow.passbuild`).
+- `src/main/java/dev/afterglow/mod/vulkan/passes/` — the native pass host (`SpirvPasses`), bloom and exposure. It
+  depends on no game class, so `src/test/.../NativePassesDeviceTest` runs it on any Vulkan device.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — design specs and implementation plans per slice.
   Start with `2026-10-10-afterglow-slice1-design.md`.
 - `launch.command` — macOS/zsh helper: downloads a known-good mod stack (Fabric API, Sodium 0.9.2, Iris 1.11.7,
@@ -32,11 +37,22 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
 
     ./gradlew build        # mod jar in build/libs
     ./gradlew :core:test   # tests that run without the game
+    ./gradlew test         # those, and the native passes run on this machine's Vulkan device (skipped without one)
     ./gradlew runClient    # start the game with the mod (game dir: run/)
+
+Native passes: the build compiles `src/main/passes` to SPIR-V and writes a manifest per entry point read back from
+the SPIR-V (bindings, push constants, specialisation constants, workgroup size, capabilities), so Slang and GLSL
+passes give the same manifest. Slang passes need slangc: the first build downloads the release pinned in
+`gradle/slang.versions` from GitHub (`github.com`, `release-assets.githubusercontent.com`), checks its SHA-256 and
+keeps it under `~/.gradle/caches/afterglow-slang/`. Only `.spv` and `.json` ship in the jar. After changing a pass,
+run `./gradlew syncPassFixtures` and commit the manifests under `core/src/test/resources/passfixtures`;
+`./gradlew check` fails when they are stale. With `spirv-val` on the `PATH`, `check` validates every module.
+For the device tests on a machine without a GPU: `apt-get install mesa-vulkan-drivers vulkan-validationlayers
+spirv-tools` (llvmpipe). `-PwithGlslHistogram` adds the GLSL histogram build to the jar for comparison.
 
 Versions live in `gradle.properties` (Minecraft 26.3, Fabric Loader 0.19.5, Sodium mc26.3-0.9.2). Java 25.
 CI (`.github/workflows/build.yml`) builds the jar on every push to `main`, uploads it, then runs `:core:test`
-(failures upload the test report).
+and the native-pass device tests on llvmpipe with SPIR-V validation (failures upload the test reports).
 
 Pack survey — everything that stops a pack, without starting the game:
 
@@ -47,7 +63,8 @@ Report: `core/build/pack-survey.txt`. `AFTERGLOW_SURVEY_OPTIONS="NAME=value,..."
 ## Conventions
 
 - **Be honest about verification.** The project distinguishes "seen in the game", "seen on a software Vulkan
-  device only", and "covered by unit tests only". Keep that distinction in docs and commit messages.
+  device only", "run on a software Vulkan device in a test" (native passes: output checked by
+  `NativePassesDeviceTest`, not looked at), and "covered by unit tests only". Keep that distinction in docs and commit messages.
 - Every hook into the game or Sodium is optional: if an update moves one, that feature is lost and the pack
   still runs. Keep it that way.
 - Failures degrade, they don't crash: a failing pack falls back to Afterglow Default (Vulkan) or vanilla; a pack
@@ -64,6 +81,7 @@ Diagnostics:
   `frame` = all of the level's GPU work and `taau` the pass's own share).
 - `meshTimes=true` — average chunk-section meshing time.
 - `logPipelines=true` — log each pipeline a stage binds, once, with the pack program or "the game's shader".
+- `exposureProbe=true` — every 120 frames, log the exposure the native exposure pass holds and which build runs.
 
 Turning things off:
 - `noQuadFetch=true` — no per-quad terrain normals/tangents/mid-texcoords (if terrain looks wrong on a GPU).
@@ -76,6 +94,8 @@ Turning things off:
 - `noComposites=true` — skip composite and final.
 - `noLevelColor=true` — draw the level into the game's 8-bit target even if the pack asks for an HDR colortex0.
 - `noTaau=true` — keep render scale but skip the TAAU pass. `renderScale=0.5` forces a scale for any pack.
+- `noSubgroups=true` — act as a device without subgroup operations: native passes run their base builds.
+- `exposureGlsl=true` — run the exposure histogram's GLSL build (only in a jar built with `-PwithGlslHistogram`).
 - `showShadowMap=shadowtex0|shadowtex1|shadowcolor0|shadowcolor1` — show it full screen.
 
 Unattended screenshots:
@@ -223,6 +243,25 @@ writes the game's target; without `final` the result is copied. No measured fram
   with these on, or images/buffers can't be created (too large, >3/4 VRAM, unsupported format, over max SSBO size),
   it is reloaded without them and chat says why. Images are recreated on resize and released on reload/change.
 - All programs get `cameraPositionInt`, `cameraPositionFract` and `previous` forms.
+
+### Native passes
+- A pack asks for Afterglow's own compute passes in `shaders.properties`; they run on the finished picture just
+  before `final` (before TAAU) and each write one of the pack's images, so they need Vulkan and pack images:
+  - `afterglow.pass.bloom=<on>`, `.levels=` 4/5/6 (default 6), `.output=<image>` (2D `rgba16f`, screen-relative;
+    0.5 0.5 is plenty).
+  - `afterglow.pass.exposure=<on>`, `.output=<image>` (2D `rgba16f`, 1 1, not cleared): r = exposure (0 until there
+    is one), g = adapted log2 brightness. Reads custom uniforms `agExposureMix`, `agExposureDarken`, `agTwilight`.
+  - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
+    (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
+    stays empty.
+- Host (`SpirvPasses`): loads SPIR-V + manifest, picks a variant per device capability (subgroup builds), fills
+  specialisation constants from options, so a preset change re-creates pipelines without compiling; shader modules
+  and the pipeline cache outlive reloads. Dispatches are timed as `native:<pass>/<entry>`.
+- The built-in pack's bloom and auto exposure are these passes (its old `composite5`–`7` are gone).
+- **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
+  base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
+  Windows/macOS. GPU time against the old GLSL programs not measured
+  (`docs/superpowers/plans/2026-11-12-afterglow-f-slang-checkpoint.md`).
 
 ### Afterglow-only pack extensions
 - `pack.properties` (UTF-8, beside `pack.png`): `title`, `version`, `author`.

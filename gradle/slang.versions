@@ -1,0 +1,7 @@
+# The Slang compiler the build fetches to compile src/main/passes/**.slang. Build time only: nothing of it ships.
+# One archive per host, from https://github.com/shader-slang/slang/releases, checked against its SHA-256 here.
+# To move to another release, change the version and all three hashes together.
+version=2026.22
+sha256.linux-x86_64=a877b75c6ec515f5d8bf66ea4bae4f0a5ba85050b9540c2046670285808347e6
+sha256.windows-x86_64=dd0c4a86bd44cdb7e9cf712af0c8ebf2fff1bba19fa5e3c128ff87384e8ff17b
+sha256.macos-aarch64=885b5bd9a79a1ae81fdb92212f5f7c785001f870d45c39f9bb5df01339db3fea

@@ -1,0 +1,30 @@
+{
+  "entry": "main",
+  "workgroup": [
+    8,
+    8,
+    1
+  ],
+  "bindings": [
+    {
+      "binding": 1,
+      "name": "source",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 2,
+      "name": "target",
+      "kind": "storage_image"
+    }
+  ],
+  "constants": [
+    {
+      "id": 0,
+      "name": "LEVELS",
+      "default": 6
+    }
+  ],
+  "pushConstantSize": 20,
+  "capabilities": [],
+  "frame": []
+}

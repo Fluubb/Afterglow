@@ -1,5 +1,6 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'afterglow.passes'
 }
 
 loom {
@@ -34,6 +35,25 @@ dependencies {
 	include project(':core')
 
 	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
+
+	testImplementation platform('org.junit:junit-bom:5.11.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// The native passes are run for real on whatever Vulkan device the machine has (a software one will do); without
+// one the tests skip themselves.
+test {
+	useJUnitPlatform()
+	dependsOn 'passManifests', 'passFixtureManifests'
+	systemProperty 'afterglow.passes', layout.buildDirectory.dir('passes').get().asFile.absolutePath
+	systemProperty 'afterglow.passfixtures', layout.buildDirectory.dir('passfixtures').get().asFile.absolutePath
+	inputs.dir(layout.buildDirectory.dir('passes')).withPropertyName('passes')
+	inputs.dir(layout.buildDirectory.dir('passfixtures')).withPropertyName('passFixtures')
+	testLogging {
+		events 'failed', 'skipped'
+		exceptionFormat 'full'
+	}
 }
 
 processResources {

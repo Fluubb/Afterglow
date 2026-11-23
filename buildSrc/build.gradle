@@ -1,0 +1,40 @@
+plugins {
+    id 'java-gradle-plugin'
+}
+
+repositories {
+    mavenCentral()
+}
+
+def lwjglVersion = '3.4.3'
+def os = org.gradle.internal.os.OperatingSystem.current()
+def lwjglNatives = os.isWindows() ? 'natives-windows' : (os.isMacOsX() ? 'natives-macos-arm64' : 'natives-linux')
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation "org.lwjgl:lwjgl:$lwjglVersion"
+    implementation "org.lwjgl:lwjgl-shaderc:$lwjglVersion"
+    implementation "org.lwjgl:lwjgl-spvc:$lwjglVersion"
+    runtimeOnly "org.lwjgl:lwjgl:$lwjglVersion:$lwjglNatives"
+    runtimeOnly "org.lwjgl:lwjgl-shaderc:$lwjglVersion:$lwjglNatives"
+    runtimeOnly "org.lwjgl:lwjgl-spvc:$lwjglVersion:$lwjglNatives"
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+gradlePlugin {
+    plugins {
+        passes {
+            id = 'afterglow.passes'
+            implementationClass = 'dev.afterglow.passbuild.PassesPlugin'
+        }
+    }
+}
+
+test {
+    useJUnitPlatform()
+    systemProperty 'afterglow.passfixtures', file('../src/passfixtures').absolutePath
+    inputs.dir(file('../src/passfixtures')).withPropertyName('passFixtures')
+}

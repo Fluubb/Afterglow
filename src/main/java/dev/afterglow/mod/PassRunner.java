@@ -190,6 +190,12 @@ public final class PassRunner implements AutoCloseable {
     /** Fills the pack's block volume from the level, when it asks for one and its images run; or null. */
     private BlockVolumeFiller blockVolume;
     private String shadowFailure;
+    /** The built-in compute passes the pack asked for (afterglow.pass.bloom, .exposure), run just before final; or null. */
+    private dev.afterglow.mod.vulkan.passes.SpirvPasses nativePasses;
+    /** The frame block the native passes read (PassFrame), written with the frame's uniforms; or null. */
+    private GpuBuffer passFrame;
+    private String nativePassFailure;
+    private boolean nativePassFailureNew;
     /** TAAU's pass, when the pack asked for it and it could be made; null otherwise. */
     private TaauPass taau;
     private String taauFailure;
@@ -452,6 +458,9 @@ public final class PassRunner implements AutoCloseable {
                     : pack.passComputePrograms().entrySet()) {
                 passCompute.put(pass.getKey(), dev.afterglow.mod.vulkan.ComputePrograms.create(pass.getValue(), images));
             }
+        }
+        if (images != null && !pack.nativePasses().passes().isEmpty()) {
+            createNativePasses();
         }
         if (images != null && pack.nativePasses().blockVolume().isPresent()) {
             dev.afterglow.core.NativePasses.BlockVolumeRequest request = pack.nativePasses().blockVolume().get();
@@ -725,6 +734,127 @@ public final class PassRunner implements AutoCloseable {
      * the gbuffer, deferred and translucent programs left it. For finding out which stage a wrong picture comes from.
      */
     private static final boolean NO_COMPOSITES = Boolean.getBoolean("afterglow.noComposites");
+    /**
+     * The built-in passes the pack asked for, on the game's Vulkan device. A pass that cannot be made is left off
+     * and the pack screen says why; the pack runs on without it, reading its output image as empty.
+     */
+    private void createNativePasses() {
+        com.mojang.renderpearl.backend.vulkan.VulkanDevice vulkan = dev.afterglow.mod.vulkan.VulkanExtras.device();
+        if (vulkan == null) {
+            return;
+        }
+        java.util.Set<String> caps = dev.afterglow.mod.vulkan.passes.DeviceCaps.read(vulkan.vkDevice().getPhysicalDevice());
+        if (!nativeCapsLogged) {
+            nativeCapsLogged = true;
+            AfterglowMod.LOGGER.info("Native passes: the device has {}", caps.isEmpty() ? "no optional capabilities" : caps);
+        }
+        dev.afterglow.mod.vulkan.passes.PassDevice passDevice = new dev.afterglow.mod.vulkan.passes.PassDevice(
+            vulkan.vkDevice(), vulkan.vma(), dev.afterglow.mod.vulkan.VulkanExtras::destroyLater, caps);
+        dev.afterglow.mod.vulkan.PackImages packImages = images;
+        dev.afterglow.mod.vulkan.passes.PassOutputs outputs = new dev.afterglow.mod.vulkan.passes.PassOutputs() {
+            @Override
+            public long image(String name) {
+                return packImages.vkImage(name);
+            }
+
+            @Override
+            public long view(String name) {
+                return packImages.vkImageView(name);
+            }
+
+            @Override
+            public int[] size(String name) {
+                return packImages.size(name);
+            }
+        };
+        try {
+            int modulesBefore = dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade();
+            nativePasses = dev.afterglow.mod.vulkan.passes.SpirvPasses.create(passDevice, PassRunner::readPassAsset,
+                pack.nativePasses().passes(), outputs, (request, host, out) -> switch (request.name()) {
+                    case dev.afterglow.core.PassCatalog.BLOOM ->
+                        new dev.afterglow.mod.vulkan.passes.BloomPass(request, host, out);
+                    case dev.afterglow.core.PassCatalog.EXPOSURE ->
+                        new dev.afterglow.mod.vulkan.passes.ExposurePass(request, host, out, AfterglowMod.LOGGER::info);
+                    default -> throw new PackException("Afterglow has no pass called " + request.name(), null, 0);
+                });
+            passFrame = device.createBuffer(() -> "afterglow pass frame",
+                GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, (long) dev.afterglow.core.PassFrame.SIZE);
+            nativePasses.allocate(dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), Math.max(1, levelTarget().width),
+                Math.max(1, levelTarget().height));
+            AfterglowMod.LOGGER.info("Native passes: made the pipelines of {} ({} shader modules made, {} since the game started)",
+                nativePasses.running(), dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade() - modulesBefore,
+                dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade());
+            noteNativePassFailures();
+        } catch (PackException | RuntimeException e) {
+            nativePassFailure = "The native passes are off: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            nativePassFailureNew = true;
+            AfterglowMod.LOGGER.warn("{}", nativePassFailure, e);
+            if (nativePasses != null) {
+                nativePasses.close();
+                nativePasses = null;
+            }
+        }
+    }
+
+    private static boolean nativeCapsLogged;
+
+    /** A built pass file from the mod's own resources (assets/afterglow/passes), or null when it has none. */
+    private static byte[] readPassAsset(String path) throws java.io.IOException {
+        java.nio.file.Path file = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("afterglow")
+            .flatMap(mod -> mod.findPath("assets/afterglow/passes/" + path)).orElse(null);
+        return file == null || !java.nio.file.Files.isRegularFile(file) ? null : java.nio.file.Files.readAllBytes(file);
+    }
+
+    private void noteNativePassFailures() {
+        java.util.List<String> fresh = nativePasses == null ? java.util.List.of() : nativePasses.takeNewFailures();
+        if (!fresh.isEmpty()) {
+            nativePassFailure = String.join("; ", nativePasses.failures());
+            nativePassFailureNew = true;
+            fresh.forEach(failure -> AfterglowMod.LOGGER.warn("{}", failure));
+        }
+    }
+
+    /** A native pass failure since this was last asked, for the chat line and the pack screen; null when none. */
+    String takeNewNativePassFailure() {
+        if (!nativePassFailureNew) {
+            return null;
+        }
+        nativePassFailureNew = false;
+        return nativePassFailure;
+    }
+
+    /** Made once: the GPU timer as the native passes take one. */
+    private final dev.afterglow.mod.vulkan.passes.NativePass.Timer nativeTimer = new dev.afterglow.mod.vulkan.passes.NativePass.Timer() {
+        @Override
+        public void begin(String label) {
+            timeBegin(label);
+        }
+
+        @Override
+        public void end(String label) {
+            timeEnd(label);
+        }
+    };
+
+    /** The built-in passes, just before final: they read the finished picture and write the images final samples. */
+    private void runNativePasses() {
+        if (nativePasses == null || images == null || passFrame == null) {
+            return;
+        }
+        if (timer != null && !levelTimed) {
+            timer.end("level");
+            levelTimed = true;
+        }
+        GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+        dev.afterglow.mod.vulkan.passes.Descriptor.Sampled colour = new dev.afterglow.mod.vulkan.passes.Descriptor.Sampled(
+            ((com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView) colortex0()).vkImageView(),
+            ((com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler) linear).vkSampler());
+        nativePasses.dispatchAll(new dev.afterglow.mod.vulkan.passes.NativePass.Context(
+            dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), colour,
+            ((com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer) passFrame).vkBuffer(), width, height), nativeTimer);
+        noteNativePassFailures();
+    }
+
     /** -Dafterglow.noTaau=true: a pack's TAAU request only scales the level, as before S2.4. */
     static final boolean NO_TAAU = Boolean.getBoolean("afterglow.noTaau");
 
@@ -923,6 +1053,11 @@ public final class PassRunner implements AutoCloseable {
                 UniformLayout.STANDARD.writeViewSize(data, windowTarget.width, windowTarget.height);
                 device.createCommandEncoder().writeToBuffer(finalUniforms.slice(), data);
             }
+            if (nativePasses != null) {
+                ByteBuffer frame = stack.malloc(dev.afterglow.core.PassFrame.SIZE).order(ByteOrder.nativeOrder());
+                dev.afterglow.core.PassFrame.write(frame, state, width, height, custom, pack.customUniforms().slots());
+                device.createCommandEncoder().writeToBuffer(passFrame.slice(), frame);
+            }
         }
         frameStartDone = false;
         if (setupPending && setupCompute != null) {
@@ -1047,6 +1182,10 @@ public final class PassRunner implements AutoCloseable {
             } catch (PackException e) {
                 throw new IllegalStateException(e.getMessage(), e);
             }
+        }
+        if (nativePasses != null) {
+            nativePasses.allocate(dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), w, h);
+            noteNativePassFailures();
         }
         CommandEncoder encoder = device.createCommandEncoder();
         for (int i = 0; i < SamplerNames.COLOR_BUFFERS; i++) {
@@ -1404,6 +1543,7 @@ public final class PassRunner implements AutoCloseable {
                     blit(encoder, levelTarget().getColorTextureView(), blitToBuffer0, frontView[0]);
                     buffer0IsMain = false;
                 }
+                runNativePasses();
                 resolveTaau(encoder, contains(programMips.getOrDefault(program, NO_MIPS), 0));
                 targetScratch.add(windowTarget.getColorTextureView());
                 wroteWindow = true;
@@ -1688,6 +1828,12 @@ public final class PassRunner implements AutoCloseable {
             blockVolume.close();
             blockVolume = null;
         }
+        if (nativePasses != null) {
+            nativePasses.close();
+            nativePasses = null;
+        }
+        closeQuietly(passFrame);
+        passFrame = null;
         if (images != null) {
             images.close();
             images = null;

@@ -1,6 +1,7 @@
 package dev.afterglow.core;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -11,10 +12,23 @@ import java.util.Set;
  * conditionals): afterglow.pass.taau=true, afterglow.pass.taau.scale (a number or an option macro: 0.5 0.67 0.75 1.0),
  * afterglow.pass.taau.sharpness (0 to 1); and afterglow.blockVolume = CELLS SECTIONS, two of the pack's images the
  * mod fills with the blocks around the camera from the level itself (see BlockVolume). Other loaders ignore these keys.
+ *
+ * passes are the built-in compute passes the pack asks for (see PassCatalog), each writing one of the pack's images:
+ * afterglow.pass.bloom=<on>, .levels (4 5 6), .output=<image>; afterglow.pass.exposure=<on>, .output=<image>. <on>
+ * is true, or the name of an option: a toggle that is on, or a value other than false and 0.
  */
 public record NativePasses(boolean taau, double scale, double sharpness, Optional<BlockVolumeRequest> blockVolume,
-                           List<String> warnings) {
-    public static final NativePasses NONE = new NativePasses(false, 1.0, 0.25, Optional.empty(), List.of());
+                           List<String> warnings, List<PassRequest> passes) {
+    public static final NativePasses NONE = new NativePasses(false, 1.0, 0.25, Optional.empty(), List.of(), List.of());
+    private static final String PASS = "afterglow.pass.";
+    private static final String OFF = "; the pass is off";
+    private static final Set<Integer> BLOOM_LEVELS = Set.of(4, 5, 6);
+
+    /**
+     * A built-in pass the pack asks for: name is one of PassCatalog's, outputImage the pack image it writes,
+     * constants the values its SPIR-V is specialised with, by the constant's name.
+     */
+    public record PassRequest(String name, String outputImage, Map<String, Integer> constants) {}
     private static final Set<Double> SCALES = Set.of(0.5, 0.67, 0.75, 1.0);
     private static final String BLOCK_VOLUME = "afterglow.blockVolume";
 
@@ -25,7 +39,13 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
     public record BlockVolumeRequest(String cellsImage, String sectionsImage) {}
 
     public static NativePasses parse(String properties, Map<String, String> macros) {
+        return parse(properties, macros, "minecraft:overworld");
+    }
+
+    /** dimension is the one the pack is loaded for: the exposure pass meters the Nether and the End differently. */
+    public static NativePasses parse(String properties, Map<String, String> macros, String dimension) {
         boolean taau = false;
+        Map<String, Map<String, String>> asked = new LinkedHashMap<>();
         String scaleText = null;
         String sharpnessText = null;
         Optional<BlockVolumeRequest> blockVolume = Optional.empty();
@@ -52,12 +72,20 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 case "afterglow.pass.taau" -> taau = value.equals("true");
                 case "afterglow.pass.taau.scale" -> scaleText = value;
                 case "afterglow.pass.taau.sharpness" -> sharpnessText = value;
-                default -> { }
+                default -> {
+                    if (key.startsWith(PASS) && !key.startsWith(PASS + "taau.")) {
+                        String rest = key.substring(PASS.length());
+                        int dot = rest.indexOf('.');
+                        asked.computeIfAbsent(dot < 0 ? rest : rest.substring(0, dot), k -> new LinkedHashMap<>())
+                            .put(dot < 0 ? "" : rest.substring(dot + 1), value);
+                    }
+                }
             }
         }
+        List<PassRequest> passes = passes(asked, macros, dimension, warnings);
         if (!taau) {
-            return blockVolume.isEmpty() && warnings.isEmpty() ? NONE
-                : new NativePasses(false, NONE.scale(), NONE.sharpness(), blockVolume, List.copyOf(warnings));
+            return blockVolume.isEmpty() && warnings.isEmpty() && passes.isEmpty() ? NONE
+                : new NativePasses(false, NONE.scale(), NONE.sharpness(), blockVolume, List.copyOf(warnings), passes);
         }
         double scale = 1.0;
         if (scaleText != null) {
@@ -77,7 +105,67 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 sharpness = Math.max(0.0, Math.min(1.0, read));
             }
         }
-        return new NativePasses(true, scale, sharpness, blockVolume, List.copyOf(warnings));
+        return new NativePasses(true, scale, sharpness, blockVolume, List.copyOf(warnings), passes);
+    }
+
+    /** The requests among asked (pass name, then key after the name, "" for the switch itself) that can be kept. */
+    private static List<PassRequest> passes(Map<String, Map<String, String>> asked, Map<String, String> macros,
+                                            String dimension, List<String> warnings) {
+        List<PassRequest> passes = new ArrayList<>();
+        for (Map.Entry<String, Map<String, String>> e : asked.entrySet()) {
+            String name = e.getKey();
+            Map<String, String> keys = e.getValue();
+            if (!PassCatalog.names().contains(name)) {
+                warnings.add(PASS + name + " is not a pass Afterglow has (" + String.join(" ",
+                    new java.util.TreeSet<>(PassCatalog.names())) + " taau); it is ignored");
+                continue;
+            }
+            if (!on(keys.get(""), macros)) {
+                continue;
+            }
+            Map<String, Integer> constants = new LinkedHashMap<>();
+            for (Map.Entry<String, String> k : keys.entrySet()) {
+                String key = k.getKey();
+                if (key.isEmpty() || key.equals("output")) {
+                    continue;
+                }
+                if (name.equals(PassCatalog.BLOOM) && key.equals("levels")) {
+                    Double read = number(k.getValue(), macros);
+                    if (read == null || read != Math.rint(read) || !BLOOM_LEVELS.contains(read.intValue())) {
+                        warnings.add(PASS + "bloom.levels " + k.getValue() + " is not one of 4 5 6; it is 6");
+                    } else {
+                        constants.put("LEVELS", read.intValue());
+                    }
+                } else {
+                    warnings.add(PASS + name + "." + key + " is not a setting of that pass; it is ignored");
+                }
+            }
+            String output = keys.get("output");
+            if (output == null || output.isEmpty()) {
+                warnings.add(PASS + name + ".output is missing: it names the image the pass writes" + OFF);
+                continue;
+            }
+            if (name.equals(PassCatalog.BLOOM)) {
+                constants.putIfAbsent("LEVELS", 6);
+            } else {
+                constants.put("DIMENSION", dimension.equals("minecraft:the_nether") || macros.containsKey("NETHER") ? 1
+                    : dimension.equals("minecraft:the_end") || macros.containsKey("END") ? 2 : 0);
+            }
+            passes.add(new PassRequest(name, output, Map.copyOf(constants)));
+        }
+        return List.copyOf(passes);
+    }
+
+    /** Whether a pass's switch is on: true, or an option that is defined and neither false nor 0. */
+    private static boolean on(String value, Map<String, String> macros) {
+        if (value == null) {
+            return false;
+        }
+        if (value.equals("true")) {
+            return true;
+        }
+        String macro = macros.get(value);
+        return macro != null && !macro.equals("false") && !macro.equals("0");
     }
 
     /**
@@ -87,6 +175,41 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
      * warned about on their own.
      */
     public NativePasses checkedAgainst(ImageDirectives images) {
+        return checkedVolume(images).checkedPasses(images);
+    }
+
+    /**
+     * These passes with each built-in pass kept only if the pack declares its output image in the shape the pass
+     * writes (PassCatalog.outputProblem). Without any of the pack's images they all go quietly.
+     */
+    private NativePasses checkedPasses(ImageDirectives images) {
+        if (passes.isEmpty()) {
+            return this;
+        }
+        List<PassRequest> kept = new ArrayList<>();
+        List<String> more = new ArrayList<>(warnings);
+        for (PassRequest request : passes) {
+            if (images.images().isEmpty()) {
+                continue;
+            }
+            Optional<ImageDirectives.Image> image = images.images().stream()
+                .filter(i -> i.name().equals(request.outputImage())).findFirst();
+            String key = PASS + request.name() + ".output: ";
+            if (image.isEmpty()) {
+                more.add(key + "the pack declares no image." + request.outputImage() + OFF);
+                continue;
+            }
+            String problem = PassCatalog.outputProblem(request.name(), image.get());
+            if (problem != null) {
+                more.add(key + "image." + request.outputImage() + " " + problem + OFF);
+                continue;
+            }
+            kept.add(request);
+        }
+        return new NativePasses(taau, scale, sharpness, blockVolume, List.copyOf(more), List.copyOf(kept));
+    }
+
+    private NativePasses checkedVolume(ImageDirectives images) {
         if (blockVolume.isEmpty()) {
             return this;
         }
@@ -124,7 +247,7 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
         if (warning != null) {
             more.add(warning + "; the mod fills no block volume");
         }
-        return new NativePasses(taau, scale, sharpness, Optional.empty(), List.copyOf(more));
+        return new NativePasses(taau, scale, sharpness, Optional.empty(), List.copyOf(more), passes);
     }
 
     private static Double number(String text, Map<String, String> macros) {

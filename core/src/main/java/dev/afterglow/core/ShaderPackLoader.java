@@ -66,7 +66,7 @@ public final class ShaderPackLoader {
         OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options()).withoutMacroReaders(sources);
         warnings.addAll(kinds.warnings());
         CustomUniforms customUniforms = CustomUniforms.parse(processedProperties, allMacros, kinds.mood());
-        NativePasses nativePasses = NativePasses.parse(processedProperties, allMacros);
+        NativePasses nativePasses = NativePasses.parse(processedProperties, allMacros, context.dimension());
         warnings.addAll(customUniforms.warnings());
         IrisFeatures features = IrisFeatures.parse(processedProperties);
         List<String> missing = features.missing(context.macros().keySet());
@@ -97,6 +97,14 @@ public final class ShaderPackLoader {
         nativePasses = nativePasses.checkedAgainst(images);
         warnings.addAll(nativePasses.warnings());
 
+        // The programs see AFTERGLOW_PASS_<NAME> for each pass that is kept. Their conditionals are evaluated as
+        // they are read, so the macros must be known here, not only when the programs are compiled.
+        Map<String, String> programMacros = new LinkedHashMap<>(context.macros());
+        for (NativePasses.PassRequest request : nativePasses.passes()) {
+            programMacros.put(PassCatalog.macro(request.name()), "");
+        }
+        LoadContext programContext = new LoadContext(context.dimension(), context.optionOverrides(), programMacros);
+
         // 3. Programs, each from the dimension folder when it has that file. Every program file that will be
         // wanted is read first, side by side: expanding its includes and evaluating its conditionals is most of
         // the work of reading a pack. What follows then takes them in order.
@@ -118,13 +126,13 @@ public final class ShaderPackLoader {
             vertexPath.ifPresent(wanted::add);
         }
         Map<String, Read> prefetched = new java.util.concurrent.ConcurrentHashMap<>();
-        wanted.parallelStream().forEach(path -> prefetched.put(path, readNow(files, path, context)));
+        wanted.parallelStream().forEach(path -> prefetched.put(path, readNow(files, path, programContext)));
 
         boolean[] usedFolder = {false};
         List<ShaderPack.ProgramSource> deferred =
-            readStage(prefetched, files, folder, stageNames("deferred", false), context, warnings, usedFolder, switches);
+            readStage(prefetched, files, folder, stageNames("deferred", false), programContext, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> programs =
-            readStage(prefetched, files, folder, stageNames("composite", true), context, warnings, usedFolder, switches);
+            readStage(prefetched, files, folder, stageNames("composite", true), programContext, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> gbuffers = new ArrayList<>();
         for (String program : ProgramSelector.GBUFFER_NAMES) {
             Optional<String> vertexPath = locate(files, folder, program + ".vsh");
@@ -140,8 +148,8 @@ public final class ShaderPackLoader {
                 continue;
             }
             usedFolder[0] |= !folder.isEmpty() && fragmentPath.get().startsWith("shaders/" + folder + "/");
-            gbuffers.add(new ShaderPack.ProgramSource(program, read(prefetched, files, vertexPath.get(), context, warnings),
-                read(prefetched, files, fragmentPath.get(), context, warnings)));
+            gbuffers.add(new ShaderPack.ProgramSource(program, read(prefetched, files, vertexPath.get(), programContext, warnings),
+                read(prefetched, files, fragmentPath.get(), programContext, warnings)));
         }
         if (deferred.isEmpty() && programs.isEmpty() && gbuffers.isEmpty()) {
             throw new PackException("pack has no deferred, composite, final or gbuffers programs Afterglow can run", null, 0);
@@ -156,21 +164,21 @@ public final class ShaderPackLoader {
         }
         if (shadowFragment.isPresent() && !switches.isDisabled(folderOf(shadowFragment.get(), folder), "shadow")) {
             usedFolder[0] |= !folder.isEmpty() && shadowFragment.get().startsWith("shaders/" + folder + "/");
-            shadow = new ShaderPack.ProgramSource("shadow", read(prefetched, files, shadowVertex.get(), context, warnings),
-                read(prefetched, files, shadowFragment.get(), context, warnings));
+            shadow = new ShaderPack.ProgramSource("shadow", read(prefetched, files, shadowVertex.get(), programContext, warnings),
+                read(prefetched, files, shadowFragment.get(), programContext, warnings));
         }
 
         // 3a. The full-screen programs at the start of the frame, and those run on the shadow map. They are read
         // after the check above: alone they put nothing on the screen.
         // A pack loaded before any of these were read: one that cannot be read is left out with its kind.
         List<ShaderPack.ProgramSource> beginFragment = readStageOrNone(prefetched, files, folder, "begin",
-            "the begin fragment programs", context, warnings, usedFolder, switches);
+            "the begin fragment programs", programContext, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> prepare = readStageOrNone(prefetched, files, folder, "prepare",
-            "the prepare programs", context, warnings, usedFolder, switches);
+            "the prepare programs", programContext, warnings, usedFolder, switches);
         List<ShaderPack.ProgramSource> shadowcompFragment = List.of();
         if (shadow != null) {
             shadowcompFragment = readStageOrNone(prefetched, files, folder, "shadowcomp",
-                "the shadowcomp fragment programs", context, warnings, usedFolder, switches);
+                "the shadowcomp fragment programs", programContext, warnings, usedFolder, switches);
         } else {
             for (String program : stageNames("shadowcomp", false)) {
                 Optional<String> path = locate(files, folder, program + ".fsh");
@@ -185,14 +193,14 @@ public final class ShaderPackLoader {
         List<ShaderPack.ComputeSource> compute = new ArrayList<>();
         List<ShaderPack.ComputeSource> begin = new ArrayList<>();
         for (String program : stageNames("shadowcomp", false)) {
-            readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, compute);
+            readCompute(prefetched, files, folder, program, customImages, switches, programContext, warnings, usedFolder, compute);
         }
         for (String program : stageNames("begin", false)) {
-            readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, begin);
+            readCompute(prefetched, files, folder, program, customImages, switches, programContext, warnings, usedFolder, begin);
         }
         List<ShaderPack.ComputeSource> setup = new ArrayList<>();
         for (String program : stageNames("setup", false)) {
-            readCompute(prefetched, files, folder, program, customImages, switches, context, warnings, usedFolder, setup);
+            readCompute(prefetched, files, folder, program, customImages, switches, programContext, warnings, usedFolder, setup);
         }
         // 3c. Compute programs run just before a deferred or composite pass, as Iris names them: deferred1_a.csh to
         // deferred1_z.csh before deferred1. Only the passes that have such a file are looked at. A prepare pass may
@@ -223,10 +231,10 @@ public final class ShaderPackLoader {
             }
             List<ShaderPack.ComputeSource> attached = new ArrayList<>();
             if (pass.startsWith("prepare")) {
-                readCompute(prefetched, files, folder, pass, customImages, switches, context, warnings, usedFolder, attached);
+                readCompute(prefetched, files, folder, pass, customImages, switches, programContext, warnings, usedFolder, attached);
             }
             for (char letter = 'a'; letter <= 'z'; letter++) {
-                readCompute(prefetched, files, folder, pass + "_" + letter, customImages, switches, context, warnings,
+                readCompute(prefetched, files, folder, pass + "_" + letter, customImages, switches, programContext, warnings,
                     usedFolder, attached);
             }
             if (attached.isEmpty()) {
