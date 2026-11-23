@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'java-test-fixtures'
 }
 
 group = 'dev.afterglow'
@@ -33,6 +34,12 @@ dependencies {
     testImplementation "org.lwjgl:lwjgl-shaderc:$lwjglVersion"
     testRuntimeOnly "org.lwjgl:lwjgl:$lwjglVersion:$lwjglNatives"
     testRuntimeOnly "org.lwjgl:lwjgl-shaderc:$lwjglVersion:$lwjglNatives"
+
+    // Helpers shared by core's tests and the mod's (TestPacks: compiling a pack as the mod would).
+    testFixturesImplementation platform('org.junit:junit-bom:5.11.4')
+    testFixturesImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testFixturesImplementation "org.lwjgl:lwjgl:$lwjglVersion"
+    testFixturesImplementation "org.lwjgl:lwjgl-shaderc:$lwjglVersion"
 }
 
 test {

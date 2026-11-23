@@ -3,8 +3,8 @@ package dev.afterglow.core;
 import java.util.Map;
 
 /** Minimal copies of the vanilla include files gbuffer programs pull in, for compiling in tests. */
-final class VanillaStandIns {
-    static final Map<String, String> INCLUDES = Map.of(
+public final class VanillaStandIns {
+    public static final Map<String, String> INCLUDES = Map.of(
         "texture_sampling.glsl", """
             vec4 sampleNearest(sampler2D source, vec2 uv, vec2 pixelSize) {
                 return textureGrad(source, uv, dFdx(uv), dFdy(uv));
