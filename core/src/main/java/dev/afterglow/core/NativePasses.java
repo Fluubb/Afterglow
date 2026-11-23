@@ -14,8 +14,9 @@ import java.util.Set;
  * mod fills with the blocks around the camera from the level itself (see BlockVolume). Other loaders ignore these keys.
  *
  * passes are the built-in compute passes the pack asks for (see PassCatalog), each writing one of the pack's images:
- * afterglow.pass.bloom=<on>, .levels (4 5 6), .output=<image>; afterglow.pass.exposure=<on>, .output=<image>. <on>
- * is true, or the name of an option: a toggle that is on, or a value other than false and 0.
+ * afterglow.pass.bloom=<on>, .levels (4 5 6), .output=<image>; afterglow.pass.exposure=<on>, .output=<image>;
+ * afterglow.pass.cloudground=<on>, .output, .ground, .held, .view=<image>. <on> is true, or the name of an option: a
+ * toggle that is on, or a value other than false and 0.
  */
 public record NativePasses(boolean taau, double scale, double sharpness, Optional<BlockVolumeRequest> blockVolume,
                            List<String> warnings, List<PassRequest> passes) {
@@ -28,7 +29,12 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
      * A built-in pass the pack asks for: name is one of PassCatalog's, outputImage the pack image it writes,
      * constants the values its SPIR-V is specialised with, by the constant's name.
      */
-    public record PassRequest(String name, String outputImage, Map<String, Integer> constants) {}
+    public record PassRequest(String name, String outputImage, Map<String, Integer> constants,
+                              Map<String, String> inputs) {
+        public PassRequest(String name, String outputImage, Map<String, Integer> constants) {
+            this(name, outputImage, constants, Map.of());
+        }
+    }
     private static final Set<Double> SCALES = Set.of(0.5, 0.67, 0.75, 1.0);
     private static final String BLOCK_VOLUME = "afterglow.blockVolume";
 
@@ -124,9 +130,16 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 continue;
             }
             Map<String, Integer> constants = new LinkedHashMap<>();
+            Map<String, String> inputs = new LinkedHashMap<>();
             for (Map.Entry<String, String> k : keys.entrySet()) {
                 String key = k.getKey();
                 if (key.isEmpty() || key.equals("output")) {
+                    continue;
+                }
+                if (PassCatalog.inputs(name).contains(key)) {
+                    if (!k.getValue().isEmpty()) {
+                        inputs.put(key, k.getValue());
+                    }
                     continue;
                 }
                 if (name.equals(PassCatalog.BLOOM) && key.equals("levels")) {
@@ -145,13 +158,18 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 warnings.add(PASS + name + ".output is missing: it names the image the pass writes" + OFF);
                 continue;
             }
+            List<String> missing = PassCatalog.inputs(name).stream().filter(key -> !inputs.containsKey(key)).toList();
+            if (!missing.isEmpty()) {
+                warnings.add(PASS + name + "." + missing.get(0) + " is missing: it names an image the pass reads" + OFF);
+                continue;
+            }
             if (name.equals(PassCatalog.BLOOM)) {
                 constants.putIfAbsent("LEVELS", 6);
-            } else {
+            } else if (name.equals(PassCatalog.EXPOSURE)) {
                 constants.put("DIMENSION", dimension.equals("minecraft:the_nether") || macros.containsKey("NETHER") ? 1
                     : dimension.equals("minecraft:the_end") || macros.containsKey("END") ? 2 : 0);
             }
-            passes.add(new PassRequest(name, output, Map.copyOf(constants)));
+            passes.add(new PassRequest(name, output, Map.copyOf(constants), Map.copyOf(inputs)));
         }
         return List.copyOf(passes);
     }
@@ -202,6 +220,27 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
             String problem = PassCatalog.outputProblem(request.name(), image.get());
             if (problem != null) {
                 more.add(key + "image." + request.outputImage() + " " + problem + OFF);
+                continue;
+            }
+            String inputProblem = null;
+            for (Map.Entry<String, String> input : request.inputs().entrySet()) {
+                String inputKey = PASS + request.name() + "." + input.getKey() + ": ";
+                Optional<ImageDirectives.Image> read = images.images().stream()
+                    .filter(i -> i.name().equals(input.getValue())).findFirst();
+                if (read.isEmpty()) {
+                    inputProblem = inputKey + "the pack declares no image." + input.getValue() + OFF;
+                } else {
+                    String why = PassCatalog.inputProblem(request.name(), input.getKey(), read.get());
+                    if (why != null) {
+                        inputProblem = inputKey + "image." + input.getValue() + " " + why + OFF;
+                    }
+                }
+                if (inputProblem != null) {
+                    break;
+                }
+            }
+            if (inputProblem != null) {
+                more.add(inputProblem);
                 continue;
             }
             kept.add(request);

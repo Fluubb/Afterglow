@@ -1,0 +1,29 @@
+{
+  "entry": "main",
+  "workgroup": [
+    8,
+    8,
+    1
+  ],
+  "bindings": [
+    {
+      "binding": 1,
+      "name": "ground",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 2,
+      "name": "view",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 3,
+      "name": "held",
+      "kind": "storage_image"
+    }
+  ],
+  "constants": [],
+  "pushConstantSize": 16,
+  "capabilities": [],
+  "frame": []
+}

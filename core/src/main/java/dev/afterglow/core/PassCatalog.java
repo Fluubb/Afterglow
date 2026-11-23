@@ -1,5 +1,6 @@
 package dev.afterglow.core;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -14,8 +15,34 @@ public final class PassCatalog {
     public static final String BLOOM = "bloom";
     /** Auto-exposure metered from colortex0, kept from frame to frame in a pack image of one texel. */
     public static final String EXPOSURE = "exposure";
+    /**
+     * The ground under the built-in pack's Cumulus clouds, held from frame to frame and shaped, after the shadow pass:
+     * reads the pack's ground and view images (r32ui), keeps held (rgba32f), writes the output (r32f), all 2D
+     * 128 x 128 (src/main/passes/cloudground).
+     */
+    public static final String CLOUD_GROUND = "cloudground";
 
-    private static final Set<String> NAMES = Set.of(BLOOM, EXPOSURE);
+    private static final Set<String> NAMES = Set.of(BLOOM, EXPOSURE, CLOUD_GROUND);
+
+    /** Where in the frame a pass runs. */
+    public enum Stage {
+        /** Right after the pack's shadowcomp compute programs; only where the shadow pass runs. */
+        SHADOW,
+        /** On the finished picture, just before final (and TAAU's pass). */
+        FINAL
+    }
+
+    public static Stage stage(String name) {
+        return name.equals(CLOUD_GROUND) ? Stage.SHADOW : Stage.FINAL;
+    }
+
+    /** The pack images a pass reads besides its output, by the key that names each (afterglow.pass.<name>.<key>). */
+    public static List<String> inputs(String name) {
+        return name.equals(CLOUD_GROUND) ? List.of("ground", "held", "view") : List.of();
+    }
+
+    /** The size of the map the cloudground pass works on, each way. */
+    public static final int CLOUD_GROUND_SIZE = 128;
 
     public static Set<String> names() {
         return NAMES;
@@ -38,7 +65,30 @@ public final class PassCatalog {
                 : "must be a 2D rgba16f image sized by the screen (relative)";
             case EXPOSURE -> base && !image.relative() && image.width() == 1 && image.height() == 1 && !image.clear()
                 ? null : "must be a 2D rgba16f image of 1 1 that is not cleared";
+            case CLOUD_GROUND -> groundMap(image, ImageFormat.R32F) ? null
+                : "must be a 2D r32f image of " + CLOUD_GROUND_SIZE + " " + CLOUD_GROUND_SIZE;
             default -> "is asked for by a pass Afterglow does not have";
         };
+    }
+
+    /** What is wrong with image as the input key of the pass, or null when it will do. */
+    public static String inputProblem(String name, String key, ImageDirectives.Image image) {
+        String size = CLOUD_GROUND_SIZE + " " + CLOUD_GROUND_SIZE;
+        if (!name.equals(CLOUD_GROUND)) {
+            return "is not read by that pass";
+        }
+        return switch (key) {
+            case "ground" -> groundMap(image, ImageFormat.R32UI) ? null : "must be a 2D r32ui image of " + size;
+            case "view" -> groundMap(image, ImageFormat.R32UI) && !image.clear() ? null
+                : "must be a 2D r32ui image of " + size + " that is not cleared";
+            case "held" -> groundMap(image, ImageFormat.RGBA32F) && !image.clear() ? null
+                : "must be a 2D rgba32f image of " + size + " that is not cleared";
+            default -> "is not read by that pass";
+        };
+    }
+
+    private static boolean groundMap(ImageDirectives.Image image, ImageFormat format) {
+        return image.dimensions() == 2 && image.format() == format && !image.relative()
+            && image.width() == CLOUD_GROUND_SIZE && image.height() == CLOUD_GROUND_SIZE;
     }
 }

@@ -660,6 +660,7 @@ public final class PassRunner implements AutoCloseable {
                     timer.end("shadowcomp");
                 }
             }
+            runShadowNativePasses();
             if (!shadowcompPipelines.isEmpty() && shadowPass.drawn()) {
                 timeBegin("shadowcomp_f");
                 runShadowComposites(encoder);
@@ -775,6 +776,8 @@ public final class PassRunner implements AutoCloseable {
                         new dev.afterglow.mod.vulkan.passes.BloomPass(request, host, out);
                     case dev.afterglow.core.PassCatalog.EXPOSURE ->
                         new dev.afterglow.mod.vulkan.passes.ExposurePass(request, host, out, AfterglowMod.LOGGER::info);
+                    case dev.afterglow.core.PassCatalog.CLOUD_GROUND ->
+                        new dev.afterglow.mod.vulkan.passes.CloudGroundPass(request, host, out);
                     default -> throw new PackException("Afterglow has no pass called " + request.name(), null, 0);
                 });
             passFrame = device.createBuffer(() -> "afterglow pass frame",
@@ -864,10 +867,44 @@ public final class PassRunner implements AutoCloseable {
         dev.afterglow.mod.vulkan.passes.Descriptor.Sampled colour = new dev.afterglow.mod.vulkan.passes.Descriptor.Sampled(
             ((com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView) colortex0()).vkImageView(),
             ((com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler) linear).vkSampler());
-        nativePasses.dispatchAll(new dev.afterglow.mod.vulkan.passes.NativePass.Context(
+        nativePasses.dispatch(dev.afterglow.core.PassCatalog.Stage.FINAL,
+            new dev.afterglow.mod.vulkan.passes.NativePass.Context(
             dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), colour,
-            ((com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer) passFrame).vkBuffer(), width, height), nativeTimer);
+            ((com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer) passFrame).vkBuffer(), width, height,
+            nativeValues()), nativeTimer);
         noteNativePassFailures();
+    }
+
+    /**
+     * The built-in passes that run right after the shadow pass and the pack's shadowcomp compute programs (the
+     * cloud ground). Only where the shadow pass runs, as shadowcomp programs; outside any render pass.
+     */
+    private void runShadowNativePasses() {
+        if (nativePasses == null || images == null || passFrame == null || currentState == null
+                || !nativePasses.hasStage(dev.afterglow.core.PassCatalog.Stage.SHADOW)) {
+            return;
+        }
+        nativePasses.dispatch(dev.afterglow.core.PassCatalog.Stage.SHADOW,
+            new dev.afterglow.mod.vulkan.passes.NativePass.Context(dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(),
+                null, ((com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer) passFrame).vkBuffer(), width, height,
+                nativeValues()), nativeTimer);
+        noteNativePassFailures();
+    }
+
+    /** This frame's values for the native passes: the camera as cameraPosition has it, frame time, custom uniforms. */
+    private dev.afterglow.mod.vulkan.passes.NativePass.Values nativeValues() {
+        if (currentState == null) {
+            return dev.afterglow.mod.vulkan.passes.NativePass.Values.NONE;
+        }
+        Map<String, Float> uniforms = new HashMap<>();
+        for (Map.Entry<String, Integer> slot : pack.customUniforms().slots().entrySet()) {
+            int at = slot.getValue() * 4;
+            if (at >= 0 && at < passFrameCustom.length) {
+                uniforms.put(slot.getKey(), passFrameCustom[at]);
+            }
+        }
+        return new dev.afterglow.mod.vulkan.passes.NativePass.Values(currentState.cameraPosition().x(),
+            currentState.cameraPosition().z(), currentState.frameTime(), uniforms);
     }
 
     /** -Dafterglow.noTaau=true: a pack's TAAU request only scales the level, as before S2.4. */

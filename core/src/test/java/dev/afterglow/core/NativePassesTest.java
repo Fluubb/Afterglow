@@ -246,4 +246,66 @@ class NativePassesTest {
         assertEquals(List.of(new NativePasses.PassRequest("bloom", "bloom_img", Map.of("LEVELS", 4))), p.passes());
         assertEquals(List.of(), p.warnings());
     }
+
+    static final String CLOUD_GROUND = "afterglow.pass.cloudground=true\n"
+        + "afterglow.pass.cloudground.output=cloud_smooth_img\n"
+        + "afterglow.pass.cloudground.ground=cloud_ground_img\n"
+        + "afterglow.pass.cloudground.held=cloud_held_img\n"
+        + "afterglow.pass.cloudground.view=cloud_view_img\n";
+    static final String CLOUD_GROUND_IMAGES =
+        "image.cloud_ground_img = cloud_ground_sampler red_integer r32ui unsigned_int true false 128 128\n"
+        + "image.cloud_held_img = cloud_held_sampler rgba rgba32f float false false 128 128\n"
+        + "image.cloud_view_img = cloud_view_sampler red_integer r32ui unsigned_int false false 128 128\n"
+        + "image.cloud_smooth_img = cloud_smooth_sampler red r32f float false false 128 128\n";
+
+    @Test
+    void cloudGroundReadsItsImages() throws PackException {
+        NativePasses p = NativePasses.parse(CLOUD_GROUND, Map.of())
+            .checkedAgainst(ImageDirectives.parse(CLOUD_GROUND_IMAGES));
+        assertEquals(List.of(new NativePasses.PassRequest("cloudground", "cloud_smooth_img", Map.of(),
+            Map.of("ground", "cloud_ground_img", "held", "cloud_held_img", "view", "cloud_view_img"))), p.passes());
+        assertEquals(List.of(), p.warnings());
+    }
+
+    @Test
+    void cloudGroundRunsAfterTheShadowPassAndTheOthersBeforeFinal() {
+        assertEquals(PassCatalog.Stage.SHADOW, PassCatalog.stage("cloudground"));
+        assertEquals(PassCatalog.Stage.FINAL, PassCatalog.stage("bloom"));
+        assertEquals(PassCatalog.Stage.FINAL, PassCatalog.stage("exposure"));
+    }
+
+    @Test
+    void cloudGroundWithoutAnInputIsOff() {
+        NativePasses p = NativePasses.parse(CLOUD_GROUND.replace("afterglow.pass.cloudground.view=cloud_view_img\n", ""),
+            Map.of());
+        assertEquals(List.of(), p.passes());
+        assertEquals(1, p.warnings().size());
+        assertTrue(p.warnings().get(0).contains("afterglow.pass.cloudground.view"), p.warnings().get(0));
+    }
+
+    @Test
+    void cloudGroundImagesMustHaveTheirShapes() throws PackException {
+        String[][] wrong = {
+            {"cloud_smooth_sampler red r32f float false false 128 128", "cloud_smooth_sampler red r32f float false false 64 64"},
+            {"cloud_held_sampler rgba rgba32f float false false", "cloud_held_sampler rgba rgba32f float true false"},
+            {"cloud_view_sampler red_integer r32ui unsigned_int false", "cloud_view_sampler red_integer r32ui unsigned_int true"},
+            {"cloud_ground_sampler red_integer r32ui unsigned_int", "cloud_ground_sampler red r32f float"},
+        };
+        for (String[] w : wrong) {
+            NativePasses p = NativePasses.parse(CLOUD_GROUND, Map.of())
+                .checkedAgainst(ImageDirectives.parse(CLOUD_GROUND_IMAGES.replace(w[0], w[1])));
+            assertEquals(List.of(), p.passes(), w[1]);
+            assertEquals(1, p.warnings().size(), w[1] + ": " + p.warnings());
+        }
+        NativePasses missing = NativePasses.parse(CLOUD_GROUND, Map.of()).checkedAgainst(ImageDirectives.parse(
+            CLOUD_GROUND_IMAGES.replace("image.cloud_held_img", "image.other_img")));
+        assertEquals(List.of(), missing.passes());
+        assertTrue(missing.warnings().get(0).contains("image.cloud_held_img"), missing.warnings().get(0));
+    }
+
+    @Test
+    void cloudGroundHasNoDimensionConstant() {
+        assertEquals(Map.of(), NativePasses.parse(CLOUD_GROUND, Map.of(), "minecraft:the_nether").passes().get(0)
+            .constants());
+    }
 }

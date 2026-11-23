@@ -251,7 +251,21 @@ public final class SpirvPasses implements AutoCloseable {
 
     /** Records every pass, each timed as "native:<name>". A pass that throws is turned off for good. */
     public void dispatchAll(NativePass.Context context, NativePass.Timer timer) {
+        dispatch(null, context, timer);
+    }
+
+    /** Whether any pass that runs at this stage is on. */
+    public boolean hasStage(dev.afterglow.core.PassCatalog.Stage stage) {
+        return passes.stream().anyMatch(pass -> pass.stage() == stage);
+    }
+
+    /** Records the passes of one stage (every pass when stage is null), as dispatchAll does. */
+    public void dispatch(dev.afterglow.core.PassCatalog.Stage stage, NativePass.Context context,
+                         NativePass.Timer timer) {
         for (NativePass pass : new ArrayList<>(passes)) {
+            if (stage != null && pass.stage() != stage) {
+                continue;
+            }
             String label = "native:" + pass.name();
             timer.begin(label);
             try {

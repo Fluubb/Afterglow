@@ -1,0 +1,90 @@
+#version 450
+// The built-in pack's shadowcomp3 to shadowcomp7 as they were before the native cloudground pass replaced them
+// (src/main/passes/cloudground/cloudground.slang), with the pack's uniforms as push constants. A test fixture only:
+// NativePassesDeviceTest runs this chain and the native pass on the same input and expects the same bits.
+//   base build    shadowcomp3, hold
+//   AG_WIDENX     shadowcomp4, src -> dst widened across x
+//   AG_WIDENZ     shadowcomp5, across z
+//   AG_SOFTENX    shadowcomp6, src -> dst softened across x
+//   AG_SOFTENZ    shadowcomp7, across z
+// Each is dispatched as SIZE / 8 work groups each way.
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout (push_constant) uniform Push {
+    vec2 camera;
+    float frameTime;
+    float wrap;
+} push;
+
+const int SIZE = 128;
+#define CLOUD_GROUND_SIZE float(SIZE)
+const float CLOUD_GROUND_CELL = 4.0;
+
+ivec2 cloudGroundColumn(ivec2 t) {
+    ivec2 start = ivec2(floor(push.camera / CLOUD_GROUND_CELL)) - ivec2(int(CLOUD_GROUND_SIZE) / 2);
+    return start + ((t - start) & (int(CLOUD_GROUND_SIZE) - 1));
+}
+
+#if defined(AG_WIDENX) || defined(AG_WIDENZ) || defined(AG_SOFTENX) || defined(AG_SOFTENZ)
+#ifdef AG_WIDENX
+// shadowcomp4 reads cloud_held_img itself.
+layout (binding = 1, rgba32f) uniform image2D src;
+#else
+layout (binding = 1, r32f) uniform image2D src;
+#endif
+layout (binding = 2, r32f) uniform image2D dst;
+#if defined(AG_WIDENX) || defined(AG_SOFTENX)
+const ivec2 DIR = ivec2(1, 0);
+#else
+const ivec2 DIR = ivec2(0, 1);
+#endif
+
+void main() {
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 column = cloudGroundColumn(t);
+#if defined(AG_WIDENX) || defined(AG_WIDENZ)
+    int reach = int(ceil((4.0 + 8.0 * push.wrap) / CLOUD_GROUND_CELL));
+    float top = imageLoad(src, t).r;
+    for (int k = -reach; k <= reach; k++) {
+        ivec2 n = (t + DIR * k) & (int(CLOUD_GROUND_SIZE) - 1);
+        if (cloudGroundColumn(n) == column + DIR * k) {
+            top = max(top, imageLoad(src, n).r);
+        }
+    }
+    imageStore(dst, t, vec4(top));
+#else
+    float sum = 0.0;
+    float weights = 0.0;
+    for (int k = -3; k <= 3; k++) {
+        ivec2 n = (t + DIR * k) & (int(CLOUD_GROUND_SIZE) - 1);
+        if (cloudGroundColumn(n) == column + DIR * k) {
+            float w = exp(-float(k * k) / 4.5);
+            sum += imageLoad(src, n).r * w;
+            weights += w;
+        }
+    }
+    imageStore(dst, t, vec4(sum / weights));
+#endif
+}
+#else
+layout (binding = 1, r32ui) uniform uimage2D ground;
+layout (binding = 2, r32ui) uniform uimage2D view;
+layout (binding = 3, rgba32f) uniform image2D held;
+
+void main() {
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 column = cloudGroundColumn(t);
+    uint v = max(imageLoad(ground, t).r, imageLoad(view, t).r);
+    imageStore(view, t, uvec4(0u));
+    float seen = v == 0u ? -200.0 : float(v) - 64.0;
+    vec4 last = imageLoad(held, t);
+    float h;
+    vec2 stamp = vec2(column) + 0.5;
+    if (last.g != stamp.x || last.b != stamp.y || seen > last.r) {
+        h = seen;
+    } else {
+        h = mix(last.r, seen, 1.0 - exp(-push.frameTime / 3.0));
+    }
+    imageStore(held, t, vec4(h, stamp, 0.0));
+}
+#endif
