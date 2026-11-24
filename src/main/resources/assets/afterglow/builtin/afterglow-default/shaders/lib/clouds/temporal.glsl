@@ -1,7 +1,9 @@
 #ifndef CLOUDS_TEMPORAL_GLSL
 #define CLOUDS_TEMPORAL_GLSL
 // Cumulus at low resolution (CLOUD_LOWRES, lib/settings.glsl), built up over frames. Each texel of the low-resolution
-// images covers a CLOUD_STEP x CLOUD_STEP block of the screen's pixels.
+// images covers a CLOUD_STEP x CLOUD_STEP block of the screen's pixels. deferred1_a and deferred1_b below are now
+// Afterglow's cloudmarch pass (march and history); their GLSL is kept in src/passfixtures/cloudmarch in Afterglow's
+// source, which the pass is proven against.
 //   deferred1_a marches one pixel of each block a frame, a different one each frame, into cloud_raw_img (premultiplied
 //               colour, cover in alpha) and cloud_rawd_img (how far off that cloud is, in blocks: 1e6 where there is
 //               none, -1 where the land covers the whole block nearer than the cloud layer, so the march saw nothing

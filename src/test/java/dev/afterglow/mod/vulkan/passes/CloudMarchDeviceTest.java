@@ -412,4 +412,46 @@ class CloudMarchDeviceTest {
             assertEquals(made, SpirvPasses.modulesMade(), "a preset change makes pipelines, no shader modules");
         }
     }
+
+    @Test
+    void aFailedCloudMarchIsReported() throws Exception {
+        NativePass failing = new NativePass() {
+            @Override
+            public String name() {
+                return "cloudmarch";
+            }
+
+            @Override
+            public String before() {
+                return "deferred1";
+            }
+
+            @Override
+            public void allocate(VkCommandBuffer commands, int renderWidth, int renderHeight) {}
+
+            @Override
+            public void record(Context context) throws PackException {
+                throw new PackException("the pack's image cloud_raw_img is not there", null, 0);
+            }
+
+            @Override
+            public void neutral(VkCommandBuffer commands) {}
+
+            @Override
+            public void close() {}
+        };
+        try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), ASSETS,
+                List.of(Port.request(Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 4000))), null,
+                (request, h, outputs) -> failing)) {
+            assertEquals(List.of("cloudmarch"), host.running());
+            vulkan.run(commands -> host.dispatchBefore("composite", new NativePass.Context(commands, null, 0, 1, 1),
+                NativePass.Timer.NONE));
+            assertEquals(List.of("cloudmarch"), host.running(), "not run before another program");
+            vulkan.run(commands -> host.dispatchBefore("deferred1", new NativePass.Context(commands, null, 0, 1, 1),
+                NativePass.Timer.NONE));
+            assertEquals(List.of(), host.running());
+            assertEquals(List.of("cloudmarch is off: the pack's image cloud_raw_img is not there"), host.takeNewFailures());
+            assertEquals(List.of(), host.takeNewFailures(), "told once");
+        }
+    }
 }

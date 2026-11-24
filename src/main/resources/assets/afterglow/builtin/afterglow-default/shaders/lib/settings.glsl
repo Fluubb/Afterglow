@@ -138,14 +138,15 @@ const int colortex0Format = R11F_G11F_B10F;
 #define CLOUD_WRAP 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define MOUNTAIN_CLOUDS 1.0 // [0.0 0.5 1.0 1.5 2.0]
 // Cumulus shapes come from a 3D noise volume shadowcomp1 bakes, where the pack's images and the shadow pass (which
-// runs the bake) are there; elsewhere from the 2D noise, at a lower quality.
-#if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4
+// runs the bake) are there and Afterglow runs its cloudmarch pass (AFTERGLOW_PASS_CLOUDMARCH), which marches them at
+// low resolution; elsewhere from the 2D noise, at a lower quality, marched per pixel.
+#if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4 && defined AFTERGLOW_PASS_CLOUDMARCH
 #define CUMULUS_NOISE_3D
 #endif
 // How finely Cumulus is marched where it has its noise volume (Cloud Resolution): 1 one pixel in every 4 x 4 block of
-// the screen each frame, 2 one in every 2 x 2, 3 every pixel. The march is built up over frames into a history
-// (lib/clouds/temporal.glsl), so even Full keeps one, moved a quarter pixel each frame. Elsewhere (no images or no
-// shadows) Cumulus is marched for every pixel in deferred1 with no history, as Blocky is.
+// the screen each frame, 2 one in every 2 x 2, 3 every pixel. The march (Afterglow's cloudmarch pass) is built up over
+// frames into a history (lib/clouds/temporal.glsl), so even Full keeps one, moved a quarter pixel each frame.
+// Elsewhere (no images, no shadows or no pass) Cumulus is marched for every pixel with no history, as Blocky is.
 #define CLOUD_RESOLUTION 2 // [1 2 3]
 #ifdef CUMULUS_NOISE_3D
 #define CLOUD_LOWRES

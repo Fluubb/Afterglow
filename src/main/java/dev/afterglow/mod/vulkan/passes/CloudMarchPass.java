@@ -112,6 +112,9 @@ public final class CloudMarchPass implements NativePass {
             throw new PackException("the frame's state is not there", null, 0);
         }
         VkCommandBuffer commands = context.commands();
+        // The block is updated in the command buffer: after every earlier read of it (the frame before may still be
+        // reading it), and before this frame's.
+        SpirvPasses.barrier(commands);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             ByteBuffer block = stack.calloc(CloudFrame.SIZE).order(ByteOrder.nativeOrder());
             CloudFrame.write(block, values.state(), context.renderWidth(), context.renderHeight(), values.custom(),

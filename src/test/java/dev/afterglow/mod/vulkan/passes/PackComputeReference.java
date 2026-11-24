@@ -7,15 +7,9 @@ import dev.afterglow.core.ImageDirectives;
 import dev.afterglow.core.PackCompiler;
 import dev.afterglow.core.PackException;
 import dev.afterglow.core.TestPacks;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.Map;
-import java.util.stream.Stream;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.KHRPushDescriptor;
@@ -43,43 +37,12 @@ import org.lwjgl.vulkan.VkWriteDescriptorSet;
 final class PackComputeReference {
     private PackComputeReference() {}
 
-    /** The pack's cloud march GLSL kept for the tests, put back into a copy of the built-in pack. */
-    static final Path FIXTURES = Path.of(System.getProperty("afterglow.cloudfixtures", "src/passfixtures/cloudmarch"));
-
     /**
      * The built-in pack with the fixture copies of deferred1_a.csh and deferred1_b.csh in its shaders folder,
      * loaded and compiled for the overworld with these options.
      */
     static PackCompiler.CompiledPack compileBuiltinWithFixtures(Map<String, String> options) throws Exception {
-        Path copy = Files.createTempDirectory("afterglow-cloud-reference");
-        try {
-            Path root = TestPacks.builtinRoot();
-            try (Stream<Path> files = Files.walk(root)) {
-                for (Path file : (Iterable<Path>) files::iterator) {
-                    Path to = copy.resolve(root.relativize(file).toString());
-                    if (Files.isDirectory(file)) {
-                        Files.createDirectories(to);
-                    } else {
-                        Files.copy(file, to);
-                    }
-                }
-            }
-            for (String name : new String[] {"deferred1_a.csh", "deferred1_b.csh"}) {
-                Files.copy(FIXTURES.resolve(name), copy.resolve("shaders").resolve(name),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-            return TestPacks.compile(copy, "minecraft:overworld", options);
-        } finally {
-            try (Stream<Path> files = Files.walk(copy)) {
-                files.sorted(Comparator.reverseOrder()).forEach(p -> {
-                    try {
-                        Files.delete(p);
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
-                    }
-                });
-            }
-        }
+        return TestPacks.compileBuiltinWith(TestPacks.cloudFixtureFiles(), p -> p, "minecraft:overworld", options);
     }
 
     /** One program built on the device. */

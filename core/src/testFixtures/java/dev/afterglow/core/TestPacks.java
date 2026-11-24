@@ -3,10 +3,17 @@ package dev.afterglow.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 /**
  * Compiling a pack in tests as the mod compiles it on Vulkan, shared by core's tests and the mod's (the native pass
@@ -64,6 +71,60 @@ public final class TestPacks {
             assertNull(compiled.beginError(), compiled.beginError());
             assertNull(compiled.passComputeError(), compiled.passComputeError());
             return compiled;
+        }
+    }
+
+    /**
+     * The pack's cloud march GLSL that the native cloudmarch pass replaced (src/passfixtures/cloudmarch, from the
+     * afterglow.cloudfixtures system property the test tasks set), as files to put into a copy of the built-in pack:
+     * shaders/deferred1_a.csh and shaders/deferred1_b.csh.
+     */
+    public static Map<String, String> cloudFixtureFiles() throws IOException {
+        Path fixtures = Path.of(System.getProperty("afterglow.cloudfixtures"));
+        Map<String, String> files = new LinkedHashMap<>();
+        for (String name : List.of("deferred1_a.csh", "deferred1_b.csh")) {
+            files.put("shaders/" + name, Files.readString(fixtures.resolve(name), StandardCharsets.UTF_8));
+        }
+        return files;
+    }
+
+    /**
+     * A copy of the built-in pack with files put in (path under the pack's root to content) and its
+     * shaders/shaders.properties passed through properties, compiled as compile does.
+     */
+    public static PackCompiler.CompiledPack compileBuiltinWith(Map<String, String> files,
+                                                               UnaryOperator<String> properties, String dimension,
+                                                               Map<String, String> options) throws Exception {
+        Path copy = Files.createTempDirectory("afterglow-builtin-copy");
+        try {
+            Path root = builtinRoot();
+            try (Stream<Path> walk = Files.walk(root)) {
+                for (Path file : (Iterable<Path>) walk::iterator) {
+                    Path to = copy.resolve(root.relativize(file).toString());
+                    if (Files.isDirectory(file)) {
+                        Files.createDirectories(to);
+                    } else {
+                        Files.copy(file, to);
+                    }
+                }
+            }
+            for (Map.Entry<String, String> file : files.entrySet()) {
+                Files.writeString(copy.resolve(file.getKey()), file.getValue(), StandardCharsets.UTF_8);
+            }
+            Path props = copy.resolve("shaders/shaders.properties");
+            Files.writeString(props, properties.apply(Files.readString(props, StandardCharsets.UTF_8)),
+                StandardCharsets.UTF_8);
+            return compile(copy, dimension, options);
+        } finally {
+            try (Stream<Path> walk = Files.walk(copy)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                    try {
+                        Files.delete(p);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
+            }
         }
     }
 }

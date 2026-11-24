@@ -183,6 +183,25 @@ class BuiltinPackTest {
             .orElseThrow().fragmentSource();
     }
 
+    /** A profile's settings from shaders.properties: NAME=value, NAME (true) and !NAME (false). */
+    static Map<String, String> profileOptions(String profile) throws Exception {
+        String key = "profile." + profile + "=";
+        String line = java.nio.file.Files.readAllLines(PACK.resolve("shaders/shaders.properties")).stream()
+            .filter(l -> l.startsWith(key)).findFirst().orElseThrow();
+        Map<String, String> options = new java.util.HashMap<>();
+        for (String word : line.substring(key.length()).trim().split("\\s+")) {
+            int eq = word.indexOf('=');
+            if (eq > 0) {
+                options.put(word.substring(0, eq), word.substring(eq + 1));
+            } else if (word.startsWith("!")) {
+                options.put(word.substring(1), "false");
+            } else {
+                options.put(word, "true");
+            }
+        }
+        return options;
+    }
+
     static String deferred2Source(Map<String, String> options) throws Exception {
         return compile(options).deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
             .orElseThrow().fragmentSource();
@@ -233,11 +252,16 @@ class BuiltinPackTest {
         assertFalse(deferred2.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
     }
 
-    /** The program that marches Cumulus where it is marched at low resolution. */
+    /**
+     * The pack's GLSL march of Cumulus at low resolution: deferred1_a, which the native cloudmarch pass replaced, put
+     * back from its fixture copy (src/passfixtures/cloudmarch). It reads the pack's lib/ as it always did, so these
+     * checks still test the pack's cloud code, which the pass is proven against.
+     */
     static String cumulusMarchSource(Map<String, String> options) throws Exception {
         Map<String, String> withCumulus = new java.util.HashMap<>(options);
         withCumulus.put("CLOUDS", "4");
-        return compile(withCumulus).passComputePrograms().get("deferred1").get(0).source();
+        return TestPacks.compileBuiltinWith(TestPacks.cloudFixtureFiles(), p -> p, "minecraft:overworld", withCumulus)
+            .passComputePrograms().get("deferred1").get(0).source();
     }
 
     @Test
@@ -366,8 +390,7 @@ class BuiltinPackTest {
 
     @Test
     void mountainCloudsComeWithCumulusAndChangeLive() throws Exception {
-        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        String march = pack.passComputePrograms().get("deferred1").get(0).source();
+        String march = cumulusMarchSource(Map.of());
         assertTrue(march.contains("marchMountainClouds("), "the low-res march lays the band");
         OptionKinds kinds = OptionKinds.parse(properties(), options().options());
         assertTrue(kinds.isMood("MOUNTAIN_CLOUDS"));
@@ -396,8 +419,7 @@ class BuiltinPackTest {
     @Test
     void cumulusIsMarchedAtLowResolutionWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),
-            pack.passComputePrograms().get("deferred1").stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertNotNull(request(pack, "cloudmarch"), "by the native cloudmarch pass");
         String deferred2 = deferred2Source(Map.of("CLOUDS", "4"));
         assertTrue(deferred2.contains("cloudsUpsampled("), "deferred2 lays the history over the scene");
         assertFalse(deferred2.contains("marchClouds("), "and no longer marches per pixel");
@@ -444,7 +466,50 @@ class BuiltinPackTest {
         for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
             PackCompiler.CompiledPack pack = compile(dimension, Map.of("CLOUDS", "4"));
             assertNull(pack.passComputePrograms().get("deferred1"), dimension);
+            assertNull(request(pack, "cloudmarch"), dimension);
         }
+    }
+
+    @Test
+    void cumulusAsksForTheCloudMarchPass() throws Exception {
+        for (String profile : java.util.List.of("", "POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA")) {
+            Map<String, String> options = new java.util.HashMap<>(Map.of("CLOUDS", "4"));
+            if (!profile.isEmpty()) {
+                options.putAll(profileOptions(profile));
+                options.put("CLOUDS", "4");
+            }
+            PackCompiler.CompiledPack pack = compile(options);
+            boolean shadows = !"false".equals(options.get("SHADOWS"));
+            NativePasses.PassRequest march = request(pack, "cloudmarch");
+            if (!shadows) {
+                assertNull(march, profile + ": no shadows, no noise volume, no pass");
+                continue;
+            }
+            assertNotNull(march, profile + ": " + pack.nativePasses().warnings());
+            assertEquals("deferred1", march.before(), profile);
+            assertEquals("cloud_raw_img", march.outputImage(), profile);
+            assertEquals(Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
+                "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
+                "smooth", "cloud_smooth_img", "held", "cloud_held_img"), march.inputs(), profile);
+            assertNull(pack.passComputePrograms().get("deferred1"), profile + ": deferred1_a and _b are gone");
+            assertEquals(java.util.List.of(), pack.nativePasses().warnings(), profile);
+            assertTrue(deferred2Source(options).contains("cloudsUpsampled("), profile + ": deferred2 reads the history");
+        }
+    }
+
+    @Test
+    void cumulusWithoutThePassUsesTheFlatNoisePath() throws Exception {
+        // The pack asking for no pass (as when its request is refused at load): Cumulus from the 2D noise, per pixel.
+        PackCompiler.CompiledPack pack = TestPacks.compileBuiltinWith(Map.of(),
+            p -> p.replace("afterglow.pass.cloudmarch=true", "afterglow.pass.cloudmarch=false"),
+            "minecraft:overworld", Map.of("CLOUDS", "4"));
+        assertNull(request(pack, "cloudmarch"));
+        String deferred2 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
+            .orElseThrow().fragmentSource();
+        assertTrue(deferred2.contains("marchClouds("), "marched per pixel");
+        assertTrue(deferred2.contains("cumulusDensity("), "Cumulus");
+        assertFalse(deferred2.contains("cloud_noise_sampler"), "from the 2D noise");
+        assertFalse(deferred2.contains("cloudsUpsampled("), "no history to read");
     }
 
     @Test
