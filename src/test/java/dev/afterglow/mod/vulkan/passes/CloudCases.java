@@ -260,6 +260,15 @@ final class CloudCases {
             if (images.containsKey("cloud_smooth_img")) {
                 vulkan.upload(images.get("cloud_smooth_img"), smoothGround());
             }
+            if (images.containsKey("cloud_held_img")) {
+                // The held map (rgba32f): its height in r, as the cloudground pass keeps it; the band reads only r.
+                ByteBuffer smooth = smoothGround();
+                ByteBuffer held = ByteBuffer.allocate(smooth.capacity() * 4).order(ByteOrder.nativeOrder());
+                for (int i = 0; i < smooth.capacity() / 4; i++) {
+                    held.putFloat(i * 16, smooth.getFloat(i * 4) - 64f);
+                }
+                vulkan.upload(images.get("cloud_held_img"), held);
+            }
             uniforms = new PassBuffer(device, "uniforms", UniformLayout.STANDARD.size(), false, true);
             linear = vulkan.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
             state = frame(c, 0, camera, camera);

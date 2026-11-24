@@ -3,6 +3,7 @@
 // of the screen a frame, a different one each frame. The march reaches as far as the farthest thing the block shows,
 // so a texel at a hill's edge holds the clouds behind the hill; deferred1 leaves them off the hill by their distance.
 // Runs only where Cumulus has its noise volume (see shaders.properties).
+// Copied line for line into Afterglow's native cloudmarch pass (march in src/main/passes/cloudmarch/cloudmarch.slang).
 #define CLOUD_MARCHER
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"

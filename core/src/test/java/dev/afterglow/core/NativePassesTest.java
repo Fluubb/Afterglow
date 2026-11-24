@@ -320,13 +320,14 @@ class NativePassesTest {
         afterglow.pass.cloudmarch.histd1=cloud_histd1_img
         afterglow.pass.cloudmarch.noise=cloud_noise_img
         afterglow.pass.cloudmarch.smooth=cloud_smooth_img
+        afterglow.pass.cloudmarch.held=cloud_held_img
         afterglow.pass.cloudmarch.resolution=CLOUD_RESOLUTION
         afterglow.pass.cloudmarch.quality=CLOUD_QUALITY
         afterglow.pass.cloudmarch.distance=CUMULUS_DISTANCE
         """;
     static final Map<String, String> CLOUD_MARCH_INPUTS = Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img",
         "hist1", "cloud_hist1_img", "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img",
-        "noise", "cloud_noise_img", "smooth", "cloud_smooth_img");
+        "noise", "cloud_noise_img", "smooth", "cloud_smooth_img", "held", "cloud_held_img");
 
     /** The built-in pack's cloud images at a scale (0.25, 0.5 or 1.0 of the screen). */
     static String cloudMarchImages(String scale) {
@@ -338,7 +339,8 @@ class NativePassesTest {
             + "image.cloud_histd0_img = cloud_histd0_sampler red r32f float false true " + s + "\n"
             + "image.cloud_histd1_img = cloud_histd1_sampler red r32f float false true " + s + "\n"
             + "image.cloud_noise_img = cloud_noise_sampler rgba rgba8 unsigned_byte false false 129 129 129\n"
-            + "image.cloud_smooth_img = cloud_smooth_sampler red r32f float false false 128 128\n";
+            + "image.cloud_smooth_img = cloud_smooth_sampler red r32f float false false 128 128\n"
+            + "image.cloud_held_img = cloud_held_sampler rgba rgba32f float false false 128 128\n";
     }
 
     static final Map<String, String> CLOUD_MACROS = Map.of("CLOUD_RESOLUTION", "1", "CLOUD_QUALITY", "3",
@@ -395,6 +397,8 @@ class NativePassesTest {
             {"cloud_noise_sampler rgba rgba8 unsigned_byte false false 129 129 129", "cloud_noise_sampler rgba rgba8 unsigned_byte false false 128 128 128"},
             {"cloud_noise_sampler rgba rgba8 unsigned_byte false", "cloud_noise_sampler rgba rgba8 unsigned_byte true"},
             {"cloud_smooth_sampler red r32f float false false 128 128", "cloud_smooth_sampler red r32f float false false 64 64"},
+            {"cloud_held_sampler rgba rgba32f float false", "cloud_held_sampler rgba rgba32f float true"},
+            {"cloud_held_sampler rgba rgba32f", "cloud_held_sampler rgba rgba16f"},
             {"cloud_raw_sampler rgba rgba16f half_float false true 0.25 0.25", "cloud_raw_sampler rgba rgba16f half_float false false 64 64"},
         };
         for (String[] w : wrong) {

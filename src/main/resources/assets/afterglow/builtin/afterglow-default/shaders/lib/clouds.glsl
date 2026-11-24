@@ -1,5 +1,7 @@
 #ifndef CLOUDS_GLSL
 #define CLOUDS_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/march.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 // Afterglow's clouds: a layer around the curved sky at the game's cloud height (moved by Cloud Altitude), carried by
 // the wind and lit by the sun. Each style lives in lib/clouds/; this picks the one the Cloud Style option (CLOUDS)
 // asks for. Drawn by deferred1 over the sky and over land farther away than the clouds, and seen in water.

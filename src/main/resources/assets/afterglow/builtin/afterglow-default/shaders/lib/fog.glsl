@@ -1,5 +1,7 @@
 #ifndef FOG_GLSL
 #define FOG_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/fog.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 #include "/lib/sky.glsl"
 
 // How open to the sky the air between the eye and a surface is, 0 underground to 1 outdoors: the more open of the

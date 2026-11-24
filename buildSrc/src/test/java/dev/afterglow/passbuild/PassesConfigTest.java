@@ -30,4 +30,13 @@ class PassesConfigTest {
             () -> PassesConfig.parse("a.b = x.slang\na.b = y.slang\n", "passes.properties"));
         assertThrows(IllegalStateException.class, () -> PassesConfig.parse("a.b = x.hlsl\n", "passes.properties"));
     }
+
+    @Test
+    void anEntryMarkedExactKeepsItsFloatMathAsWritten() {
+        PassesConfig.Entry exact = PassesConfig.parse("cloudmarch.march = cloudmarch/cloudmarch.slang exact\n"
+            + "exposure.histogram = exposure/histogram.slang subgroup\n", "passes.properties").get(0);
+        assertTrue(exact.exact());
+        assertEquals(List.of(), exact.variants(), "exact is not a variant");
+        assertFalse(new PassesConfig.Entry("exposure", "histogram", "exposure/histogram.slang", List.of("subgroup")).exact());
+    }
 }

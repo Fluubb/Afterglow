@@ -1,5 +1,7 @@
 #ifndef CLOUDS_CUMULUS_GLSL
 #define CLOUDS_CUMULUS_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/cumulus.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 #include "/lib/clouds/common.glsl"
 #include "/lib/clouds/ground.glsl"
 // Cumulus clouds: small fair-weather puffs, and here and there great towers rising a hundred blocks and more, their

@@ -271,7 +271,7 @@ public class PassesPlugin implements Plugin<Project> {
                     Files.createDirectories(file.getParent());
                     List<String> command = new ArrayList<>(List.of(getSlangc().get(), source.getAbsolutePath(),
                         "-target", "spirv", "-profile", "spirv_1_5", "-stage", "compute", "-entry", entry.entry(),
-                        "-I", getIncludeDir().get(), "-O2", "-o", file.toString()));
+                        "-I", getIncludeDir().get(), entry.exact() ? "-O0" : "-O2", "-o", file.toString()));
                     if (!variant.isEmpty()) {
                         command.add("-D");
                         command.add(PassesConfig.Entry.macro(variant) + "=1");

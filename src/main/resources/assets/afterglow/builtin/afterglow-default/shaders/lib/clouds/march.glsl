@@ -1,5 +1,7 @@
 #ifndef CLOUDS_MARCH_GLSL
 #define CLOUDS_MARCH_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/march.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 #include "/lib/clouds/common.glsl"
 // The march through a layer of cloud with depth, for the styles that have it: steps along the ray through the layer,
 // gathering the light each bit of cloud sends toward the eye and how much of what lies behind it gets through.

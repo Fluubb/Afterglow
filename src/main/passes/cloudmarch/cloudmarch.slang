@@ -4,6 +4,11 @@
 // hist{frameCounter & 1}, last frame's the other, as deferred1_b chose) and fills the frame block.
 import cloudmarch.frame;
 import cloudmarch.temporal;
+import cloudmarch.inputs;
+import cloudmarch.clouds;
+import cloudmarch.cumulus;
+import cloudmarch.march;
+import cloudmarch.mountain;
 
 // The depth of the scene, read texel by texel (the pack's depthtex0).
 [[vk::binding(1, 0)]] Sampler2D depth;
@@ -16,29 +21,79 @@ import cloudmarch.temporal;
 [[vk::binding(6, 0)]] Sampler2D histIn;
 [[vk::binding(7, 0)]] Sampler2D histdIn;
 
-float4 everyMember()
+// deferred1_a.csh viewPosition() (lib/view.glsl): the view-space position at a screen position and depth.
+float3 viewPosition(float2 uv, float sceneDepth)
 {
-    float4 s = frame.gbufferModelViewInverse[0] + frame.gbufferProjection[0] + frame.gbufferProjectionInverse[0]
-        + frame.gbufferPreviousModelView[0] + frame.gbufferPreviousProjection[0];
-    s += frame.agAirMix + frame.agCloudTint + frame.agCloudWrap + frame.agClouds + frame.agCold + frame.agCumulus
-        + frame.agFogDensity + frame.agFogMood + frame.agFogTint + frame.agHot + frame.agMoonStrength + frame.agMountain
-        + frame.agMountainRange + frame.agSkyStrength + frame.agSkyTint + frame.agSunStrength + frame.agSunTint
-        + frame.agTwilight + frame.agTwilight2;
-    s.xyz += frame.cameraPosition + frame.previousCameraPosition + frame.sunPosition + frame.shadowLightPosition
-        + frame.upPosition + frame.fogColor;
-    s.w += frame.near + frame.far + frame.frameTimeCounter + frame.afterglowWorldSeconds + frame.rainStrength
-        + frame.wetness + frame.viewWidth + frame.viewHeight + frame.thunderStrength + frame.cloudHeight
-        + float(frame.frameCounter + frame.worldTime + frame.worldDay + frame.isEyeInWater
-        + frame.eyeBrightnessSmooth.x + frame.eyeBrightnessSmooth.y);
-    return s;
+    float4 p = mul(frame.gbufferProjectionInverse, float4(float3(uv, sceneDepth) * 2.0 - 1.0, 1.0));
+    return p.xyz / p.w;
 }
 
-// Stub until the march is ported.
+// deferred1_a.csh main(): one pixel of each block of the screen a frame, a different one each frame, marched as far
+// as the farthest thing the block shows; then the low mountain band, to the nearest land in the block.
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void march(uint3 id : SV_DispatchThreadID)
 {
-    raw[id.xy] = everyMember();
+    int2 texel = int2(id.xy);
+    uint width, height;
+    raw.GetDimensions(width, height);
+    if (any(texel >= int2(int(width), int(height))))
+    {
+        return;
+    }
+    cloudPixel = cloudJitterPixel(texel);
+    // The farthest thing in the block.
+    int2 last = int2(cloudScreenSize()) - 1;
+    float sceneDepth = 0.0;
+    // And the nearest, for the low mountain cloud.
+    float nearDepth = 1.0;
+    for (int y = 0; y < cloudStep(); y++)
+    {
+        for (int x = 0; x < cloudStep(); x++)
+        {
+            float z = depth.Load(int3(min(texel * cloudStep() + int2(x, y), last), 0)).r;
+            sceneDepth = max(sceneDepth, z);
+            nearDepth = min(nearDepth, z);
+        }
+    }
+    float2 uv = (float2(cloudPixel) + cloudJitterOffset()) / cloudScreenSize();
+    float3 viewDir = normalize(viewPosition(uv, 1.0));
+    float sceneDistance = sceneDepth >= 1.0 ? 1e9 : length(viewPosition(uv, sceneDepth));
+
+    float4 clouds = cloudsTo(viewDir, sceneDistance);
+    float d = clouds.a > 0.0 ? cloudMarchDistance : 1e6;
+    // Land covering the whole block nearer than where the ray meets the cloud layer: covered (-1).
+    float3 dir = mul((float3x3)frame.gbufferModelViewInverse, viewDir);
+    float2 span = layerSpan(frame.cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
+    if (span.x >= 0.0 && sceneDistance < span.x)
+    {
+        d = -1.0;
+    }
+    // The low cloud on the mountain slopes, in front of the land, laid with the clouds front to back.
+    float bandD;
+    bool bandMarched;
+    float nearDistance = nearDepth >= 1.0 ? 1e9 : length(viewPosition(uv, nearDepth));
+    float4 band = marchMountainClouds(viewDir, dir, nearDistance, bandD, bandMarched);
+    if (band.a <= 0.0 && bandMarched && d < 0.0)
+    {
+        d = 1e6;
+    }
+    else if (band.a > 0.0)
+    {
+        if (d < 0.0 || clouds.a <= 0.0)
+        {
+            clouds = band;
+            d = bandD;
+        }
+        else
+        {
+            float weight = band.a + clouds.a;
+            d = (band.a * bandD + clouds.a * d) / weight;
+            clouds = bandD < cloudMarchDistance ? band + clouds * (1.0 - band.a) : clouds + band * (1.0 - clouds.a);
+        }
+    }
+    raw[texel] = clouds;
+    rawd[texel] = d;
 }
 
 // deferred1_b.csh main(): each texel takes last frame's history from where its cloud was on screen then, held to what

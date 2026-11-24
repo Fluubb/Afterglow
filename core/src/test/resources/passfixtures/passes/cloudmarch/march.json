@@ -12,12 +12,58 @@
       "kind": "uniform_buffer"
     },
     {
+      "binding": 1,
+      "name": "depth",
+      "kind": "sampled_texture"
+    },
+    {
       "binding": 2,
       "name": "raw",
       "kind": "storage_image"
+    },
+    {
+      "binding": 3,
+      "name": "rawd",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 8,
+      "name": "noise2d",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 9,
+      "name": "noise3d",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 10,
+      "name": "ground",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 11,
+      "name": "held",
+      "kind": "sampled_texture"
     }
   ],
-  "constants": [],
+  "constants": [
+    {
+      "id": 0,
+      "name": "RESOLUTION",
+      "default": 2
+    },
+    {
+      "id": 1,
+      "name": "QUALITY",
+      "default": 2
+    },
+    {
+      "id": 2,
+      "name": "DISTANCE",
+      "default": 4000
+    }
+  ],
   "pushConstantSize": 0,
   "capabilities": [],
   "frame": [

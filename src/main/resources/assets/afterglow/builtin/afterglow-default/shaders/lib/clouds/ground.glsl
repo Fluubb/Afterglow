@@ -1,5 +1,7 @@
 #ifndef CLOUDS_GROUND_GLSL
 #define CLOUDS_GROUND_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/ground.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 // The ground under the clouds near the player, so Cumulus clouds part round mountains and tall builds that reach into
 // them instead of swallowing them. shadowcomp2 finds it again every frame from the shadow map: each texel of
 // cloud_ground_img holds the highest block top the shadow map saw in its 4x4 columns, plus 64 (0: nothing seen). The

@@ -12,8 +12,8 @@
 //               colour is kept only to take up again when the land moves off and is never shown);
 //   deferred1 and composite lay the history over the scene, leaving out cloud farther away than what a pixel shows.
 // None of the images is cleared, and they follow the level's size (Render Scale), not the window's.
-// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/temporal.slang in its source);
-// a change here must be made there too: CloudMarchDeviceTest runs this file against that copy.
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/temporal.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 
 // The order the pixels of a block are marched in, one a frame: a 4 x 4 Bayer pattern, whose first four steps, halved,
 // are the 2 x 2 one.

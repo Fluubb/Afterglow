@@ -25,8 +25,8 @@ public final class PassCatalog {
     /**
      * The built-in pack's Cumulus clouds marched at low resolution and built up over frames, just before the pack
      * program named by afterglow.pass.cloudmarch.before (src/main/passes/cloudmarch; it replaced deferred1_a and
-     * deferred1_b). Writes the raw march (output, rawd) and the history pairs; reads the noise volume and the smooth
-     * ground map.
+     * deferred1_b). Writes the raw march (output, rawd) and the history pairs; reads the noise volume, the smooth
+     * ground map and the held one (the mountain band lies over it).
      */
     public static final String CLOUD_MARCH = "cloudmarch";
 
@@ -57,7 +57,7 @@ public final class PassCatalog {
     public static List<String> inputs(String name) {
         return switch (name) {
             case CLOUD_GROUND -> List.of("ground", "held", "view");
-            case CLOUD_MARCH -> List.of("rawd", "hist0", "hist1", "histd0", "histd1", "noise", "smooth");
+            case CLOUD_MARCH -> List.of("rawd", "hist0", "hist1", "histd0", "histd1", "noise", "smooth", "held");
             default -> List.of();
         };
     }
@@ -146,6 +146,8 @@ public final class PassCatalog {
                 ? null : "must be a 3D rgba8 image of 129 129 129 that is not cleared";
             case "smooth" -> groundMap(image, ImageFormat.R32F) ? null
                 : "must be a 2D r32f image of " + CLOUD_GROUND_SIZE + " " + CLOUD_GROUND_SIZE;
+            case "held" -> groundMap(image, ImageFormat.RGBA32F) && !image.clear() ? null
+                : "must be a 2D rgba32f image of " + CLOUD_GROUND_SIZE + " " + CLOUD_GROUND_SIZE + " that is not cleared";
             default -> "is not read by that pass";
         };
     }
