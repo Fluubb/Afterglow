@@ -24,9 +24,10 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
 - `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds (`build.js`, `render.js`).
 - `src/main/passes/` — Afterglow's own native passes (Slang, or GLSL `.comp`), compiled to SPIR-V at build time;
   `common/` is shared between them. `passes.properties` lists the entry points. `src/passfixtures/` holds the
-  build's test fixtures. `buildSrc/` is the Gradle plugin that builds them (`dev.afterglow.passbuild`).
-- `src/main/java/dev/afterglow/mod/vulkan/passes/` — the native pass host (`SpirvPasses`), bloom and exposure. It
-  depends on no game class, so `src/test/.../NativePassesDeviceTest` runs it on any Vulkan device.
+  build's test fixtures, and `src/passfixtures/cloudmarch/` the built-in pack's old `deferred1_a`/`deferred1_b`
+  (the cloud march's GLSL reference, compiled into a copy of the pack by the tests). `buildSrc/` is the Gradle plugin that builds them (`dev.afterglow.passbuild`).
+- `src/main/java/dev/afterglow/mod/vulkan/passes/` — the native pass host (`SpirvPasses`), bloom, exposure and the
+  cloud passes. It depends on no game class, so `src/test/.../NativePassesDeviceTest` runs it on any Vulkan device.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — design specs and implementation plans per slice.
   Start with `2026-10-10-afterglow-slice1-design.md`.
 - `launch.command` — macOS/zsh helper: downloads a known-good mod stack (Fabric API, Sodium 0.9.2, Iris 1.11.7,
@@ -47,6 +48,10 @@ passes give the same manifest. Slang passes need slangc: the first build downloa
 keeps it under `~/.gradle/caches/afterglow-slang/`. Only `.spv` and `.json` ship in the jar. After changing a pass,
 run `./gradlew syncPassFixtures` and commit the manifests under `core/src/test/resources/passfixtures`;
 `./gradlew check` fails when they are stale. With `spirv-val` on the `PATH`, `check` validates every module.
+Slang passes build at `-O2`; an entry marked `exact` in `passes.properties` builds at `-O0`, because `-O2` rewrites
+float maths (division by a constant into a reciprocal multiply, reassociated constant products) and so cannot match
+GLSL to the bit (`-fp-mode precise` is no help: it adds `NoContraction` everywhere). The cloud march's entries are
+`exact`.
 For the device tests on a machine without a GPU: `apt-get install mesa-vulkan-drivers vulkan-validationlayers
 spirv-tools` (llvmpipe). `-PwithGlslHistogram` adds the GLSL histogram build to the jar for comparison.
 
@@ -159,7 +164,7 @@ Unattended screenshots:
 - `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
   (images are recreated empty then — Iris runs them once only).
 - Compute: `shadowcomp*.csh` after shadow pass (then Afterglow's own `SHADOW`-stage native passes), `begin*.csh` at frame start, `deferredN_a..z.csh` /
-  `compositeN_a..z.csh` before their pass. Not yet run: compute programs whose pass has no fragment program, and
+  `compositeN_a..z.csh` before their pass (then the native passes asked for `.before=` that program). Not yet run: compute programs whose pass has no fragment program, and
   `final` compute.
 - **Status:** `prepare`, `begin`, `setup` and fragment `shadowcomp` have been seen running on Mesa llvmpipe only
   (854x480, headless). Not tried on a GPU, on OpenGL, with a published pack, or failing in-game; loading and
@@ -258,6 +263,17 @@ writes the game's target; without `final` the result is copied. No measured fram
     where the shadow pass runs. Reads the camera's x/z, `frameTime` and the custom uniform `agCloudWrap` (push
     constants, not the frame block); hold is one dispatch, the widen/soften chain one more in shared memory (16x16
     tiles with an 8-texel border).
+  - `afterglow.pass.cloudmarch=<on>`, `.before=<program>` (the built-in pack: `deferred1`), `.output=` and `.rawd=`
+    (the march: 2D rgba16f / r32f, screen-relative at the Cloud Resolution scale 0.25/0.5/1.0), `.hist0=`, `.hist1=`,
+    `.histd0=`, `.histd1=` (the history pairs, the same shapes, not cleared), `.noise=` (3D rgba8 129³, not cleared),
+    `.smooth=` (2D r32f 128 128), `.held=` (2D rgba32f 128 128, not cleared), `.resolution=` 1/2/3, `.quality=` 1–4,
+    `.distance=` 1000–8000 (specialisation constants). The built-in pack's Cumulus march and history (were its
+    `deferred1_a`/`deferred1_b`): one pixel of each block marched per frame into the raw images, then built up into
+    hist{frameCounter & 1} from the other pair. Overworld only. Its own frame block (`CloudFrame`: everything the
+    GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0` and
+    `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D
+    noise, marched per pixel (`settings.glsl`); a pass that fails while running clears the march and history (no
+    Cumulus) until a reload, and says so in chat.
   - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
     (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
     stays empty.
@@ -266,15 +282,29 @@ writes the game's target; without `final` the result is copied. No measured fram
   and the pipeline cache outlive reloads. Dispatches are timed as `native:<pass>/<entry>`.
 - The built-in pack's bloom and auto exposure are these passes (its old `composite5`–`7` are gone), and so is
   its Cumulus ground map (old `shadowcomp3`–`7` gone, with the `cloud_wrap_a/b` images; `shadowcomp2`'s scatter
-  stays GLSL because the hold needs all of it done first).
-- A pass has a stage (`PassCatalog.stage`): `SHADOW` (after shadowcomp compute) or `FINAL` (before final);
-  `SpirvPasses.dispatch(stage, …)` runs one stage. Per-frame values a pass needs besides the frame block come in
-  `NativePass.Values` (camera, frame time, first component of each custom uniform).
+  stays GLSL because the hold needs all of it done first), and so is its Cumulus march (old `deferred1_a`/`_b`
+  gone). The march's Slang (`src/main/passes/cloudmarch/`) is a line-for-line copy of the pack's `lib/sky.glsl`,
+  `lib/fog.glsl`, `lib/clouds.glsl` and `lib/clouds/` (each names the other): a change to the GLSL clouds must be
+  made in both, and `CloudMarchDeviceTest` fails until it is.
+- A pass has a stage (`PassCatalog.stage`): `SHADOW` (after shadowcomp compute), `FINAL` (before final) or
+  `BEFORE_PROGRAM` (just before the deferred/composite program its request names, after that program's compute
+  programs; a name the pack lacks turns the pass off). `SpirvPasses.dispatch(stage, …)` runs one stage,
+  `dispatchBefore(program, …)` the last. Per-frame values a pass needs besides the frame block come in
+  `NativePass.Values` (camera, frame time, first component of each custom uniform; and the frame state with the
+  whole custom-uniform pool, for a pass with a block of its own); game textures by sampler name in
+  `Context.textures`.
 - Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
   screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
+- **cloudmarch status:** built, and run on llvmpipe in `CloudMarchDeviceTest` against the pack's own
+  `deferred1_a`/`_b` (fixture copies compiled into a copy of the pack, as the mod compiles them): same bits in the
+  march (raw, rawd) and the history after every frame, over eight frames (still, moving, a 40-block jump), at every
+  Cloud Resolution × Cloud Quality, with thunder, at dawn, mountain band on and off, with a NaN history texel and
+  after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a GPU,
+  or built on Windows/macOS; GPU time against the old GLSL not measured
+  (`docs/superpowers/plans/2026-11-23-afterglow-n1-cloud-march-progress.md`).
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
   Windows/macOS. GPU time against the old GLSL programs not measured
