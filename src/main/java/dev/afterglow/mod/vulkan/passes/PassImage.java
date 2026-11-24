@@ -16,7 +16,7 @@ import org.lwjgl.vulkan.VkImageSubresourceRange;
 import org.lwjgl.vulkan.VkImageViewCreateInfo;
 
 /**
- * A 2D image a pass owns: written as a storage image, read through a sampler, cleared to zero when made, in the
+ * A 2D (or 3D) image a pass owns: written as a storage image, read through a sampler, cleared to zero when made, in the
  * general layout for its whole life.
  */
 public final class PassImage implements AutoCloseable {
@@ -26,20 +26,29 @@ public final class PassImage implements AutoCloseable {
     private final long view;
     private final int width;
     private final int height;
+    private final int depth;
 
     public PassImage(PassDevice device, VkCommandBuffer commands, String name, int format, int width, int height)
             throws PackException {
+        this(device, commands, name, format, width, height, 1);
+    }
+
+    /** A 3D image when depth is above 1. */
+    public PassImage(PassDevice device, VkCommandBuffer commands, String name, int format, int width, int height,
+                     int depth) throws PackException {
         this.device = device;
         this.width = width;
         this.height = height;
+        this.depth = depth;
+        boolean three = depth > 1;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default()
-                .imageType(VK_IMAGE_TYPE_2D).format(format).mipLevels(1).arrayLayers(1)
+                .imageType(three ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D).format(format).mipLevels(1).arrayLayers(1)
                 .samples(VK_SAMPLE_COUNT_1_BIT).tiling(VK_IMAGE_TILING_OPTIMAL)
                 .usage(VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
                     | VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                 .sharingMode(VK_SHARING_MODE_EXCLUSIVE).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED);
-            info.extent().set(width, height, 1);
+            info.extent().set(width, height, depth);
             LongBuffer handle = stack.mallocLong(1);
             PointerBuffer allocated = stack.mallocPointer(1);
             int result = Vma.vmaCreateImage(device.vma(), info,
@@ -47,14 +56,14 @@ public final class PassImage implements AutoCloseable {
                 null);
             if (result != VK_SUCCESS) {
                 throw new PackException("the pass image " + name + " (" + width + "x" + height
-                    + ") could not be made: Vulkan error " + result, null, 0);
+                    + (three ? "x" + depth : "") + ") could not be made: Vulkan error " + result, null, 0);
             }
             image = handle.get(0);
             allocation = allocated.get(0);
             VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack)
                 .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
             int viewResult = vkCreateImageView(device.vk(), VkImageViewCreateInfo.calloc(stack).sType$Default()
-                .image(image).viewType(VK_IMAGE_VIEW_TYPE_2D).format(format).subresourceRange(range), null, handle);
+                .image(image).viewType(three ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D).format(format).subresourceRange(range), null, handle);
             if (viewResult != VK_SUCCESS) {
                 Vma.vmaDestroyImage(device.vma(), image, allocation);
                 throw new PackException("a view of the pass image " + name + " could not be made: Vulkan error "
@@ -85,6 +94,11 @@ public final class PassImage implements AutoCloseable {
 
     public int height() {
         return height;
+    }
+
+    /** 1 for a 2D image. */
+    public int depth() {
+        return depth;
     }
 
     @Override
