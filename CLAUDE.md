@@ -25,7 +25,8 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
 - `src/main/passes/` — Afterglow's own native passes (Slang, or GLSL `.comp`), compiled to SPIR-V at build time;
   `common/` is shared between them. `passes.properties` lists the entry points. `src/passfixtures/` holds the
   build's test fixtures, and `src/passfixtures/cloudmarch/` the built-in pack's old `deferred1_a`/`deferred1_b`
-  (the cloud march's GLSL reference, compiled into a copy of the pack by the tests). `buildSrc/` is the Gradle plugin that builds them (`dev.afterglow.passbuild`).
+  (the cloud march's GLSL reference, compiled into a copy of the pack by the tests). `buildSrc/` is the Gradle
+  plugin that builds them (`dev.afterglow.passbuild`).
 - `src/main/java/dev/afterglow/mod/vulkan/passes/` — the native pass host (`SpirvPasses`), bloom, exposure and the
   cloud passes. It depends on no game class, so `src/test/.../NativePassesDeviceTest` runs it on any Vulkan device.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — design specs and implementation plans per slice.
@@ -164,7 +165,8 @@ Unattended screenshots:
 - `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
   (images are recreated empty then — Iris runs them once only).
 - Compute: `shadowcomp*.csh` after shadow pass (then Afterglow's own `SHADOW`-stage native passes), `begin*.csh` at frame start, `deferredN_a..z.csh` /
-  `compositeN_a..z.csh` before their pass (then the native passes asked for `.before=` that program). Not yet run: compute programs whose pass has no fragment program, and
+  `compositeN_a..z.csh` before their pass (then the native passes asked for `.before=` that program). Not yet run:
+  compute programs whose pass has no fragment program, and
   `final` compute.
 - **Status:** `prepare`, `begin`, `setup` and fragment `shadowcomp` have been seen running on Mesa llvmpipe only
   (854x480, headless). Not tried on a GPU, on OpenGL, with a published pack, or failing in-game; loading and

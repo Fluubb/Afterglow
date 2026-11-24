@@ -15,7 +15,7 @@ Spec: `docs/superpowers/specs/2026-11-23-afterglow-n1-cloud-march-design.md`. Pl
 | 6 | March entry ported, mountain band included; same bits as `deferred1_a`; `exact` (-O0) builds | 2f1c254 |
 | 7 | `CloudMarchPass` on the host; `dispatchBefore`; failure and resize cases | eb216bb |
 | 8 | The built-in pack switched over; `deferred1_a`/`_b` moved to `src/passfixtures/cloudmarch` | 8b2ddb8 |
-| 9 | Speed-ups that keep the bits: per-frame values once per invocation; history neighbourhood from shared memory | 317db80, 5b4e6b0 |
+| 9 | Speed-ups that keep the bits: per-frame values once; history neighbourhood from shared memory | 317db80, 5b4e6b0 |
 | 10 | `CLAUDE.md` and this file | — |
 
 ## Verified, and how
