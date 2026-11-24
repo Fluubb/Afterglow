@@ -100,20 +100,37 @@ void march(uint3 id : SV_DispatchThreadID)
 // deferred1_b.csh main(): each texel takes last frame's history from where its cloud was on screen then, held to what
 // this frame's march found round it, and blends a little of this frame's march in; the history starts again from
 // the march when its place was off screen or the camera jumped.
+// The march round each work group's 8 x 8 texels and a border of one, read once into shared memory: each texel then
+// reads its 3 x 3 neighbourhood from there instead of from the images (18 reads a texel down to about 3). The
+// border is clamped to the image as the original's reads are, so every value read is the same.
+static const int TILE = 10;
+groupshared float4 tileRaw[TILE * TILE];
+groupshared float tileRawd[TILE * TILE];
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void history(uint3 id : SV_DispatchThreadID)
+void history(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint3 group : SV_GroupID,
+             uint index : SV_GroupIndex)
 {
     int2 texel = int2(id.xy);
     uint width, height;
     raw.GetDimensions(width, height);
     int2 size = int2(int(width), int(height));
+    int2 origin = int2(group.xy) * 8 - 1;
+    for (int i = int(index); i < TILE * TILE; i += 64)
+    {
+        int2 t = clamp(origin + int2(i % TILE, i / TILE), int2(0), size - 1);
+        tileRaw[i] = raw[t];
+        tileRawd[i] = rawd[t];
+    }
+    GroupMemoryBarrierWithGroupSync();
     if (any(texel >= size))
     {
         return;
     }
-    float4 current = raw[texel];
-    float currentD = rawd[texel];
+    int centre = (int(local.y) + 1) * TILE + int(local.x) + 1;
+    float4 current = tileRaw[centre];
+    float currentD = tileRawd[centre];
     // What this frame's march found round the texel, where it saw the clouds: the least and most of each channel,
     // and the nearest and farthest cloud.
     float4 lo = float4(1e9);
@@ -124,13 +141,14 @@ void history(uint3 id : SV_DispatchThreadID)
     {
         for (int x = -1; x <= 1; x++)
         {
-            int2 t = clamp(texel + int2(x, y), int2(0), size - 1);
-            float d = rawd[t];
+            // deferred1_b: t = clamp(texel + (x, y), 0, size - 1); the tile holds the same texel.
+            int t = centre + y * TILE + x;
+            float d = tileRawd[t];
             if (d < 0.0)
             {
                 continue;
             }
-            float4 c = raw[t];
+            float4 c = tileRaw[t];
             lo = min(lo, c);
             hi = max(hi, c);
             nearest = min(nearest, d);
