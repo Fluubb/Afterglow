@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,42 +80,96 @@ class CloudMarchDeviceTest {
 
     /**
      * The native pass run beside a reference run, into images of its own, reading the same inputs (depth, noise
-     * texture, noise volume, ground maps). With march, it marches into its own raw images and builds its history from
-     * them; without, its history is built on the march the reference wrote this frame. The history pair a frame writes
-     * is hist{frame & 1}, last frame's the other, as deferred1_b chooses.
+     * texture, noise volume, ground maps). With march, the host runs CloudMarchPass before deferred1, as the mod does;
+     * without, only the history entry runs, on the march the reference wrote this frame. The history pair a frame
+     * writes is hist{frame & 1}, last frame's the other, as deferred1_b chooses.
      */
     static final class Port implements AutoCloseable {
         final CloudCases.Run run;
         final boolean march;
         final SpirvPasses host;
-        final PassPipeline marchPipeline;
         final PassPipeline history;
         final PassBuffer frameBlock;
         final Map<String, PassImage> images = new java.util.LinkedHashMap<>();
+        /** The pass's images by pack name, as PassOutputs gives them: its own, and the run's inputs. */
+        final Map<String, PassImage> outputs = new java.util.LinkedHashMap<>();
 
         Port(CloudCases.Run run, boolean march) throws Exception {
+            this(run, march, constants(run.c), Set.of());
+        }
+
+        static Map<String, Integer> constants(CloudCases.Case c) {
+            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", 4000);
+        }
+
+        Port(CloudCases.Run run, boolean march, Map<String, Integer> constants, Set<String> leaveOut) throws Exception {
             this.run = run;
             this.march = march;
             PassDevice device = vulkan.passDevice(Set.of());
-            host = SpirvPasses.create(device, ASSETS, List.of(), null, (r, h, o) -> null);
-            Map<String, Integer> constants = Map.of("RESOLUTION", run.c.resolution(), "QUALITY", run.c.quality(),
-                "DISTANCE", 4000);
-            marchPipeline = march ? host.pipeline("cloudmarch", "march", constants) : null;
-            history = host.pipeline("cloudmarch", "history", constants);
-            frameBlock = new PassBuffer(device, "cloud frame", CloudFrame.SIZE, false, true);
             List<String> own = new java.util.ArrayList<>(List.of(HISTORY));
             if (march) {
                 own.add("cloud_raw_img");
                 own.add("cloud_rawd_img");
             }
             for (String name : own) {
-                PassImage like = run.images.get(name);
-                PassImage[] made = new PassImage[1];
-                int format = name.contains("histd") || name.contains("rawd") ? org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT
-                    : org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT;
-                vulkan.run(commands -> made[0] = new PassImage(device, commands, "port " + name, format, like.width(),
-                    like.height()));
-                images.put(name, made[0]);
+                images.put(name, blank(run.images.get(name), "port " + name));
+            }
+            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img")) {
+                outputs.put(name, run.images.get(name));
+            }
+            outputs.putAll(images);
+            leaveOut.forEach(outputs::remove);
+            PassOutputs passOutputs = new PassOutputs() {
+                @Override
+                public long image(String name) {
+                    PassImage i = outputs.get(name);
+                    return i == null ? 0 : i.image();
+                }
+
+                @Override
+                public long view(String name) {
+                    PassImage i = outputs.get(name);
+                    return i == null ? 0 : i.view();
+                }
+
+                @Override
+                public int[] size(String name) {
+                    PassImage i = outputs.get(name);
+                    return i == null ? null : new int[] {i.width(), i.height()};
+                }
+            };
+            List<dev.afterglow.core.NativePasses.PassRequest> requests = march ? List.of(request(constants)) : List.of();
+            host = SpirvPasses.create(device, ASSETS, requests, passOutputs, CloudMarchPass::new);
+            history = march ? null : host.pipeline("cloudmarch", "history", constants);
+            frameBlock = march ? null : new PassBuffer(device, "cloud frame", CloudFrame.SIZE, false, true);
+        }
+
+        static dev.afterglow.core.NativePasses.PassRequest request(Map<String, Integer> constants) {
+            return new dev.afterglow.core.NativePasses.PassRequest("cloudmarch", "cloud_raw_img", constants,
+                Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
+                    "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
+                    "smooth", "cloud_smooth_img", "held", "cloud_held_img"), "deferred1");
+        }
+
+        /** A zeroed image like another (format and size). */
+        static PassImage blank(PassImage like, String name) throws PackException {
+            int format = name.contains("histd") || name.contains("rawd") ? org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT
+                : org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT;
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, name, format,
+                like.width(), like.height()));
+            return made[0];
+        }
+
+        /** Replaces every image of the pass's own with a fresh, zeroed one, as the mod does on a resize or reload. */
+        void remakeImages() throws PackException {
+            for (Map.Entry<String, PassImage> e : images.entrySet()) {
+                PassImage fresh = blank(e.getValue(), "port " + e.getKey());
+                e.getValue().close();
+                e.setValue(fresh);
+                if (outputs.containsKey(e.getKey())) {
+                    outputs.put(e.getKey(), fresh);
+                }
             }
         }
 
@@ -122,8 +177,26 @@ class CloudMarchDeviceTest {
             return march ? images.get(name) : run.images.get(name);
         }
 
+        NativePass.Context context(VkCommandBuffer commands) {
+            long nearest = vulkan.sampler(org.lwjgl.vulkan.VK10.VK_FILTER_NEAREST,
+                org.lwjgl.vulkan.VK10.VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+            NativePass.PassTextures textures = name -> switch (name) {
+                case "depthtex0" -> new Descriptor.Sampled(run.depth.view(), nearest);
+                case "noisetex" -> new Descriptor.Sampled(run.noise.view(), vulkan.repeatSampler());
+                default -> null;
+            };
+            NativePass.Values values = new NativePass.Values(run.state.cameraPosition().x(),
+                run.state.cameraPosition().z(), run.state.frameTime(), Map.of(), run.state, run.custom,
+                run.pack.customUniforms().slots());
+            return new NativePass.Context(commands, null, 0, CloudCases.WIDTH, CloudCases.HEIGHT, values, textures);
+        }
+
         /** Runs the pass for the frame the reference has just run. */
         void frame(int frame) throws PackException {
+            if (march) {
+                vulkan.run(commands -> host.dispatchBefore("deferred1", context(commands), NativePass.Timer.NONE));
+                return;
+            }
             CloudFrame.write(frameBlock.mapped(), run.state, CloudCases.WIDTH, CloudCases.HEIGHT, run.custom,
                 run.pack.customUniforms().slots());
             frameBlock.flush();
@@ -134,18 +207,6 @@ class CloudMarchDeviceTest {
             PassImage raw = raw("cloud_raw_img");
             PassImage rawd = raw("cloud_rawd_img");
             vulkan.run(commands -> {
-                if (march) {
-                    marchPipeline.bind(commands, frameBlock.buffer(), Map.of(
-                        "depth", new Descriptor.Sampled(run.depth.view(), linear),
-                        "noise2d", new Descriptor.Sampled(run.noise.view(), vulkan.repeatSampler()),
-                        "noise3d", new Descriptor.Sampled(run.images.get("cloud_noise_img").view(), linear),
-                        "ground", new Descriptor.Sampled(run.images.get("cloud_smooth_img").view(), linear),
-                        "held", new Descriptor.Sampled(run.images.get("cloud_held_img").view(), linear),
-                        "raw", new Descriptor.Storage(raw.view()),
-                        "rawd", new Descriptor.Storage(rawd.view())));
-                    marchPipeline.dispatch(commands, raw.width(), raw.height());
-                    SpirvPasses.barrier(commands);
-                }
                 history.bind(commands, frameBlock.buffer(), Map.of(
                     "depth", new Descriptor.Sampled(run.depth.view(), linear),
                     "raw", new Descriptor.Storage(raw.view()),
@@ -161,13 +222,14 @@ class CloudMarchDeviceTest {
 
         @Override
         public void close() {
-            if (marchPipeline != null) {
-                marchPipeline.close();
+            if (history != null) {
+                history.close();
             }
-            history.close();
-            frameBlock.close();
-            images.values().forEach(PassImage::close);
+            if (frameBlock != null) {
+                frameBlock.close();
+            }
             host.close();
+            images.values().forEach(PassImage::close);
         }
     }
 
@@ -290,5 +352,64 @@ class CloudMarchDeviceTest {
 
     static java.util.stream.Stream<String> cases() {
         return CloudCases.all().stream().map(CloudCases.Case::name);
+    }
+
+    @Test
+    void historyRestartsWhenImagesAreRemade() throws Exception {
+        CloudCases.Case c = CloudCases.find("half-medium-noon");
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c); Port port = new Port(run, true)) {
+            CloudCases.Run.AfterFrame check = frame -> {
+                port.frame(frame);
+                compareMarch(c.name(), run, port, frame);
+                compareHistory(c.name(), run, port, frame);
+            };
+            run.frames(4, CloudCases.Path.MOVING, check);
+            // As on a resize: the reference's march and history images and the pass's own are made again, empty.
+            for (String name : List.of("cloud_raw_img", "cloud_rawd_img", "cloud_hist0_img", "cloud_hist1_img",
+                    "cloud_histd0_img", "cloud_histd1_img")) {
+                PassImage old = run.images.get(name);
+                run.images.put(name, Port.blank(old, name));
+                old.close();
+            }
+            port.remakeImages();
+            run.frames(2, CloudCases.Path.MOVING, check);
+        }
+    }
+
+    @Test
+    void aMissingImageTurnsThePassOff() throws Exception {
+        CloudCases.Case c = CloudCases.find("half-medium-noon");
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c); Port port = new Port(run, true)) {
+            run.frames(2, CloudCases.Path.STILL, frame -> port.frame(frame));
+            assertTrue(port.host.failures().isEmpty(), port.host.failures().toString());
+            // The pack's image goes (as when it can no longer be made): the next frame turns the pass off.
+            port.outputs.remove("cloud_histd1_img");
+            run.frames(1, CloudCases.Path.STILL, frame -> port.frame(frame));
+            assertEquals(List.of(), port.host.running());
+            assertEquals(1, port.host.failures().size(), port.host.failures().toString());
+            String failure = port.host.failures().get(0);
+            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains("cloud_histd1_img"), failure);
+            for (String name : List.of("cloud_raw_img", "cloud_hist0_img", "cloud_hist1_img")) {
+                float[] texels = vulkan.read(port.images.get(name));
+                for (float t : texels) {
+                    assertEquals(0f, t, name + " is cleared");
+                }
+            }
+        }
+    }
+
+    @Test
+    void aPresetChangeMakesNoShaderModule() throws Exception {
+        CloudCases.Case c = CloudCases.find("half-medium-noon");
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            try (Port first = new Port(run, true, Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 4000), Set.of())) {
+                assertEquals(List.of("cloudmarch"), first.host.running());
+            }
+            int made = SpirvPasses.modulesMade();
+            try (Port second = new Port(run, true, Map.of("RESOLUTION", 1, "QUALITY", 4, "DISTANCE", 8000), Set.of())) {
+                assertEquals(List.of("cloudmarch"), second.host.running());
+            }
+            assertEquals(made, SpirvPasses.modulesMade(), "a preset change makes pipelines, no shader modules");
+        }
     }
 }
