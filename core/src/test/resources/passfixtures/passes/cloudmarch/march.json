@@ -12,7 +12,7 @@
       "kind": "uniform_buffer"
     },
     {
-      "binding": 1,
+      "binding": 2,
       "name": "raw",
       "kind": "storage_image"
     }

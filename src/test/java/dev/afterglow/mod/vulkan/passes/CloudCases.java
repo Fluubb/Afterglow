@@ -300,8 +300,18 @@ final class CloudCases {
             uniforms.flush();
         }
 
+        /** What a test does after each frame's programs, before the next frame: frame is the one just run. */
+        interface AfterFrame {
+            void after(int frame) throws Exception;
+        }
+
         /** Runs n frames, the camera following path; the custom uniforms are the pack's, evaluated each frame. */
-        void frames(int n, Path path) throws PackException {
+        void frames(int n, Path path) throws Exception {
+            frames(n, path, frame -> {});
+        }
+
+        /** As above, calling after once each frame has run. */
+        void frames(int n, Path path, AfterFrame after) throws Exception {
             for (int i = 0; i < n; i++) {
                 Vector3f previous = new Vector3f(camera);
                 if (path == Path.MOVING) {
@@ -317,6 +327,7 @@ final class CloudCases {
                         program.dispatch(commands, uniforms, textures(), images, linear, WIDTH, HEIGHT);
                     }
                 });
+                after.after(frameIndex);
                 frameIndex++;
             }
         }
@@ -332,6 +343,11 @@ final class CloudCases {
 
         float[] rgba(String name) throws PackException {
             return vulkan.read(images.get(name));
+        }
+
+        /** The image's bytes, texelBytes a texel. */
+        ByteBuffer bytes(String name, int texelBytes) throws PackException {
+            return vulkan.download(images.get(name), texelBytes);
         }
 
         float[] red(String name) throws PackException {

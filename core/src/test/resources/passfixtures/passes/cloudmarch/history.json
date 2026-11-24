@@ -13,11 +13,47 @@
     },
     {
       "binding": 1,
+      "name": "depth",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 2,
       "name": "raw",
       "kind": "storage_image"
+    },
+    {
+      "binding": 3,
+      "name": "rawd",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 4,
+      "name": "histOut",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 5,
+      "name": "histdOut",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 6,
+      "name": "histIn",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 7,
+      "name": "histdIn",
+      "kind": "sampled_texture"
     }
   ],
-  "constants": [],
+  "constants": [
+    {
+      "id": 0,
+      "name": "RESOLUTION",
+      "default": 2
+    }
+  ],
   "pushConstantSize": 0,
   "capabilities": [],
   "frame": [

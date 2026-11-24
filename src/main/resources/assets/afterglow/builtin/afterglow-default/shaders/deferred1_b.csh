@@ -3,6 +3,7 @@
 // them over the scene. Each texel takes last frame's history from where its cloud was on screen then, held to what
 // this frame's march found round it (so nothing the clouds no longer show trails behind), and blends a little of this
 // frame's march in. The history starts again from the march when its place was off screen or the camera jumped.
+// Copied line for line into Afterglow's native cloudmarch pass (history in src/main/passes/cloudmarch/cloudmarch.slang).
 #define CLOUD_HISTORY_WRITER
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
