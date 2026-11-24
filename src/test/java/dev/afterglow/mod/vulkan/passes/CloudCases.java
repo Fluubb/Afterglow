@@ -1,0 +1,384 @@
+package dev.afterglow.mod.vulkan.passes;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+import dev.afterglow.core.CustomUniforms;
+import dev.afterglow.core.FrameState;
+import dev.afterglow.core.GameValues;
+import dev.afterglow.core.ImageDirectives;
+import dev.afterglow.core.PackCompiler;
+import dev.afterglow.core.PackException;
+import dev.afterglow.core.TestPacks;
+import dev.afterglow.core.UniformLayout;
+import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import javax.imageio.ImageIO;
+import org.joml.Matrix4f;
+import org.joml.Vector2f;
+import org.joml.Vector2i;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+
+/**
+ * The cloud march's test cases: the options of each, a synthetic frame (camera, sun, matrices) frame after frame, a
+ * synthetic depth buffer and ground map, and a Run that owns one side's images and steps it through frames. The same
+ * case gives both sides (the pack's GLSL and the native pass) exactly the same input.
+ */
+final class CloudCases {
+    private CloudCases() {}
+
+    /** The render: odd sizes on purpose, small so llvmpipe stays quick. */
+    static final int WIDTH = 67;
+    static final int HEIGHT = 41;
+    static final float FAR_PLANE = 512f;
+    static final Vector3f START = new Vector3f(0.5f, 100f, 0.5f);
+
+    /** One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, and the time of day (worldTime). */
+    record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
+        Map<String, String> options() {
+            Map<String, String> o = new LinkedHashMap<>();
+            o.put("CLOUDS", "4");
+            o.put("CLOUD_RESOLUTION", String.valueOf(resolution));
+            o.put("CLOUD_QUALITY", String.valueOf(quality));
+            o.put("MOUNTAIN_CLOUDS", mountain == 0f ? "0.0" : "1.0");
+            // Not read by the clouds; off so the test makes none of their large images.
+            o.put("COLORED_LIGHT", "0");
+            o.put("REFLECTIONS", "0");
+            return o;
+        }
+
+        int step() {
+            return resolution == 1 ? 4 : resolution == 3 ? 1 : 2;
+        }
+    }
+
+    static final String[] RESOLUTION_NAMES = {"", "quarter", "half", "full"};
+    static final String[] QUALITY_NAMES = {"", "low", "medium", "high", "ultra"};
+
+    /** Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, and four more at Half Medium. */
+    static List<Case> all() {
+        List<Case> cases = new ArrayList<>();
+        for (int r = 1; r <= 3; r++) {
+            for (int q = 1; q <= 4; q++) {
+                cases.add(new Case(RESOLUTION_NAMES[r] + "-" + QUALITY_NAMES[q] + "-noon", r, q, 1f, 0f, 6000));
+            }
+        }
+        cases.add(new Case("half-medium-noon-no-mountain", 2, 2, 0f, 0f, 6000));
+        cases.add(new Case("half-medium-thunder", 2, 2, 0f, 0.8f, 6000));
+        cases.add(new Case("half-medium-dawn-no-mountain", 2, 2, 0f, 0f, 23500));
+        cases.add(new Case("half-medium-dawn", 2, 2, 1f, 0f, 23500));
+        return cases;
+    }
+
+    static Case find(String name) {
+        return all().stream().filter(c -> c.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    /** How the camera moves over the frames of a run. */
+    enum Path {
+        /** Stays where it is. */
+        STILL,
+        /** 0.7 blocks a frame along +z. */
+        MOVING,
+        /** 40 blocks along +x in one frame, then still: the history starts again. */
+        JUMP
+    }
+
+    /** Where the camera looks: along +x, 10 degrees up. */
+    static final Matrix4f VIEW = new Matrix4f().lookAlong(new Vector3f(1f, (float) Math.tan(Math.toRadians(10)), 0f)
+        .normalize(), new Vector3f(0f, 1f, 0f));
+    static final Matrix4f PROJECTION = new Matrix4f().perspective((float) Math.toRadians(70), (float) WIDTH / HEIGHT,
+        0.05f, FAR_PLANE);
+
+    /** The frame state of a case's frame: the camera at camera, last frame's at previous. */
+    static FrameState frame(Case c, int index, Vector3f camera, Vector3f previous) {
+        float sunAngle = (c.worldTime() / 24000f) % 1f;
+        double theta = 2 * Math.PI * sunAngle;
+        double tilt = Math.toRadians(-25);
+        Vector3f sunWorld = new Vector3f((float) Math.cos(theta), (float) (Math.sin(theta) * Math.cos(tilt)),
+            (float) (Math.sin(theta) * Math.sin(tilt))).mul(100f);
+        Vector3f sun = VIEW.transformDirection(new Vector3f(sunWorld));
+        Vector3f moon = new Vector3f(sun).negate();
+        Vector3f up = VIEW.transformDirection(new Vector3f(0f, 100f, 0f));
+        Vector3f shadowLight = sunWorld.y > 0 ? sun : moon;
+        Matrix4f view = new Matrix4f(VIEW);
+        Matrix4f viewInverse = new Matrix4f(VIEW).invert();
+        Matrix4f projection = new Matrix4f(PROJECTION);
+        Matrix4f projectionInverse = new Matrix4f(PROJECTION).invert();
+        Matrix4f identity = new Matrix4f();
+        float rain = c.thunder();
+        GameValues game = new GameValues(0f, 0f, 0f, 0, biome("MEADOW"), 0.5f, 1, 1024, 512, 0, 0, 0, 0, c.thunder());
+        return new FrameState(WIDTH, HEIGHT, (float) WIDTH / HEIGHT, 0.05f, 256f, index, 0.05f, index * 0.05f,
+            c.worldTime(), 3, rain, rain * 0.5f, 0, camera.y, sunAngle,
+            new Vector3f(camera), new Vector3f(previous), sun, moon, shadowLight, up,
+            new Vector3f(0.7f, 0.8f, 1f), new Vector3f(0.5f, 0.7f, 1f),
+            view, viewInverse, new Matrix4f(view), projection, projectionInverse, new Matrix4f(projection),
+            0f, 256f, 1f, 192f, new Vector2i(0, 240), new Vector2f(0f, 240f), rain, 1f, 1f, 0f, 0.05f,
+            identity, identity, identity, identity, 1f, 0f, 1f, 0f, identity, identity, new Vector2f(),
+            new Matrix4f(projection), 1000.0 + index * 0.05, game);
+    }
+
+    static int biome(String name) {
+        return Integer.parseInt(TestPacks.builtinMacros().get("BIOME_" + name));
+    }
+
+    /** The view-space direction through the middle of render texel (x, y), as the pack's programs work it out. */
+    static Vector3f viewDirection(int x, int y) {
+        Vector4f ndc = new Vector4f((x + 0.5f) / WIDTH * 2f - 1f, (y + 0.5f) / HEIGHT * 2f - 1f, 1f, 1f);
+        new Matrix4f(PROJECTION).invert().transform(ndc);
+        return new Vector3f(ndc.x / ndc.w, ndc.y / ndc.w, ndc.z / ndc.w).normalize();
+    }
+
+    /** The first texel of the block of near land (4 x 4 render texels, so it covers a whole block at any resolution). */
+    static final int NEAR_X = 8;
+    static final int NEAR_Y = 20;
+
+    /**
+     * The depth buffer (r32f, as depthtex0 reads): sky above the horizon, ground below it (the camera 20 blocks above
+     * it), a hill 120 blocks off over the left half whose edge crosses the middle, and a 4 x 4 block of land 3 blocks
+     * off.
+     */
+    static ByteBuffer depth() {
+        ByteBuffer out = ByteBuffer.allocate(WIDTH * HEIGHT * 4).order(ByteOrder.nativeOrder());
+        Matrix4f inverseView = new Matrix4f(VIEW).invert();
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                Vector3f dir = viewDirection(x, y);
+                Vector3f world = inverseView.transformDirection(new Vector3f(dir));
+                float distance = -1f;
+                if (world.y < -0.02f) {
+                    distance = Math.min(400f, 20f / -world.y);
+                }
+                if (x < WIDTH / 2 && world.y < 0.12f) {
+                    distance = distance < 0f ? 120f : Math.min(distance, 120f);
+                }
+                if (x >= NEAR_X && x < NEAR_X + 4 && y >= NEAR_Y && y < NEAR_Y + 4) {
+                    distance = 3f;
+                }
+                float depth = 1f;
+                if (distance > 0f) {
+                    Vector4f clip = new Vector4f(dir.x * distance, dir.y * distance, dir.z * distance, 1f);
+                    PROJECTION.transform(clip);
+                    depth = clip.z / clip.w * 0.5f + 0.5f;
+                }
+                out.putFloat((y * WIDTH + x) * 4, depth);
+            }
+        }
+        return out;
+    }
+
+    /** The smooth ground map (r32f 128 x 128, height + 64): a mountain 32 blocks ahead of the start, 230 high. */
+    static ByteBuffer smoothGround() {
+        int n = 128;
+        ByteBuffer out = ByteBuffer.allocate(n * n * 4).order(ByteOrder.nativeOrder());
+        for (int z = 0; z < n; z++) {
+            for (int x = 0; x < n; x++) {
+                int dx = Math.floorMod(x - 8 + 64, n) - 64;
+                int dz = Math.floorMod(z + 64, n) - 64;
+                double bump = 90.0 * Math.exp(-(dx * dx + dz * dz) / 40.0);
+                out.putFloat((z * n + x) * 4, (float) (64 + 70 + bump));
+            }
+        }
+        return out;
+    }
+
+    /** The pack's noise texture as rgba8, row by row from the top, as the game uploads it. */
+    static ByteBuffer noiseTexture(int[] size) throws Exception {
+        BufferedImage image = ImageIO.read(TestPacks.builtinRoot().resolve("shaders/textures/cloud_noise.png").toFile());
+        size[0] = image.getWidth();
+        size[1] = image.getHeight();
+        ByteBuffer out = ByteBuffer.allocate(size[0] * size[1] * 4);
+        for (int y = 0; y < size[1]; y++) {
+            for (int x = 0; x < size[0]; x++) {
+                int argb = image.getRGB(x, y);
+                out.put((byte) (argb >> 16)).put((byte) (argb >> 8)).put((byte) argb).put((byte) (argb >>> 24));
+            }
+        }
+        return out.flip();
+    }
+
+    /** The Vulkan format of a pack image, for the images this test makes. */
+    static int format(ImageDirectives.Image image) {
+        return switch (image.format()) {
+            case RGBA8 -> VK_FORMAT_R8G8B8A8_UNORM;
+            case RGBA16F -> VK_FORMAT_R16G16B16A16_SFLOAT;
+            case RGBA32F -> VK_FORMAT_R32G32B32A32_SFLOAT;
+            case R32F -> VK_FORMAT_R32_SFLOAT;
+            case R32UI -> VK_FORMAT_R32_UINT;
+            default -> throw new IllegalArgumentException(image.name() + " is " + image.format());
+        };
+    }
+
+    /** One side's run of a case: its images, its frame state from frame to frame, and the camera's path. */
+    static final class Run implements AutoCloseable {
+        final VulkanHarness vulkan;
+        final Case c;
+        final PackCompiler.CompiledPack pack;
+        final Map<String, PassImage> images = new LinkedHashMap<>();
+        final PassImage depth;
+        final PassImage noise;
+        final PassBuffer uniforms;
+        final List<PackComputeReference.Program> programs = new ArrayList<>();
+        final long linear;
+        int frameIndex;
+        final Vector3f camera = new Vector3f(START);
+        float[] custom = new float[CustomUniforms.SLOTS * 4];
+        FrameState state;
+
+        private Run(VulkanHarness vulkan, Case c) throws Exception {
+            this.vulkan = vulkan;
+            this.c = c;
+            this.pack = PackComputeReference.compileBuiltinWithFixtures(c.options());
+            PassDevice device = vulkan.passDevice(Set.of());
+            for (ImageDirectives.Image image : pack.images().images()) {
+                if (!image.name().startsWith("cloud_")) {
+                    continue;
+                }
+                int[] size = image.size(WIDTH, HEIGHT);
+                PassImage[] made = new PassImage[1];
+                vulkan.run(commands -> made[0] = new PassImage(device, commands, image.name(), format(image), size[0],
+                    size[1], size[2]));
+                images.put(image.name(), made[0]);
+            }
+            PassImage[] made = new PassImage[2];
+            int[] noiseSize = new int[2];
+            ByteBuffer noiseBytes = noiseTexture(noiseSize);
+            vulkan.run(commands -> {
+                made[0] = new PassImage(device, commands, "depthtex0", VK_FORMAT_R32_SFLOAT, WIDTH, HEIGHT);
+                made[1] = new PassImage(device, commands, "noisetex", VK_FORMAT_R8G8B8A8_UNORM, noiseSize[0], noiseSize[1]);
+            });
+            depth = made[0];
+            noise = made[1];
+            vulkan.upload(depth, depth());
+            vulkan.upload(noise, noiseBytes);
+            if (images.containsKey("cloud_smooth_img")) {
+                vulkan.upload(images.get("cloud_smooth_img"), smoothGround());
+            }
+            if (images.containsKey("cloud_held_img")) {
+                // The held map (rgba32f): its height in r, as the cloudground pass keeps it; the band reads only r.
+                ByteBuffer smooth = smoothGround();
+                ByteBuffer held = ByteBuffer.allocate(smooth.capacity() * 4).order(ByteOrder.nativeOrder());
+                for (int i = 0; i < smooth.capacity() / 4; i++) {
+                    held.putFloat(i * 16, smooth.getFloat(i * 4) - 64f);
+                }
+                vulkan.upload(images.get("cloud_held_img"), held);
+            }
+            uniforms = new PassBuffer(device, "uniforms", UniformLayout.STANDARD.size(), false, true);
+            linear = vulkan.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+            state = frame(c, 0, camera, camera);
+        }
+
+        /** The pack's own programs: shadowcomp1 bakes the noise volume, then deferred1_a and deferred1_b each frame. */
+        static Run reference(VulkanHarness vulkan, Case c) throws Exception {
+            Run run = new Run(vulkan, c);
+            try {
+                PackCompiler.ComputeProgram bake = run.pack.computePrograms().stream()
+                    .filter(p -> p.name().equals("shadowcomp1")).findFirst().orElseThrow();
+                try (PackComputeReference.Program program = PackComputeReference.load(vulkan, bake, run.pack.images())) {
+                    run.writeUniforms();
+                    vulkan.run(commands -> program.dispatch(commands, run.uniforms, run.textures(), run.images,
+                        run.linear, WIDTH, HEIGHT));
+                }
+                for (PackCompiler.ComputeProgram p : run.pack.passComputePrograms().get("deferred1")) {
+                    run.programs.add(PackComputeReference.load(vulkan, p, run.pack.images()));
+                }
+            } catch (Exception | Error e) {
+                run.close();
+                throw e;
+            }
+            return run;
+        }
+
+        Map<String, Descriptor.Sampled> textures() {
+            return Map.of("depthtex0", new Descriptor.Sampled(depth.view(),
+                    vulkan.sampler(VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)),
+                "noisetex", new Descriptor.Sampled(noise.view(), vulkan.repeatSampler()));
+        }
+
+        void writeUniforms() {
+            ByteBuffer block = uniforms.mapped();
+            UniformLayout.STANDARD.write(state, block);
+            UniformLayout.STANDARD.writeViewSize(block, WIDTH, HEIGHT);
+            UniformLayout.STANDARD.writeCustom(custom, block);
+            uniforms.flush();
+        }
+
+        /** What a test does after each frame's programs, before the next frame: frame is the one just run. */
+        interface AfterFrame {
+            void after(int frame) throws Exception;
+        }
+
+        /** Runs n frames, the camera following path; the custom uniforms are the pack's, evaluated each frame. */
+        void frames(int n, Path path) throws Exception {
+            frames(n, path, frame -> {});
+        }
+
+        /** As above, calling after once each frame has run. */
+        void frames(int n, Path path, AfterFrame after) throws Exception {
+            for (int i = 0; i < n; i++) {
+                Vector3f previous = new Vector3f(camera);
+                if (path == Path.MOVING) {
+                    camera.z += 0.7f;
+                } else if (path == Path.JUMP && i == 0) {
+                    camera.x += 40f;
+                }
+                state = frame(c, frameIndex, camera, previous);
+                custom = pack.customUniforms().evaluate(state);
+                writeUniforms();
+                vulkan.run(commands -> {
+                    for (PackComputeReference.Program program : programs) {
+                        program.dispatch(commands, uniforms, textures(), images, linear, WIDTH, HEIGHT);
+                    }
+                });
+                after.after(frameIndex);
+                frameIndex++;
+            }
+        }
+
+        int lowWidth() {
+            return images.get("cloud_raw_img").width();
+        }
+
+        /** The low-resolution texel the near land covers. */
+        int[] nearBlockTexel() {
+            return new int[] {NEAR_X / c.step(), NEAR_Y / c.step()};
+        }
+
+        float[] rgba(String name) throws PackException {
+            return vulkan.read(images.get(name));
+        }
+
+        /** The image's bytes, texelBytes a texel. */
+        ByteBuffer bytes(String name, int texelBytes) throws PackException {
+            return vulkan.download(images.get(name), texelBytes);
+        }
+
+        float[] red(String name) throws PackException {
+            ByteBuffer bytes = vulkan.download(images.get(name), 4);
+            float[] out = new float[bytes.remaining() / 4];
+            bytes.asFloatBuffer().get(out);
+            return out;
+        }
+
+        @Override
+        public void close() {
+            programs.forEach(PackComputeReference.Program::close);
+            images.values().forEach(PassImage::close);
+            if (depth != null) {
+                depth.close();
+            }
+            if (noise != null) {
+                noise.close();
+            }
+            if (uniforms != null) {
+                uniforms.close();
+            }
+        }
+    }
+}

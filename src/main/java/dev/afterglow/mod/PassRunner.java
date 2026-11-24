@@ -778,16 +778,31 @@ public final class PassRunner implements AutoCloseable {
                         new dev.afterglow.mod.vulkan.passes.ExposurePass(request, host, out, AfterglowMod.LOGGER::info);
                     case dev.afterglow.core.PassCatalog.CLOUD_GROUND ->
                         new dev.afterglow.mod.vulkan.passes.CloudGroundPass(request, host, out);
+                    case dev.afterglow.core.PassCatalog.CLOUD_MARCH ->
+                        new dev.afterglow.mod.vulkan.passes.CloudMarchPass(request, host, out);
                     default -> throw new PackException("Afterglow has no pass called " + request.name(), null, 0);
                 });
             passFrame = device.createBuffer(() -> "afterglow pass frame",
                 GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, (long) dev.afterglow.core.PassFrame.SIZE);
             nativePasses.allocate(dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), Math.max(1, levelTarget().width),
                 Math.max(1, levelTarget().height));
+            // A pass asked for before a program the pack does not have would never run: it is off, and says why.
+            java.util.Set<String> fullScreen = new java.util.HashSet<>();
+            pack.deferredPrograms().forEach(program -> fullScreen.add(program.name()));
+            pack.programs().forEach(program -> fullScreen.add(program.name()));
+            for (String before : nativePasses.programsBefore()) {
+                if (!fullScreen.contains(before)) {
+                    nativePasses.offBefore(before, dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(),
+                        "the pack has no program " + before);
+                }
+            }
             AfterglowMod.LOGGER.info("Native passes: made the pipelines of {} ({} shader modules made, {} since the game started)",
                 nativePasses.running(), dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade() - modulesBefore,
                 dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade());
             noteNativePassFailures();
+            java.util.List<String> running = nativePasses.running();
+            passesNotMade = pack.nativePasses().passes().stream().map(dev.afterglow.core.NativePasses.PassRequest::name)
+                .filter(name -> !running.contains(name)).toList();
         } catch (PackException | RuntimeException e) {
             nativePassFailure = "The native passes are off: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             nativePassFailureNew = true;
@@ -796,7 +811,24 @@ public final class PassRunner implements AutoCloseable {
                 nativePasses.close();
                 nativePasses = null;
             }
+            passesNotMade = pack.nativePasses().passes().stream().map(dev.afterglow.core.NativePasses.PassRequest::name)
+                .toList();
         }
+    }
+
+    /**
+     * The native passes the pack asked for that could not be made when it was loaded (the device, a missing program):
+     * its programs were compiled with their macros defined, so PackManager loads it again with them refused.
+     */
+    private java.util.List<String> passesNotMade = java.util.List.of();
+
+    java.util.List<String> passesNotMade() {
+        return passesNotMade;
+    }
+
+    /** Why the native passes that are off are off, or null. */
+    String nativePassFailure() {
+        return nativePassFailure;
     }
 
     private static boolean nativeCapsLogged;
@@ -888,6 +920,42 @@ public final class PassRunner implements AutoCloseable {
             new dev.afterglow.mod.vulkan.passes.NativePass.Context(dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(),
                 null, ((com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer) passFrame).vkBuffer(), width, height,
                 nativeValues()), nativeTimer);
+        noteNativePassFailures();
+    }
+
+    /**
+     * The built-in passes that run just before this deferred or composite program (after its own compute programs):
+     * they read what its compute programs would read (depthtex0, noisetex) through passComputeTexture. Outside any
+     * render pass.
+     */
+    private void runNativeBefore(CompiledProgram program, Map<Integer, GpuTextureView> overrides, boolean deferred) {
+        if (nativePasses == null || images == null || currentState == null
+                || !nativePasses.programsBefore().contains(program.name())) {
+            return;
+        }
+        if (timer != null && !levelTimed) {
+            timer.end("level");
+            levelTimed = true;
+        }
+        passComputeOverrides = overrides;
+        passComputeDeferred = deferred;
+        dev.afterglow.mod.vulkan.passes.NativePass.PassTextures textures = name -> {
+            dev.afterglow.mod.vulkan.ComputePrograms.Texture texture = passComputeTexture(name);
+            if (texture == null || texture.view() == null || texture.sampler() == null) {
+                return null;
+            }
+            return new dev.afterglow.mod.vulkan.passes.Descriptor.Sampled(
+                ((com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView) texture.view()).vkImageView(),
+                ((com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler) texture.sampler()).vkSampler());
+        };
+        dev.afterglow.mod.vulkan.passes.NativePass.Values base = nativeValues();
+        dev.afterglow.mod.vulkan.passes.NativePass.Values values = new dev.afterglow.mod.vulkan.passes.NativePass.Values(
+            base.cameraX(), base.cameraZ(), base.frameTime(), base.uniforms(), currentState, passFrameCustom,
+            pack.customUniforms().slots());
+        nativePasses.dispatchBefore(program.name(), new dev.afterglow.mod.vulkan.passes.NativePass.Context(
+            dev.afterglow.mod.vulkan.VulkanExtras.commandBuffer(), null,
+            passFrame == null ? 0 : ((com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer) passFrame).vkBuffer(),
+            width, height, values, textures), nativeTimer);
         noteNativePassFailures();
     }
 
@@ -1620,6 +1688,7 @@ public final class PassRunner implements AutoCloseable {
                 passComputeDeferred = deferred;
                 attached.dispatch(uniforms, passComputeTextures, width, height, timer);
             }
+            runNativeBefore(program, overrides, deferred);
             currentMips = programMips.getOrDefault(program, NO_MIPS);
             for (int buffer : currentMips) {
                 if (!mipValid[buffer] && mipChain[buffer] != null && !overrides.containsKey(buffer)

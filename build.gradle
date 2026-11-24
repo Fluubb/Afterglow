@@ -39,6 +39,8 @@ dependencies {
 	testImplementation platform('org.junit:junit-bom:5.11.4')
 	testImplementation 'org.junit.jupiter:junit-jupiter'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	// core's test helpers: compiling the built-in pack as the mod would, for the device tests' GLSL references.
+	testImplementation testFixtures(project(':core'))
 }
 
 // The native passes are run for real on whatever Vulkan device the machine has (a software one will do); without
@@ -48,6 +50,10 @@ test {
 	dependsOn 'passManifests', 'passFixtureManifests'
 	systemProperty 'afterglow.passes', layout.buildDirectory.dir('passes').get().asFile.absolutePath
 	systemProperty 'afterglow.passfixtures', layout.buildDirectory.dir('passfixtures').get().asFile.absolutePath
+	systemProperty 'afterglow.builtin', file('src/main/resources/assets/afterglow/builtin/afterglow-default').absolutePath
+	systemProperty 'afterglow.cloudfixtures', file('src/passfixtures/cloudmarch').absolutePath
+	inputs.dir('src/passfixtures/cloudmarch').withPropertyName('cloudFixtures')
+	inputs.dir('src/main/resources/assets/afterglow/builtin/afterglow-default').withPropertyName('builtinPack')
 	// -PrequireVulkan (CI): the device tests fail instead of skipping where there is no Vulkan device or validation layer.
 	systemProperty 'afterglow.requireVulkan', providers.gradleProperty('requireVulkan').isPresent().toString()
 	inputs.dir(layout.buildDirectory.dir('passes')).withPropertyName('passes')

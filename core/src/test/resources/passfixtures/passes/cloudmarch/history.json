@@ -1,0 +1,286 @@
+{
+  "entry": "main",
+  "workgroup": [
+    8,
+    8,
+    1
+  ],
+  "bindings": [
+    {
+      "binding": 0,
+      "name": "frame",
+      "kind": "uniform_buffer"
+    },
+    {
+      "binding": 1,
+      "name": "depth",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 2,
+      "name": "raw",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 3,
+      "name": "rawd",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 4,
+      "name": "histOut",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 5,
+      "name": "histdOut",
+      "kind": "storage_image"
+    },
+    {
+      "binding": 6,
+      "name": "histIn",
+      "kind": "sampled_texture"
+    },
+    {
+      "binding": 7,
+      "name": "histdIn",
+      "kind": "sampled_texture"
+    }
+  ],
+  "constants": [
+    {
+      "id": 0,
+      "name": "RESOLUTION",
+      "default": 2
+    }
+  ],
+  "pushConstantSize": 0,
+  "capabilities": [],
+  "frame": [
+    {
+      "name": "gbufferModelViewInverse",
+      "offset": 0,
+      "size": 64
+    },
+    {
+      "name": "gbufferProjection",
+      "offset": 64,
+      "size": 64
+    },
+    {
+      "name": "gbufferProjectionInverse",
+      "offset": 128,
+      "size": 64
+    },
+    {
+      "name": "gbufferPreviousModelView",
+      "offset": 192,
+      "size": 64
+    },
+    {
+      "name": "gbufferPreviousProjection",
+      "offset": 256,
+      "size": 64
+    },
+    {
+      "name": "agAirMix",
+      "offset": 320,
+      "size": 16
+    },
+    {
+      "name": "agCloudTint",
+      "offset": 336,
+      "size": 16
+    },
+    {
+      "name": "agCloudWrap",
+      "offset": 352,
+      "size": 16
+    },
+    {
+      "name": "agClouds",
+      "offset": 368,
+      "size": 16
+    },
+    {
+      "name": "agCold",
+      "offset": 384,
+      "size": 16
+    },
+    {
+      "name": "agCumulus",
+      "offset": 400,
+      "size": 16
+    },
+    {
+      "name": "agFogDensity",
+      "offset": 416,
+      "size": 16
+    },
+    {
+      "name": "agFogMood",
+      "offset": 432,
+      "size": 16
+    },
+    {
+      "name": "agFogTint",
+      "offset": 448,
+      "size": 16
+    },
+    {
+      "name": "agHot",
+      "offset": 464,
+      "size": 16
+    },
+    {
+      "name": "agMoonStrength",
+      "offset": 480,
+      "size": 16
+    },
+    {
+      "name": "agMountain",
+      "offset": 496,
+      "size": 16
+    },
+    {
+      "name": "agMountainRange",
+      "offset": 512,
+      "size": 16
+    },
+    {
+      "name": "agSkyStrength",
+      "offset": 528,
+      "size": 16
+    },
+    {
+      "name": "agSkyTint",
+      "offset": 544,
+      "size": 16
+    },
+    {
+      "name": "agSunStrength",
+      "offset": 560,
+      "size": 16
+    },
+    {
+      "name": "agSunTint",
+      "offset": 576,
+      "size": 16
+    },
+    {
+      "name": "agTwilight",
+      "offset": 592,
+      "size": 16
+    },
+    {
+      "name": "agTwilight2",
+      "offset": 608,
+      "size": 16
+    },
+    {
+      "name": "cameraPosition",
+      "offset": 624,
+      "size": 12
+    },
+    {
+      "name": "near",
+      "offset": 636,
+      "size": 4
+    },
+    {
+      "name": "previousCameraPosition",
+      "offset": 640,
+      "size": 12
+    },
+    {
+      "name": "far",
+      "offset": 652,
+      "size": 4
+    },
+    {
+      "name": "sunPosition",
+      "offset": 656,
+      "size": 12
+    },
+    {
+      "name": "frameTimeCounter",
+      "offset": 668,
+      "size": 4
+    },
+    {
+      "name": "shadowLightPosition",
+      "offset": 672,
+      "size": 12
+    },
+    {
+      "name": "afterglowWorldSeconds",
+      "offset": 684,
+      "size": 4
+    },
+    {
+      "name": "upPosition",
+      "offset": 688,
+      "size": 12
+    },
+    {
+      "name": "rainStrength",
+      "offset": 700,
+      "size": 4
+    },
+    {
+      "name": "fogColor",
+      "offset": 704,
+      "size": 12
+    },
+    {
+      "name": "wetness",
+      "offset": 716,
+      "size": 4
+    },
+    {
+      "name": "viewWidth",
+      "offset": 720,
+      "size": 4
+    },
+    {
+      "name": "viewHeight",
+      "offset": 724,
+      "size": 4
+    },
+    {
+      "name": "thunderStrength",
+      "offset": 728,
+      "size": 4
+    },
+    {
+      "name": "cloudHeight",
+      "offset": 732,
+      "size": 4
+    },
+    {
+      "name": "frameCounter",
+      "offset": 736,
+      "size": 4
+    },
+    {
+      "name": "worldTime",
+      "offset": 740,
+      "size": 4
+    },
+    {
+      "name": "worldDay",
+      "offset": 744,
+      "size": 4
+    },
+    {
+      "name": "isEyeInWater",
+      "offset": 748,
+      "size": 4
+    },
+    {
+      "name": "eyeBrightnessSmooth",
+      "offset": 752,
+      "size": 8
+    }
+  ]
+}

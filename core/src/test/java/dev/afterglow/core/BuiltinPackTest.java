@@ -3,7 +3,6 @@ package dev.afterglow.core;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -12,26 +11,7 @@ class BuiltinPackTest {
     static final Path PACK = Path.of(System.getProperty("afterglow.builtin"));
 
     static Map<String, String> macros() {
-        Map<String, String> macros = new LinkedHashMap<>();
-        macros.put("MC_VERSION", "260300");
-        macros.put("MC_GL_VERSION", "450");
-        macros.put("MC_GLSL_VERSION", "450");
-        macros.put("MC_OS_WINDOWS", "");
-        macros.put("MC_GL_VENDOR_NVIDIA", "");
-        macros.putAll(RenderStage.macros());
-        macros.putAll(IrisFeatures.macros(true));
-        // The mod numbers every biome the game declares; these stand in for the ones the pack names.
-        String[] biomes = {"SWAMP", "MANGROVE_SWAMP", "RIVER", "FROZEN_RIVER", "BEACH", "SNOWY_BEACH", "WARM_OCEAN",
-            "LUKEWARM_OCEAN", "DEEP_LUKEWARM_OCEAN", "DEEP_OCEAN", "COLD_OCEAN", "DEEP_COLD_OCEAN", "FROZEN_OCEAN",
-            "DEEP_FROZEN_OCEAN", "LUSH_CAVES", "JUNGLE", "BAMBOO_JUNGLE", "SPARSE_JUNGLE", "DARK_FOREST", "PALE_GARDEN", "OCEAN",
-            "STONY_SHORE", "JAGGED_PEAKS", "FROZEN_PEAKS", "STONY_PEAKS", "SNOWY_SLOPES", "GROVE", "MEADOW", "CHERRY_GROVE",
-            "WINDSWEPT_HILLS", "WINDSWEPT_GRAVELLY_HILLS", "WINDSWEPT_FOREST", "TAIGA", "SNOWY_TAIGA", "OLD_GROWTH_PINE_TAIGA",
-            "OLD_GROWTH_SPRUCE_TAIGA", "DESERT", "BADLANDS", "ERODED_BADLANDS", "WOODED_BADLANDS", "SAVANNA",
-            "SAVANNA_PLATEAU", "WINDSWEPT_SAVANNA"};
-        for (int i = 0; i < biomes.length; i++) {
-            macros.put("BIOME_" + biomes[i], String.valueOf(i + 1));
-        }
-        return macros;
+        return TestPacks.builtinMacros();
     }
 
     static PackCompiler.CompiledPack compile(Map<String, String> options) throws Exception {
@@ -39,18 +19,7 @@ class BuiltinPackTest {
     }
 
     static PackCompiler.CompiledPack compile(String dimension, Map<String, String> options) throws Exception {
-        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
-            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
-                new LoadContext(dimension, options, macros()));
-            assertEquals(java.util.List.of(), loaded.warnings(), "warnings with " + options);
-            PackCompiler.CompiledPack compiled = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
-            assertNull(compiled.gbufferError(), compiled.gbufferError());
-            assertNull(compiled.shadowError(), compiled.shadowError());
-            assertNull(compiled.computeError(), compiled.computeError());
-            assertNull(compiled.beginError(), compiled.beginError());
-            assertNull(compiled.passComputeError(), compiled.passComputeError());
-            return compiled;
-        }
+        return TestPacks.compile(PACK, dimension, options);
     }
 
     @Test
@@ -214,6 +183,25 @@ class BuiltinPackTest {
             .orElseThrow().fragmentSource();
     }
 
+    /** A profile's settings from shaders.properties: NAME=value, NAME (true) and !NAME (false). */
+    static Map<String, String> profileOptions(String profile) throws Exception {
+        String key = "profile." + profile + "=";
+        String line = java.nio.file.Files.readAllLines(PACK.resolve("shaders/shaders.properties")).stream()
+            .filter(l -> l.startsWith(key)).findFirst().orElseThrow();
+        Map<String, String> options = new java.util.HashMap<>();
+        for (String word : line.substring(key.length()).trim().split("\\s+")) {
+            int eq = word.indexOf('=');
+            if (eq > 0) {
+                options.put(word.substring(0, eq), word.substring(eq + 1));
+            } else if (word.startsWith("!")) {
+                options.put(word.substring(1), "false");
+            } else {
+                options.put(word, "true");
+            }
+        }
+        return options;
+    }
+
     static String deferred2Source(Map<String, String> options) throws Exception {
         return compile(options).deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
             .orElseThrow().fragmentSource();
@@ -264,11 +252,16 @@ class BuiltinPackTest {
         assertFalse(deferred2.contains("float(worldTime) / 20.0"), "no 20 Hz steps");
     }
 
-    /** The program that marches Cumulus where it is marched at low resolution. */
+    /**
+     * The pack's GLSL march of Cumulus at low resolution: deferred1_a, which the native cloudmarch pass replaced, put
+     * back from its fixture copy (src/passfixtures/cloudmarch). It reads the pack's lib/ as it always did, so these
+     * checks still test the pack's cloud code, which the pass is proven against.
+     */
     static String cumulusMarchSource(Map<String, String> options) throws Exception {
         Map<String, String> withCumulus = new java.util.HashMap<>(options);
         withCumulus.put("CLOUDS", "4");
-        return compile(withCumulus).passComputePrograms().get("deferred1").get(0).source();
+        return TestPacks.compileBuiltinWith(TestPacks.cloudFixtureFiles(), p -> p, "minecraft:overworld", withCumulus)
+            .passComputePrograms().get("deferred1").get(0).source();
     }
 
     @Test
@@ -397,8 +390,7 @@ class BuiltinPackTest {
 
     @Test
     void mountainCloudsComeWithCumulusAndChangeLive() throws Exception {
-        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        String march = pack.passComputePrograms().get("deferred1").get(0).source();
+        String march = cumulusMarchSource(Map.of());
         assertTrue(march.contains("marchMountainClouds("), "the low-res march lays the band");
         OptionKinds kinds = OptionKinds.parse(properties(), options().options());
         assertTrue(kinds.isMood("MOUNTAIN_CLOUDS"));
@@ -427,8 +419,7 @@ class BuiltinPackTest {
     @Test
     void cumulusIsMarchedAtLowResolutionWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        assertEquals(java.util.List.of("deferred1_a", "deferred1_b"),
-            pack.passComputePrograms().get("deferred1").stream().map(PackCompiler.ComputeProgram::name).toList());
+        assertNotNull(request(pack, "cloudmarch"), "by the native cloudmarch pass");
         String deferred2 = deferred2Source(Map.of("CLOUDS", "4"));
         assertTrue(deferred2.contains("cloudsUpsampled("), "deferred2 lays the history over the scene");
         assertFalse(deferred2.contains("marchClouds("), "and no longer marches per pixel");
@@ -475,7 +466,69 @@ class BuiltinPackTest {
         for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
             PackCompiler.CompiledPack pack = compile(dimension, Map.of("CLOUDS", "4"));
             assertNull(pack.passComputePrograms().get("deferred1"), dimension);
+            assertNull(request(pack, "cloudmarch"), dimension);
         }
+    }
+
+    @Test
+    void cumulusAsksForTheCloudMarchPass() throws Exception {
+        for (String profile : java.util.List.of("", "POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA")) {
+            Map<String, String> options = new java.util.HashMap<>(Map.of("CLOUDS", "4"));
+            if (!profile.isEmpty()) {
+                options.putAll(profileOptions(profile));
+                options.put("CLOUDS", "4");
+            }
+            PackCompiler.CompiledPack pack = compile(options);
+            boolean shadows = !"false".equals(options.get("SHADOWS"));
+            NativePasses.PassRequest march = request(pack, "cloudmarch");
+            if (!shadows) {
+                assertNull(march, profile + ": no shadows, no noise volume, no pass");
+                continue;
+            }
+            assertNotNull(march, profile + ": " + pack.nativePasses().warnings());
+            assertEquals("deferred1", march.before(), profile);
+            assertEquals("cloud_raw_img", march.outputImage(), profile);
+            assertEquals(Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
+                "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
+                "smooth", "cloud_smooth_img", "held", "cloud_held_img"), march.inputs(), profile);
+            assertNull(pack.passComputePrograms().get("deferred1"), profile + ": deferred1_a and _b are gone");
+            assertEquals(java.util.List.of(), pack.nativePasses().warnings(), profile);
+            assertTrue(deferred2Source(options).contains("cloudsUpsampled("), profile + ": deferred2 reads the history");
+        }
+    }
+
+    @Test
+    void aPassTheDeviceCannotMakeIsRefusedAndCumulusFallsBackToTheFlatNoise() throws Exception {
+        // The mod loads the pack again with a pass refused when the device could not make it: its macro is then not
+        // defined, so the pack takes its own path without it.
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files, new LoadContext("minecraft:overworld",
+                Map.of("CLOUDS", "4"), macros(), java.util.Set.of("cloudmarch")));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack pack = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(pack.gbufferError(), pack.gbufferError());
+            assertNull(request(pack, "cloudmarch"));
+            assertNotNull(request(pack, "cloudground"), "the other passes stay");
+            String deferred2 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
+                .orElseThrow().fragmentSource();
+            assertTrue(deferred2.contains("marchClouds("), "marched per pixel");
+            assertFalse(deferred2.contains("cloud_noise_sampler"), "from the 2D noise");
+        }
+    }
+
+    @Test
+    void cumulusWithoutThePassUsesTheFlatNoisePath() throws Exception {
+        // The pack asking for no pass (as when its request is refused at load): Cumulus from the 2D noise, per pixel.
+        PackCompiler.CompiledPack pack = TestPacks.compileBuiltinWith(Map.of(),
+            p -> p.replace("afterglow.pass.cloudmarch=true", "afterglow.pass.cloudmarch=false"),
+            "minecraft:overworld", Map.of("CLOUDS", "4"));
+        assertNull(request(pack, "cloudmarch"));
+        String deferred2 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
+            .orElseThrow().fragmentSource();
+        assertTrue(deferred2.contains("marchClouds("), "marched per pixel");
+        assertTrue(deferred2.contains("cumulusDensity("), "Cumulus");
+        assertFalse(deferred2.contains("cloud_noise_sampler"), "from the 2D noise");
+        assertFalse(deferred2.contains("cloudsUpsampled("), "no history to read");
     }
 
     @Test

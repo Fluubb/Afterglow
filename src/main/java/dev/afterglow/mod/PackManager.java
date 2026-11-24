@@ -786,6 +786,7 @@ public final class PackManager {
             imagesRefused = false;
         }
         keepImagesRefused = false;
+        refusedPasses.clear();
         boolean customImages = supported && !imagesRefused;
         packUsesImages = false;
         packWantsBuffers = false;
@@ -794,6 +795,8 @@ public final class PackManager {
             String trouble = customImages ? imagesTrouble() : null;
             if (trouble != null) {
                 retryWithoutImages(dimension, trouble);
+            } else if (runner != null && !runner.passesNotMade().isEmpty()) {
+                retryWithoutPasses(dimension, customImages);
             }
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             // LinkageError: the shader validator's native library could not be loaded.
@@ -864,6 +867,29 @@ public final class PackManager {
         }
     }
 
+    /**
+     * Native passes the pack asked for that the device could not make: its programs were compiled with their macros
+     * defined, so they would read passes that never run (the built-in pack's Cumulus would be missing). Loaded again,
+     * once, with them refused, so the pack takes its own path without them (Cumulus from the 2D noise).
+     */
+    private final java.util.Set<String> refusedPasses = new java.util.HashSet<>();
+
+    private void retryWithoutPasses(String dimension, boolean customImages) {
+        java.util.List<String> notMade = runner.passesNotMade();
+        String reason = runner.nativePassFailure();
+        closeRunner();
+        refusedPasses.addAll(notMade);
+        AfterglowMod.LOGGER.warn("Pack {} runs without Afterglow's {} pass{}: {}", packName, String.join(", ", notMade),
+            notMade.size() == 1 ? "" : "es", reason);
+        try {
+            loadPack(packName, options, dimension, customImages);
+            pendingMessage = "loaded " + packName + " without Afterglow's " + String.join(", ", notMade) + " pass"
+                + (notMade.size() == 1 ? "" : "es") + ": " + reason + " (see the log)";
+        } catch (PackException | IOException | RuntimeException | LinkageError e) {
+            fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
+        }
+    }
+
     private String withoutImagesNote(String reason, boolean buffers) {
         String what = packUsesImages
             ? " without its own images (colored lighting and the like are off; the pack may say so on screen too): "
@@ -902,7 +928,8 @@ public final class PackManager {
              ShadercValidator validator = new ShadercValidator()) {
             long start = System.nanoTime();
             ShaderPack pack = ShaderPackLoader.load(name, files,
-                new LoadContext(dimension, overrides, StandardMacros.build(config, customImages)));
+                new LoadContext(dimension, overrides, StandardMacros.build(config, customImages),
+                    java.util.Set.copyOf(refusedPasses)));
             if (customImages) {
                 packUsesImages = !pack.images().images().isEmpty() || !pack.computePrograms().isEmpty();
                 packWantsBuffers = !pack.images().buffers().isEmpty();

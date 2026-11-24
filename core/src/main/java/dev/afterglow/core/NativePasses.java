@@ -27,16 +27,27 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
 
     /**
      * A built-in pass the pack asks for: name is one of PassCatalog's, outputImage the pack image it writes,
-     * constants the values its SPIR-V is specialised with, by the constant's name.
+     * constants the values its SPIR-V is specialised with, by the constant's name, inputs the other images it
+     * reads by key, before the pack program it runs just before (null for a pass at a fixed stage).
      */
     public record PassRequest(String name, String outputImage, Map<String, Integer> constants,
-                              Map<String, String> inputs) {
+                              Map<String, String> inputs, String before) {
         public PassRequest(String name, String outputImage, Map<String, Integer> constants) {
             this(name, outputImage, constants, Map.of());
+        }
+
+        public PassRequest(String name, String outputImage, Map<String, Integer> constants,
+                           Map<String, String> inputs) {
+            this(name, outputImage, constants, inputs, null);
         }
     }
     private static final Set<Double> SCALES = Set.of(0.5, 0.67, 0.75, 1.0);
     private static final String BLOCK_VOLUME = "afterglow.blockVolume";
+    /** The cloud march's settings and the values each may take. */
+    private static final Map<String, List<Integer>> CLOUD_MARCH_CONSTANTS = Map.of("resolution", List.of(1, 2, 3),
+        "quality", List.of(1, 2, 3, 4), "distance", List.of(1000, 2000, 3000, 4000, 6000, 8000));
+    private static final Map<String, Integer> CLOUD_MARCH_DEFAULTS = Map.of("RESOLUTION", 2, "QUALITY", 2,
+        "DISTANCE", 4000);
 
     /**
      * The images the mod fills: cellsImage one r16ui texel per block, sectionsImage one r32ui texel per 16x16x16
@@ -129,11 +140,16 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
             if (!on(keys.get(""), macros)) {
                 continue;
             }
+            if (name.equals(PassCatalog.CLOUD_MARCH) && (dimension.equals("minecraft:the_nether")
+                    || dimension.equals("minecraft:the_end") || macros.containsKey("NETHER") || macros.containsKey("END"))) {
+                // The overworld's clouds only, as the programs it replaced: quietly off elsewhere.
+                continue;
+            }
             Map<String, Integer> constants = new LinkedHashMap<>();
             Map<String, String> inputs = new LinkedHashMap<>();
             for (Map.Entry<String, String> k : keys.entrySet()) {
                 String key = k.getKey();
-                if (key.isEmpty() || key.equals("output")) {
+                if (key.isEmpty() || key.equals("output") || (name.equals(PassCatalog.CLOUD_MARCH) && key.equals("before"))) {
                     continue;
                 }
                 if (PassCatalog.inputs(name).contains(key)) {
@@ -149,6 +165,17 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                     } else {
                         constants.put("LEVELS", read.intValue());
                     }
+                } else if (name.equals(PassCatalog.CLOUD_MARCH) && CLOUD_MARCH_CONSTANTS.containsKey(key)) {
+                    Double read = number(k.getValue(), macros);
+                    List<Integer> allowed = CLOUD_MARCH_CONSTANTS.get(key);
+                    String constant = key.equals("resolution") ? "RESOLUTION" : key.equals("quality") ? "QUALITY" : "DISTANCE";
+                    if (read == null || read != Math.rint(read) || !allowed.contains(read.intValue())) {
+                        warnings.add(PASS + name + "." + key + " " + k.getValue() + " is not one of "
+                            + String.join(" ", allowed.stream().map(String::valueOf).toList()) + "; it is "
+                            + CLOUD_MARCH_DEFAULTS.get(constant));
+                    } else {
+                        constants.put(constant, read.intValue());
+                    }
                 } else {
                     warnings.add(PASS + name + "." + key + " is not a setting of that pass; it is ignored");
                 }
@@ -163,13 +190,22 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 warnings.add(PASS + name + "." + missing.get(0) + " is missing: it names an image the pass reads" + OFF);
                 continue;
             }
+            String before = keys.get("before");
+            if (name.equals(PassCatalog.CLOUD_MARCH) && (before == null || before.isEmpty())) {
+                warnings.add(PASS + name + ".before is missing: it names the program the pass runs before" + OFF);
+                continue;
+            }
             if (name.equals(PassCatalog.BLOOM)) {
                 constants.putIfAbsent("LEVELS", 6);
             } else if (name.equals(PassCatalog.EXPOSURE)) {
                 constants.put("DIMENSION", dimension.equals("minecraft:the_nether") || macros.containsKey("NETHER") ? 1
                     : dimension.equals("minecraft:the_end") || macros.containsKey("END") ? 2 : 0);
             }
-            passes.add(new PassRequest(name, output, Map.copyOf(constants), Map.copyOf(inputs)));
+            if (name.equals(PassCatalog.CLOUD_MARCH)) {
+                CLOUD_MARCH_DEFAULTS.forEach(constants::putIfAbsent);
+            }
+            passes.add(new PassRequest(name, output, Map.copyOf(constants), Map.copyOf(inputs),
+                name.equals(PassCatalog.CLOUD_MARCH) ? before : null));
         }
         return List.copyOf(passes);
     }
@@ -192,6 +228,15 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
      * 16, neither cleared each frame. Without any of the pack's images here the request goes quietly: the images are
      * warned about on their own.
      */
+    /** These passes without the requests named in refused (the device could not make them); quietly. */
+    public NativePasses withoutPasses(java.util.Set<String> refused) {
+        if (refused.isEmpty() || passes.stream().noneMatch(p -> refused.contains(p.name()))) {
+            return this;
+        }
+        return new NativePasses(taau, scale, sharpness, blockVolume, warnings,
+            passes.stream().filter(p -> !refused.contains(p.name())).toList());
+    }
+
     public NativePasses checkedAgainst(ImageDirectives images) {
         return checkedVolume(images).checkedPasses(images);
     }
@@ -217,7 +262,7 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 more.add(key + "the pack declares no image." + request.outputImage() + OFF);
                 continue;
             }
-            String problem = PassCatalog.outputProblem(request.name(), image.get());
+            String problem = PassCatalog.outputProblem(request.name(), image.get(), request.constants());
             if (problem != null) {
                 more.add(key + "image." + request.outputImage() + " " + problem + OFF);
                 continue;
@@ -230,7 +275,8 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                 if (read.isEmpty()) {
                     inputProblem = inputKey + "the pack declares no image." + input.getValue() + OFF;
                 } else {
-                    String why = PassCatalog.inputProblem(request.name(), input.getKey(), read.get());
+                    String why = PassCatalog.inputProblem(request.name(), input.getKey(), read.get(),
+                        request.constants());
                     if (why != null) {
                         inputProblem = inputKey + "image." + input.getValue() + " " + why + OFF;
                     }

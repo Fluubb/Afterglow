@@ -250,6 +250,68 @@ final class VulkanHarness implements AutoCloseable {
         return words;
     }
 
+    /** Writes bytes (texels row by row, then slice by slice, in the image's format) into the whole image. */
+    void upload(PassImage image, ByteBuffer bytes) throws PackException {
+        PassBuffer staging = new PassBuffer(passDevice(Set.of()), "upload", bytes.remaining(), true, false);
+        staging.mapped().put(bytes.duplicate());
+        staging.flush();
+        run(commands -> {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkBufferImageCopy.Buffer region = region(stack, image.width(), image.height());
+                region.get(0).imageExtent().depth(image.depth());
+                vkCmdCopyBufferToImage(commands, staging.buffer(), image.image(), VK_IMAGE_LAYOUT_GENERAL, region);
+            }
+            SpirvPasses.barrier(commands);
+        });
+        staging.close();
+    }
+
+    /** The whole image's bytes, texelBytes a texel, row by row then slice by slice. */
+    ByteBuffer download(PassImage image, int texelBytes) throws PackException {
+        long size = (long) image.width() * image.height() * image.depth() * texelBytes;
+        PassBuffer staging = new PassBuffer(passDevice(Set.of()), "download", size, true, false);
+        run(commands -> {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                VkBufferImageCopy.Buffer region = region(stack, image.width(), image.height());
+                region.get(0).imageExtent().depth(image.depth());
+                vkCmdCopyImageToBuffer(commands, image.image(), VK_IMAGE_LAYOUT_GENERAL, staging.buffer(), region);
+            }
+        });
+        staging.flush();
+        ByteBuffer copy = ByteBuffer.allocate((int) size).order(java.nio.ByteOrder.nativeOrder());
+        copy.put(staging.mapped().duplicate().limit((int) size));
+        copy.flip();
+        staging.close();
+        return copy;
+    }
+
+    private final java.util.Map<Long, Long> samplers = new java.util.HashMap<>();
+
+    /** A sampler with this filter and address mode for every axis, made once. */
+    long sampler(int filter, int address) {
+        return samplers.computeIfAbsent((long) filter << 32 | address, k -> {
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                LongBuffer out = stack.mallocLong(1);
+                vkCreateSampler(device, org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+                    .magFilter(filter).minFilter(filter).mipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST)
+                    .addressModeU(address).addressModeV(address).addressModeW(address).maxLod(0f), null, out);
+                long made = out.get(0);
+                destroyLater.add(() -> vkDestroySampler(device, made, null));
+                return made;
+            }
+        });
+    }
+
+    /** A linear sampler that repeats, as the game samples a pack's noise texture. */
+    long repeatSampler() {
+        return sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT);
+    }
+
+    /** The device, for tests that make their own pipelines (the pack's GLSL references). */
+    VkDevice vk() {
+        return device;
+    }
+
     private static VkBufferImageCopy.Buffer region(MemoryStack stack, int width, int height) {
         VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
         region.get(0).imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);

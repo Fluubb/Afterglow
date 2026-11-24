@@ -1,10 +1,13 @@
 #ifndef CLOUDS_GLSL
 #define CLOUDS_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/march.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 // Afterglow's clouds: a layer around the curved sky at the game's cloud height (moved by Cloud Altitude), carried by
 // the wind and lit by the sun. Each style lives in lib/clouds/; this picks the one the Cloud Style option (CLOUDS)
 // asks for. Drawn by deferred1 over the sky and over land farther away than the clouds, and seen in water.
 #include "/lib/clouds/common.glsl"
-// Where Cumulus is marched at low resolution (CLOUD_LOWRES), only deferred1_a marches it (CLOUD_MARCHER); deferred1
+// Where Cumulus is marched at low resolution (CLOUD_LOWRES), only the march marches it (Afterglow's cloudmarch pass;
+// CLOUD_MARCHER in its GLSL original, deferred1_a, kept in Afterglow's src/passfixtures/cloudmarch); deferred1
 // and composite read the history it is built up into (lib/clouds/temporal.glsl) instead.
 #if CLOUDS == 4 && defined CLOUD_LOWRES && !defined CLOUD_MARCHER && !defined CLOUDS_NO_MARCH && !defined NETHER && !defined END
 #define CLOUDS_FROM_HISTORY

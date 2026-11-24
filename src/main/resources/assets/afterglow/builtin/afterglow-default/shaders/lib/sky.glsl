@@ -1,5 +1,7 @@
 #ifndef SKY_GLSL
 #define SKY_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/sky.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 // The sine of the sun's height above the horizon: 1 overhead, 0 on the horizon, negative below it.
 float sunHeight() {
     return dot(normalize(sunPosition), normalize(upPosition));

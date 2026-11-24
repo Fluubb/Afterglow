@@ -277,6 +277,46 @@ public final class SpirvPasses implements AutoCloseable {
         }
     }
 
+    /**
+     * Records the passes that run just before the pack program named program (stage BEFORE_PROGRAM), as dispatch
+     * does: each timed as "native:<name>", and a pass that throws turned off for good.
+     */
+    public void dispatchBefore(String program, NativePass.Context context, NativePass.Timer timer) {
+        for (NativePass pass : new ArrayList<>(passes)) {
+            if (pass.stage() != dev.afterglow.core.PassCatalog.Stage.BEFORE_PROGRAM || !program.equals(pass.before())) {
+                continue;
+            }
+            String label = "native:" + pass.name();
+            timer.begin(label);
+            try {
+                pass.record(context);
+            } catch (PackException | RuntimeException e) {
+                off(pass, context.commands(), e);
+            }
+            timer.end(label);
+        }
+    }
+
+    /** The pack programs the passes that run before one name, for checking against the pack's programs. */
+    public java.util.Set<String> programsBefore() {
+        java.util.Set<String> programs = new java.util.TreeSet<>();
+        for (NativePass pass : passes) {
+            if (pass.before() != null) {
+                programs.add(pass.before());
+            }
+        }
+        return programs;
+    }
+
+    /** Turns off every pass that runs before program, with why, as a pass that fails is. */
+    public void offBefore(String program, VkCommandBuffer commands, String why) {
+        for (NativePass pass : new ArrayList<>(passes)) {
+            if (program.equals(pass.before())) {
+                off(pass, commands, new PackException(pass.name() + " is off: " + why, null, 0));
+            }
+        }
+    }
+
     private void off(NativePass pass, VkCommandBuffer commands, Exception e) {
         passes.remove(pass);
         fail(pass.name(), e);

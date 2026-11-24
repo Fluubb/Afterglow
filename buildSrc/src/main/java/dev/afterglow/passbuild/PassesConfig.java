@@ -9,14 +9,20 @@ import java.util.List;
 
 /**
  * src/main/passes/passes.properties: which entry points the build compiles, and from which file. A line is
- * {@code <pass>.<entry> = <source path under src/main/passes> [variant ...]}; a variant v is also built with
- * AG_<V>=1 defined.
+ * {@code <pass>.<entry> = <source path under src/main/passes> [exact] [variant ...]}; a variant v is also built
+ * with AG_<V>=1 defined. exact: the entry is compiled with its float maths as written (slangc -O0), not -O2, whose
+ * rewrites (a division by a constant made a multiplication by its reciprocal, products of constants reassociated)
+ * change results; for a pass proven to the bit against GLSL, which glslang compiles as written.
  */
 public final class PassesConfig {
     private PassesConfig() {}
 
     /** One entry point. The base build is always made; variants are the extra builds beside it. */
-    public record Entry(String pass, String entry, String source, List<String> variants) {
+    public record Entry(String pass, String entry, String source, List<String> variants, boolean exact) {
+        public Entry(String pass, String entry, String source, List<String> variants) {
+            this(pass, entry, source, variants, false);
+        }
+
         /** The macro a variant is built with. */
         public static String macro(String variant) {
             return "AG_" + variant.toUpperCase(java.util.Locale.ROOT);
@@ -58,8 +64,9 @@ public final class PassesConfig {
                 throw new IllegalStateException(fileName + " line " + number + ": " + words[0]
                     + " is neither a .slang nor a .comp file");
             }
+            List<String> rest = List.of(words).subList(1, words.length);
             Entry entry = new Entry(key.substring(0, dot), key.substring(dot + 1), words[0],
-                List.of(words).subList(1, words.length));
+                rest.stream().filter(w -> !w.equals("exact")).toList(), rest.contains("exact"));
             for (Entry other : entries) {
                 if (other.pass().equals(entry.pass()) && other.entry().equals(entry.entry())) {
                     throw new IllegalStateException(fileName + " line " + number + ": " + key + " is listed twice");

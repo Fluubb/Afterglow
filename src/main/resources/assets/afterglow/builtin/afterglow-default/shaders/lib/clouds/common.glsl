@@ -1,5 +1,7 @@
 #ifndef CLOUDS_COMMON_GLSL
 #define CLOUDS_COMMON_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/clouds.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 #include "/lib/fog.glsl"
 // What every cloud style shares: where the layer is, how the wind carries it, the curved sky it sits on and the haze
 // between it and the eye.

@@ -1,5 +1,7 @@
 #ifndef CLOUDS_MOUNTAIN_GLSL
 #define CLOUDS_MOUNTAIN_GLSL
+// Copied line for line into Afterglow's native cloudmarch pass (src/main/passes/cloudmarch/mountain.slang); a
+// change here must be made there too: CloudMarchDeviceTest runs this GLSL against that copy.
 // Mountain clouds: a low cloud of its own that hangs in streaks off the mountain slopes below the Cumulus bases,
 // drifting with the wind. It comes everywhere but hot, dry places and the sea (agMountain, eased as the camera moves
 // between biomes; the slopes decide where it forms), from the evening through the dawn (mountainMorning, in
