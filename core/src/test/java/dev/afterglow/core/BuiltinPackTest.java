@@ -498,6 +498,25 @@ class BuiltinPackTest {
     }
 
     @Test
+    void aPassTheDeviceCannotMakeIsRefusedAndCumulusFallsBackToTheFlatNoise() throws Exception {
+        // The mod loads the pack again with a pass refused when the device could not make it: its macro is then not
+        // defined, so the pack takes its own path without it.
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files, new LoadContext("minecraft:overworld",
+                Map.of("CLOUDS", "4"), macros(), java.util.Set.of("cloudmarch")));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack pack = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(pack.gbufferError(), pack.gbufferError());
+            assertNull(request(pack, "cloudmarch"));
+            assertNotNull(request(pack, "cloudground"), "the other passes stay");
+            String deferred2 = pack.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
+                .orElseThrow().fragmentSource();
+            assertTrue(deferred2.contains("marchClouds("), "marched per pixel");
+            assertFalse(deferred2.contains("cloud_noise_sampler"), "from the 2D noise");
+        }
+    }
+
+    @Test
     void cumulusWithoutThePassUsesTheFlatNoisePath() throws Exception {
         // The pack asking for no pass (as when its request is refused at load): Cumulus from the 2D noise, per pixel.
         PackCompiler.CompiledPack pack = TestPacks.compileBuiltinWith(Map.of(),

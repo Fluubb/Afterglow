@@ -228,6 +228,15 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
      * 16, neither cleared each frame. Without any of the pack's images here the request goes quietly: the images are
      * warned about on their own.
      */
+    /** These passes without the requests named in refused (the device could not make them); quietly. */
+    public NativePasses withoutPasses(java.util.Set<String> refused) {
+        if (refused.isEmpty() || passes.stream().noneMatch(p -> refused.contains(p.name()))) {
+            return this;
+        }
+        return new NativePasses(taau, scale, sharpness, blockVolume, warnings,
+            passes.stream().filter(p -> !refused.contains(p.name())).toList());
+    }
+
     public NativePasses checkedAgainst(ImageDirectives images) {
         return checkedVolume(images).checkedPasses(images);
     }

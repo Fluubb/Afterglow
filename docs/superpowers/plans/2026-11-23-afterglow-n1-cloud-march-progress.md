@@ -87,8 +87,12 @@ The `-O0` build leaves all optimisation to the driver; whether that costs GPU ti
 this table should answer. A march measurably slower than the GLSL on a GPU is a finding to stop on (spec,
 anti-goals).
 
-## Narrowed from the spec
+## After the whole-branch review
 
-- A pass the device cannot make at load (pipeline creation fails after the pack compiled with
-  `AFTERGLOW_PASS_CLOUDMARCH`) behaves as a pass that fails while running: no Cumulus until a reload, with a chat
-  message. Only a pass refused in core (not asked for, or wrong image shapes) gets the 2D-noise fallback.
+- A pass the device cannot make at load now gets the spec's fallback too: PassRunner reports the passes it could
+  not make, and PackManager loads the pack again, once, with them refused (`LoadContext.refusedPasses`), so their
+  macros are not defined and the built-in pack's Cumulus comes from the 2D noise. Core's part is tested
+  (`BuiltinPackTest.aPassTheDeviceCannotMakeIsRefusedAndCumulusFallsBackToTheFlatNoise`); the reload itself needs the
+  game and is not exercised by any test.
+- The `-O0` build's cost on a GPU stays open (the table above). Dropping `exact` in `passes.properties` switches the
+  two entries back to `-O2`; there is no runtime switch.

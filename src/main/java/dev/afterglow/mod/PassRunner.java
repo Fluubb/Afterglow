@@ -800,6 +800,9 @@ public final class PassRunner implements AutoCloseable {
                 nativePasses.running(), dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade() - modulesBefore,
                 dev.afterglow.mod.vulkan.passes.SpirvPasses.modulesMade());
             noteNativePassFailures();
+            java.util.List<String> running = nativePasses.running();
+            passesNotMade = pack.nativePasses().passes().stream().map(dev.afterglow.core.NativePasses.PassRequest::name)
+                .filter(name -> !running.contains(name)).toList();
         } catch (PackException | RuntimeException e) {
             nativePassFailure = "The native passes are off: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             nativePassFailureNew = true;
@@ -808,7 +811,24 @@ public final class PassRunner implements AutoCloseable {
                 nativePasses.close();
                 nativePasses = null;
             }
+            passesNotMade = pack.nativePasses().passes().stream().map(dev.afterglow.core.NativePasses.PassRequest::name)
+                .toList();
         }
+    }
+
+    /**
+     * The native passes the pack asked for that could not be made when it was loaded (the device, a missing program):
+     * its programs were compiled with their macros defined, so PackManager loads it again with them refused.
+     */
+    private java.util.List<String> passesNotMade = java.util.List.of();
+
+    java.util.List<String> passesNotMade() {
+        return passesNotMade;
+    }
+
+    /** Why the native passes that are off are off, or null. */
+    String nativePassFailure() {
+        return nativePassFailure;
     }
 
     private static boolean nativeCapsLogged;

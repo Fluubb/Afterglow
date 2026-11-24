@@ -52,7 +52,8 @@ run `./gradlew syncPassFixtures` and commit the manifests under `core/src/test/r
 Slang passes build at `-O2`; an entry marked `exact` in `passes.properties` builds at `-O0`, because `-O2` rewrites
 float maths (division by a constant into a reciprocal multiply, reassociated constant products) and so cannot match
 GLSL to the bit (`-fp-mode precise` is no help: it adds `NoContraction` everywhere). The cloud march's entries are
-`exact`.
+`exact`. What `-O0` costs on a GPU (driver compile time at pack load, GPU time) is not measured: a gate before
+release; dropping `exact` from the two lines switches them back to `-O2`.
 For the device tests on a machine without a GPU: `apt-get install mesa-vulkan-drivers vulkan-validationlayers
 spirv-tools` (llvmpipe). `-PwithGlslHistogram` adds the GLSL histogram build to the jar for comparison.
 
@@ -274,8 +275,10 @@ writes the game's target; without `final` the result is copied. No measured fram
     hist{frameCounter & 1} from the other pair. Overworld only. Its own frame block (`CloudFrame`: everything the
     GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0` and
     `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D
-    noise, marched per pixel (`settings.glsl`); a pass that fails while running clears the march and history (no
-    Cumulus) until a reload, and says so in chat.
+    noise, marched per pixel (`settings.glsl`): when core refuses the request, and when the device cannot make the
+    pass at load (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses` — and says so
+    in chat; this reload is not exercised by any test). A pass that fails while running clears the march and history
+    (no Cumulus) until a reload, and says so in chat.
   - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
     (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
     stays empty.

@@ -94,7 +94,7 @@ public final class ShaderPackLoader {
                 warnings.add(e.getMessage() + "; the pack's images are ignored here");
             }
         }
-        nativePasses = nativePasses.checkedAgainst(images);
+        nativePasses = nativePasses.checkedAgainst(images).withoutPasses(context.refusedPasses());
         warnings.addAll(nativePasses.warnings());
 
         // The programs see AFTERGLOW_PASS_<NAME> for each pass that is kept, and AFTERGLOW_TAAU when the pack asks
@@ -107,7 +107,8 @@ public final class ShaderPackLoader {
         for (NativePasses.PassRequest request : nativePasses.passes()) {
             programMacros.put(PassCatalog.macro(request.name()), "");
         }
-        LoadContext programContext = new LoadContext(context.dimension(), context.optionOverrides(), programMacros);
+        LoadContext programContext = new LoadContext(context.dimension(), context.optionOverrides(), programMacros,
+            context.refusedPasses());
 
         // 3. Programs, each from the dimension folder when it has that file. Every program file that will be
         // wanted is read first, side by side: expanding its includes and evaluating its conditionals is most of
