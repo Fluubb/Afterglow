@@ -96,3 +96,17 @@ anti-goals).
   game and is not exercised by any test.
 - The `-O0` build's cost on a GPU stays open (the table above). Dropping `exact` in `passes.properties` switches the
   two entries back to `-O2`; there is no runtime switch.
+
+## After the merge: CI on Mesa 26.0.8 (2026-11-24)
+
+GitHub's `ubuntu-latest` moved to Ubuntu 26.04, which installs Mesa 26.0.8; the work above was proven on Mesa
+25.2.8. Under 26.0.8 `half-medium-thunder`, frame 3, texel (17, 14) gave the distance 214.72224 against the GLSL's
+214.71764 (0.002 %); every other texel of every case and frame stayed the same to the bit. Reproduced here under Mesa
+26.0.8 in an Ubuntu 26.04 root. Probes put the difference inside the Cumulus march's loop (the view direction and the
+dither are identical): the newer driver rounds a step of the slangc and glslang SPIR-V differently. The port is not
+wrong; identical bits across two compilers were a property of one driver.
+
+The comparison is now `DriverTolerance`: an image may differ in at most 3 texels, each channel within 0.1 % (1e-6
+near zero), and never in the distance images' 1e6 / -1 markers or a NaN. Tested on its own
+(`DriverToleranceTest`); the cloud march passes under Mesa 25.2.8 and 26.0.8, and Medium's light reads 3 → 4 still
+fails every Medium case.

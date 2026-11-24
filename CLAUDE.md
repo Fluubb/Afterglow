@@ -304,8 +304,11 @@ writes the game's target; without `final` the result is copied. No measured fram
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
 - **cloudmarch status:** built, and run on llvmpipe in `CloudMarchDeviceTest` against the pack's own
-  `deferred1_a`/`_b` (fixture copies compiled into a copy of the pack, as the mod compiles them): same bits in the
-  march (raw, rawd) and the history after every frame, over eight frames (still, moving, a 40-block jump), at every
+  `deferred1_a`/`_b` (fixture copies compiled into a copy of the pack, as the mod compiles them). On Mesa 25.2.8
+  the march (raw, rawd) and the history are the same to the bit; on Mesa 26.0.8 (GitHub's `ubuntu-latest`) one
+  distance in one texel of one case differs by 0.002 %, the driver rounding a step of the two compilers' SPIR-V
+  differently. So the test allows up to 3 texels an image within 0.1 % (`DriverTolerance`; never the 1e6/-1
+  markers): checked after every frame, over eight frames (still, moving, a 40-block jump), at every
   Cloud Resolution × Cloud Quality, with thunder, at dawn, mountain band on and off, with a NaN history texel and
   after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a GPU,
   or built on Windows/macOS; GPU time against the old GLSL not measured

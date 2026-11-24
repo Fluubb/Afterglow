@@ -233,39 +233,15 @@ class CloudMarchDeviceTest {
         }
     }
 
-    /** Fails with the first texel and the count where two images' bytes differ. */
+    /**
+     * Fails unless the native image is the GLSL's to the bit but for what DriverTolerance allows (a driver's
+     * rounding: at most three texels, each within 0.1 %); the message names the first texel at fault.
+     */
     static void assertSameBits(String what, ByteBuffer expected, ByteBuffer actual, int texelBytes, int width) {
-        assertEquals(expected.remaining(), actual.remaining(), what + ": sizes");
-        int differing = 0;
-        int first = -1;
-        for (int i = 0; i < expected.remaining(); i += texelBytes) {
-            for (int b = 0; b < texelBytes; b++) {
-                if (expected.get(i + b) != actual.get(i + b)) {
-                    differing++;
-                    if (first < 0) {
-                        first = i / texelBytes;
-                    }
-                    break;
-                }
-            }
+        String problem = DriverTolerance.problem(expected, actual, texelBytes);
+        if (problem != null) {
+            fail(what + ": " + problem + " (width " + width + ")");
         }
-        if (differing > 0) {
-            int t = first * texelBytes;
-            fail(what + ": " + differing + " texels differ, the first at (" + first % width + ", " + first / width
-                + "): GLSL " + describe(expected, t, texelBytes) + ", native " + describe(actual, t, texelBytes));
-        }
-    }
-
-    private static String describe(ByteBuffer b, int at, int texelBytes) {
-        ByteBuffer o = b.duplicate().order(ByteOrder.nativeOrder());
-        if (texelBytes == 4) {
-            return String.valueOf(o.getFloat(at));
-        }
-        StringBuilder sb = new StringBuilder("(");
-        for (int c = 0; c < 4; c++) {
-            sb.append(c == 0 ? "" : ", ").append(Float.float16ToFloat(o.getShort(at + c * 2)));
-        }
-        return sb.append(")").toString();
     }
 
     /** Compares the pair the history wrote at frame on both sides. */
