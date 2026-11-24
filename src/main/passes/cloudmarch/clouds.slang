@@ -21,11 +21,28 @@ float cloudTime()
     return frame.afterglowWorldSeconds;
 }
 
-// common.glsl cloudWind()
-float2 cloudWind()
+// common.glsl cloudWind(): worked out once per invocation (cloudFrameStart), since it depends on the frame alone;
+// windNow() is the original's body.
+float2 windNow()
 {
     float a = radians(frame.agClouds.z);
     return float2(cos(a), sin(a)) * 2.1 * frame.agClouds.y * cloudTime();
+}
+
+static float2 frameWind = float2(0.0);
+static float3 frameSkyLight = float3(0.0);
+
+// The values the march reads at every step that depend on the frame alone, worked out once before it: the same
+// computation, so the same bits, done once instead of at every step (the -O0 build hoists nothing).
+void cloudFrameStart()
+{
+    frameWind = windNow();
+    frameSkyLight = cloudSkyLightWith(skyAmbient());
+}
+
+float2 cloudWind()
+{
+    return frameWind;
 }
 
 // common.glsl shellHits()
@@ -111,10 +128,10 @@ float3 cloudSkyLightWith(float3 amb)
     return lerp(skyLight, float3(dot(skyLight, float3(0.2126, 0.7152, 0.0722))), 0.25 + 0.6 * goldenHour());
 }
 
-// common.glsl cloudSkyLight()
+// common.glsl cloudSkyLight(): cloudSkyLightWith(skyAmbient()), worked out once per invocation (cloudFrameStart).
 float3 cloudSkyLight()
 {
-    return cloudSkyLightWith(skyAmbient());
+    return frameSkyLight;
 }
 
 // common.glsl cloudAfterglow()

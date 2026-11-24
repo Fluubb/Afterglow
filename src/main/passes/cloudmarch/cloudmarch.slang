@@ -42,6 +42,7 @@ void march(uint3 id : SV_DispatchThreadID)
         return;
     }
     cloudPixel = cloudJitterPixel(texel);
+    cloudFrameStart();
     // The farthest thing in the block.
     int2 last = int2(cloudScreenSize()) - 1;
     float sceneDepth = 0.0;
