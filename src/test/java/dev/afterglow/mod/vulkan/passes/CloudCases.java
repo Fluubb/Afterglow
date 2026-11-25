@@ -41,13 +41,20 @@ final class CloudCases {
 
     /**
      * One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, the time of day (worldTime), Cumulus
-     * Distance, Far Horizon, and the clusters the keeper would have left in cloud_cluster_now_img.
+     * Distance, Far Horizon, the clusters the keeper would have left in cloud_cluster_now_img, and the camera's
+     * height at the start.
      */
     record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime, int distance,
-                boolean horizon, ClusterField clusters) {
-        /** At the pack's default distance, with the far surface and a mixed sky of clusters. */
+                boolean horizon, ClusterField clusters, float cameraY) {
+        /** At the pack's default distance, with the far surface and a mixed sky of clusters, the camera at y 100. */
         Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
-            this(name, resolution, quality, mountain, thunder, worldTime, 12000, true, ClusterField.MIXED);
+            this(name, resolution, quality, mountain, thunder, worldTime, 12000, true, ClusterField.MIXED, START.y);
+        }
+
+        /** A Half or Full case at noon with no mountain cloud, with its own clusters, distance, horizon and height. */
+        static Case at(String name, int resolution, int quality, ClusterField clusters, int distance, boolean horizon,
+                       float cameraY) {
+            return new Case(name, resolution, quality, 0f, 0f, 6000, distance, horizon, clusters, cameraY);
         }
 
         Map<String, String> options() {
@@ -77,7 +84,18 @@ final class CloudCases {
      */
     enum ClusterField {
         /** Empty cells, puffs and towers by a hash; towers over the camera's cell and the next one ahead (+x). */
-        MIXED;
+        MIXED,
+        /** As MIXED, with giants (size 20) three and five cells ahead, in view within 12000 blocks. */
+        GIANTS,
+        /** As GIANTS, with a giant over the camera's own cell. */
+        GIANT_OVERHEAD,
+        /** As GIANTS, then wholly different (another salt) from frame 4 on: the keeper reseeding after a jump. */
+        RESEEDED;
+
+        /** The frame from which the field is the reseeded one, or -1. */
+        int reseedAt() {
+            return this == RESEEDED ? 4 : -1;
+        }
 
         ByteBuffer texels(int salt) {
             int n = 64;
@@ -95,6 +113,16 @@ final class CloudCases {
 
         /** The cell dx, dz cells from the camera's. */
         float[] cell(int dx, int dz, int salt) {
+            float[] giant = {1f, 1f, 20f, 1f};
+            if (this == GIANT_OVERHEAD && dx == 0 && dz == 0) {
+                return giant;
+            }
+            if (this != MIXED && salt == 0 && ((dx == 3 && dz == 0) || (dx == 5 && dz == 1))) {
+                return giant;
+            }
+            if (this != MIXED && salt != 0 && ((dx == 4 && dz == -1) || (dx == 2 && dz == 0))) {
+                return giant;
+            }
             if (dz == 0 && (dx == 0 || dx == 1)) {
                 return new float[] {1f, 0.9f, 1.5f, 0.95f};
             }
@@ -130,6 +158,13 @@ final class CloudCases {
         cases.add(new Case("half-medium-thunder", 2, 2, 0f, 0.8f, 6000));
         cases.add(new Case("half-medium-dawn-no-mountain", 2, 2, 0f, 0f, 23500));
         cases.add(new Case("half-medium-dawn", 2, 2, 1f, 0f, 23500));
+        cases.add(Case.at("half-medium-noon-no-horizon", 2, 2, ClusterField.MIXED, 12000, false, START.y));
+        cases.add(Case.at("half-high-giants", 2, 3, ClusterField.GIANTS, 12000, true, START.y));
+        cases.add(Case.at("full-ultra-giants", 3, 4, ClusterField.GIANTS, 12000, true, START.y));
+        cases.add(Case.at("full-ultra-16000", 3, 4, ClusterField.GIANTS, 16000, true, START.y));
+        cases.add(Case.at("high-camera", 2, 3, ClusterField.GIANTS, 12000, true, 300f));
+        cases.add(Case.at("inside-giant", 2, 3, ClusterField.GIANT_OVERHEAD, 12000, true, 900f));
+        cases.add(Case.at("half-high-clusters-reseeded", 2, 3, ClusterField.RESEEDED, 12000, true, START.y));
         return cases;
     }
 
@@ -284,13 +319,14 @@ final class CloudCases {
         final List<PackComputeReference.Program> programs = new ArrayList<>();
         final long linear;
         int frameIndex;
-        final Vector3f camera = new Vector3f(START);
+        final Vector3f camera;
         float[] custom = new float[CustomUniforms.SLOTS * 4];
         FrameState state;
 
         private Run(VulkanHarness vulkan, Case c) throws Exception {
             this.vulkan = vulkan;
             this.c = c;
+            this.camera = new Vector3f(START.x, c.cameraY(), START.z);
             this.pack = PackComputeReference.compileBuiltinWithFixtures(c.options());
             PassDevice device = vulkan.passDevice(Set.of());
             for (ImageDirectives.Image image : pack.images().images()) {
@@ -392,6 +428,9 @@ final class CloudCases {
                     camera.z += 0.7f;
                 } else if (path == Path.JUMP && i == 0) {
                     camera.x += 40f;
+                }
+                if (frameIndex == c.clusters().reseedAt()) {
+                    clusters(c.clusters().texels(1));
                 }
                 state = frame(c, frameIndex, camera, previous);
                 custom = pack.customUniforms().evaluate(state);

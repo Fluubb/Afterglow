@@ -45,6 +45,11 @@
       "binding": 11,
       "name": "held",
       "kind": "sampled_texture"
+    },
+    {
+      "binding": 12,
+      "name": "clusters",
+      "kind": "sampled_texture"
     }
   ],
   "constants": [
@@ -62,6 +67,11 @@
       "id": 2,
       "name": "DISTANCE",
       "default": 4000
+    },
+    {
+      "id": 3,
+      "name": "HORIZON",
+      "default": 1
     }
   ],
   "pushConstantSize": 0,

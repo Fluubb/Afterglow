@@ -27,3 +27,53 @@ float3 hazeColorFromSky(float3 viewDir, float open, float3 rawSky)
     fog += airSunlight() * (0.3 + 2.0 * scatterPhase(dot(viewDir, normalize(frame.sunPosition)), 0.6)) * goldenHour() * open;
     return fog;
 }
+
+// fog.glsl hazeColorTo(viewDir, open)
+float3 hazeColorTo(float3 viewDir, float open)
+{
+    return hazeColorFromSky(viewDir, open, skyColor(viewDir));
+}
+
+// fog.glsl hazeColorTo(viewDir)
+float3 hazeColorTo(float3 viewDir)
+{
+    return hazeColorTo(viewDir, fogOpen(-1.0));
+}
+
+// fog.glsl HAZE_BASE, HAZE_HEIGHT, HAZE_FLOOR
+static const float HAZE_BASE = 63.0;
+static const float HAZE_HEIGHT = 56.0;
+static const float HAZE_FLOOR = 0.3;
+
+// fog.glsl hazeHeightShare()
+float hazeHeightShare(float3 worldRay)
+{
+    float y0 = max(frame.cameraPosition.y, HAZE_BASE);
+    float y1 = max(frame.cameraPosition.y + worldRay.y, HAZE_BASE);
+    float e0 = exp(-(y0 - HAZE_BASE) / HAZE_HEIGHT);
+    float e1 = exp(-(y1 - HAZE_BASE) / HAZE_HEIGHT);
+    float rise = y1 - y0;
+    float mean = abs(rise) < 0.01 ? e0 : HAZE_HEIGHT * (e0 - e1) / rise;
+    return lerp(HAZE_FLOOR, 1.0, mean);
+}
+
+// fog.glsl hazeAmountWorld() (the overworld's)
+float hazeAmountWorld(float3 viewPos, float3 worldRay, float d)
+{
+    float height = hazeHeightShare(worldRay);
+    float density = frame.agFogDensity.x * (0.0008 + 0.008 * frame.rainStrength) * (1.0 + 0.4 * frame.agHot.x - 0.3 * frame.agCold.x) * height
+        * frame.agFogMood.x;
+    float amount = 1.0 - exp(-d * density);
+    float awayFromSun = 1.0 - smoothstep(-0.2, 0.7, dot(viewPos / d, normalize(frame.sunPosition)));
+    float reach = d * 0.0055 * frame.agFogDensity.x * max(1.0, 192.0 / max(frame.far, 1.0)) * (1.0 + 0.4 * frame.agHot.x - 0.3 * frame.agCold.x)
+        * (1.0 - frame.agTwilight2.z * goldenHour() * awayFromSun) * sqrt(height * frame.agFogMood.x);
+    amount = max(amount, 1.0 - exp(-reach * reach));
+    return amount;
+}
+
+// fog.glsl fogAmountWorld()
+float fogAmountWorld(float3 viewPos, float3 worldRay, float d)
+{
+    float amount = hazeAmountWorld(viewPos, worldRay, d);
+    return max(amount, smoothstep(frame.far * 0.72, frame.far, length(worldRay.xz)));
+}

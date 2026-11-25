@@ -4,6 +4,7 @@
 import cloudmarch.frame;
 import cloudmarch.sky;
 import cloudmarch.fog;
+import cloudmarch.horizon;
 
 // common.glsl CLOUD_EARTH_RADIUS
 static const float CLOUD_EARTH_RADIUS = 60000.0;
@@ -87,7 +88,14 @@ float2 layerSpan(float eyeY, float dirY, float bottom, float top)
     float2 span;
     if (eyeY < bottom)
     {
-        if (dirY <= 0.0 || b.x < 0.0)
+        if (HORIZON)
+        {
+            if (b.x < 0.0 || (dirY <= 0.0 && horizonHit(eyeY, dirY, min(HORIZON_SEA, eyeY - 4.0)) >= 0.0))
+            {
+                return float2(-1.0);
+            }
+        }
+        else if (dirY <= 0.0 || b.x < 0.0)
         {
             return float2(-1.0);
         }
@@ -115,7 +123,7 @@ float2 layerSpan(float eyeY, float dirY, float bottom, float top)
 // common.glsl cloudSunLightAt()
 float3 cloudSunLightAt(float above)
 {
-    float h = sunHeight() + above * 0.00025;
+    float h = sunHeight() + min(above, 600.0) * 0.00025;
     float3 sunLight = float3(1.0, 0.88, 0.72) * frame.agSunTint.xyz * frame.agSunStrength.x * 2.6 * pow(sunTransmittance(h + 0.04), float3(0.8));
     sunLight *= lerp(float3(1.0), float3(1.12, 0.9, 0.95), goldenHour());
     return sunLight * smoothstep(-0.05, 0.02, h) + float3(0.05, 0.06, 0.09) * frame.agMoonStrength.x * smoothstep(0.04, 0.16, -sunHeight());
