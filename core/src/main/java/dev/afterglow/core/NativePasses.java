@@ -45,9 +45,9 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
     private static final String BLOCK_VOLUME = "afterglow.blockVolume";
     /** The cloud march's settings and the values each may take. */
     private static final Map<String, List<Integer>> CLOUD_MARCH_CONSTANTS = Map.of("resolution", List.of(1, 2, 3),
-        "quality", List.of(1, 2, 3, 4), "distance", List.of(1000, 2000, 3000, 4000, 6000, 8000));
+        "quality", List.of(1, 2, 3, 4), "distance", List.of(1000, 2000, 3000, 4000, 6000, 8000, 12000, 16000));
     private static final Map<String, Integer> CLOUD_MARCH_DEFAULTS = Map.of("RESOLUTION", 2, "QUALITY", 2,
-        "DISTANCE", 4000);
+        "DISTANCE", 12000);
 
     /**
      * The images the mod fills: cellsImage one r16ui texel per block, sectionsImage one r32ui texel per 16x16x16

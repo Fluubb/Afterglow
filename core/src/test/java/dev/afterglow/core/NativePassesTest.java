@@ -360,7 +360,7 @@ class NativePassesTest {
     void cloudMarchConstantsDefaultWhenOutOfRange() {
         NativePasses p = NativePasses.parse(CLOUD_MARCH, Map.of("CLOUD_RESOLUTION", "5", "CLOUD_QUALITY", "7",
             "CUMULUS_DISTANCE", "5000"));
-        assertEquals(Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 4000), p.passes().get(0).constants());
+        assertEquals(Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 12000), p.passes().get(0).constants());
         assertEquals(3, p.warnings().size(), p.warnings().toString());
         assertTrue(p.warnings().get(1).contains("cloudmarch.quality CLOUD_QUALITY is not one of 1 2 3 4; it is 2"), p.warnings().toString());
     }

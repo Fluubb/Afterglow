@@ -309,7 +309,7 @@ class BuiltinPackTest {
         assertNull(clusterPassSource(Map.of("CLOUDS", "4", "SHADOWS", "false")), "no shadow pass, no clusters");
         assertNull(clusterPassSource(Map.of("CLOUDS", "3")), "Blocky keeps none");
         for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
-            // There the pass is empty (no CLOUD_CLUSTERS), as the other Cumulus passes are: it must still compile.
+            // The root programs are compiled there too (and never run, with no shadow pass): they must still compile.
             compile(dimension, Map.of("CLOUDS", "4"));
         }
     }
@@ -573,6 +573,45 @@ class BuiltinPackTest {
             assertEquals(java.util.List.of(), pack.nativePasses().warnings(), profile);
             assertTrue(deferred2Source(options).contains("cloudsUpsampled("), profile + ": deferred2 reads the history");
         }
+    }
+
+    @Test
+    void theHighStretchIsGone() throws Exception {
+        // Giants need Cloud Quality 3 or more, which also makes the march adaptive, so a second stretch for the giants'
+        // layer above the low one (only without the adaptive march) could never be compiled. The file is read as
+        // written: a compiled source never holds an #if that cannot be taken.
+        String clouds = java.nio.file.Files.readString(PACK.resolve("shaders/lib/clouds.glsl"));
+        assertFalse(clouds.contains("cumulusLowTop(), cumulusLayerTop()"), "no span for the giants' layer alone");
+        assertFalse(clouds.contains("highFirst"), "one stretch, then none");
+    }
+
+    @Test
+    void cumulusDistanceReachesTheNativeMarch() throws Exception {
+        assertEquals(12000, request(compile(Map.of("CLOUDS", "4")), "cloudmarch").constants().get("DISTANCE"),
+            "the default distance");
+        assertEquals(16000,
+            request(compile(Map.of("CLOUDS", "4", "CUMULUS_DISTANCE", "16000")), "cloudmarch").constants().get("DISTANCE"));
+    }
+
+    @Test
+    void clustersAndHorizonFollowTheirConditions() throws Exception {
+        PackCompiler.CompiledPack cumulus = compile(Map.of("CLOUDS", "4"));
+        assertTrue(cumulus.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp3")), "the keeper");
+        for (String image : java.util.List.of("cloud_cluster_img", "cloud_cluster_kind_img", "cloud_cluster_now_img")) {
+            assertTrue(cumulus.images().images().stream().anyMatch(i -> i.name().equals(image)), image);
+        }
+        assertNull(clusterPassSource(Map.of("CLOUDS", "4", "SHADOWS", "false")), "no shadows, no keeper");
+        assertNull(clusterPassSource(Map.of("CLOUDS", "2")), "not for other styles");
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            // The root shadowcomp programs are compiled there too, but shadowcomp runs only after a shadow pass, and
+            // these dimensions have no shadow program: the keeper never runs.
+            assertNull(compile(dimension, Map.of("CLOUDS", "4")).shadowProgram(), dimension);
+        }
+        assertTrue(deferred2Source(Map.of("CLOUDS", "4")).contains("horizonCover("), "the far surface in the overworld");
+        assertFalse(deferred2Source(Map.of("CLOUDS", "4", "FAR_HORIZON", "false")).contains("horizonCover("),
+            "not with Far Horizon off");
+        compile("minecraft:the_nether", Map.of("CLOUDS", "4")).deferredPrograms().forEach(p ->
+            assertFalse(p.fragmentSource().contains("horizonCover("), "no far surface in the Nether: " + p.name()));
     }
 
     @Test
