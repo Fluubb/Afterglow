@@ -13,6 +13,8 @@ struct CloudFrame
     column_major float4x4 gbufferPreviousProjection;
 
     float4 agAirMix;
+    float4 agCloudMix;
+    float4 agCloudMix2;
     float4 agCloudTint;
     float4 agCloudWrap;
     float4 agClouds;
@@ -22,6 +24,7 @@ struct CloudFrame
     float4 agFogMood;
     float4 agFogTint;
     float4 agHot;
+    float4 agHumid;
     float4 agMoonStrength;
     float4 agMountain;
     float4 agMountainRange;
