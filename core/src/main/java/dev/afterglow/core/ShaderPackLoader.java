@@ -27,12 +27,12 @@ public final class ShaderPackLoader {
         // 1. Options: discovered from the untouched sources, then applied to every file read after this.
         files.setTransform(null);
         String shadersProperties = files.read("shaders/shaders.properties").orElse(null);
+        java.util.Set<String> sourcePaths = PackSources.paths(files);
         PackOptions options = PackOptions.read(files);
         PackOptions.Checked checked = options.check(context.optionOverrides());
         warnings.addAll(checked.rejected());
         Map<String, String> accepted = checked.accepted();
-        files.setTransform((path, text) -> path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh")
-            || path.endsWith(".csh") ? options.apply(text, accepted) : text);
+        files.setTransform((path, text) -> sourcePaths.contains(path) ? options.apply(text, accepted) : text);
 
         // 2. The folder for this dimension.
         String folder = DimensionFolders.parse(files.read("shaders/dimension.properties").orElse(null))
@@ -58,10 +58,8 @@ public final class ShaderPackLoader {
         Map<String, String> allMacros = new LinkedHashMap<>(context.macros());
         allMacros.putAll(options.macroValues(accepted));
         Map<String, String> sources = new LinkedHashMap<>();
-        for (String path : files.listFiles()) {
-            if (path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") || path.endsWith(".csh")) {
-                sources.put(path, files.read(path).orElse(""));
-            }
+        for (String path : sourcePaths) {
+            sources.put(path, files.read(path).orElse(""));
         }
         OptionKinds kinds = OptionKinds.parse(shadersProperties, options.options()).withoutMacroReaders(sources);
         warnings.addAll(kinds.warnings());

@@ -62,13 +62,24 @@ class GbufferSamplersTest {
 
     @Test
     void gbufferProgramsMaySampleNoiseOtherBuffersAndUnknownTextures(@TempDir Path tmp) throws Exception {
-        program(tmp, "gbuffers_terrain", fragment("02", "noisetex", "gaux2", "specular"));
+        program(tmp, "gbuffers_terrain", fragment("02", "noisetex", "gaux2", "mysterytex"));
         CompiledPack pack = compile(tmp);
         assertNull(pack.gbufferError());
         GbufferProgram terrain = pack.gbufferPrograms().get(0);
-        assertTrue(terrain.samplers().containsAll(java.util.List.of("noisetex", "gaux2", "specular")), terrain.samplers().toString());
+        assertTrue(terrain.samplers().containsAll(java.util.List.of("noisetex", "gaux2", "mysterytex")), terrain.samplers().toString());
         assertEquals(1, pack.warnings().size(), pack.warnings().toString());
-        assertTrue(pack.warnings().get(0).contains("specular") && pack.warnings().get(0).contains("gbuffers_terrain"));
+        assertTrue(pack.warnings().get(0).contains("mysterytex") && pack.warnings().get(0).contains("gbuffers_terrain"));
+    }
+
+    @Test
+    void theNormalAndSpecularMapsAreReadWithoutAWarning(@TempDir Path tmp) throws Exception {
+        // The game has neither map: `normals` reads as a flat surface and `specular` as black, as a resource pack
+        // without them gives.
+        program(tmp, "gbuffers_terrain", fragment("02", "normals", "specular"));
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertTrue(pack.gbufferPrograms().get(0).samplers().containsAll(java.util.List.of("normals", "specular")));
+        assertTrue(pack.warnings().isEmpty(), pack.warnings().toString());
     }
 
     @Test
@@ -78,9 +89,19 @@ class GbufferSamplersTest {
         // The same buffer under its legacy name: the check goes by buffer, not by name.
         program(b, "gbuffers_terrain", fragment("02", "gnormal"));
         assertRejected(b, "gnormal", "colour buffer 2");
-        // Buffer 0 is the game's own target, always attached.
-        program(c, "gbuffers_terrain", fragment("3", "colortex0"));
-        assertRejected(c, "colortex0", "colour buffer 0");
+        // Buffer 0 is not refused: `gcolor` and `colortex0` are the texture being drawn (next test).
+        program(c, "gbuffers_terrain", fragment("4", "gaux1"));
+        assertRejected(c, "gaux1", "colour buffer 4");
+    }
+
+    @Test
+    void colourBufferZeroInAGbufferProgramIsTheTextureBeingDrawn(@TempDir Path a, @TempDir Path b) throws Exception {
+        // The game's own target cannot be read while geometry is drawn into it: OptiFine and Iris give texture
+        // unit 0 under these names.
+        program(a, "gbuffers_terrain", fragment("3", "colortex0"));
+        assertEquals(java.util.List.of("Sampler0"), compile(a).gbufferPrograms().get(0).samplers());
+        program(b, "gbuffers_terrain", fragment("3", "gcolor"));
+        assertEquals(java.util.List.of("Sampler0"), compile(b).gbufferPrograms().get(0).samplers());
     }
 
     @Test

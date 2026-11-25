@@ -27,26 +27,56 @@ public final class GlslRewriter {
 
     private static final Pattern VERSION = Pattern.compile("^#\\s*version\\s+(\\d+)");
     private static final Pattern EXTENSION = Pattern.compile("^#\\s*extension\\b");
+    private static final Pattern DIRECTIVE_COMMENT = Pattern.compile("//[^\\n]*|/\\*.*?\\*/", Pattern.DOTALL);
+    private static final Pattern PACK_DEFINE = Pattern.compile("^#\\s*define\\s+(\\w+)");
     private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*");
     private static final Pattern FRAG_DATA = Pattern.compile("\\bgl_FragData\\s*\\[\\s*(\\d+)\\s*\\]");
     private static final Pattern OPAQUE_TYPE = Pattern.compile("^[iu]?(sampler|image)\\w*$");
     private static final Pattern VALUE_TYPE = Pattern.compile("^(float|int|uint|bool|[biu]?vec[234]|mat[234](x[234])?)$");
     private static final Set<String> PRECISION = Set.of("lowp", "mediump", "highp");
+    private static final Set<String> SCALAR = Set.of("float", "int", "uint", "bool");
     private static final Set<String> INTERPOLATION = Set.of("flat", "smooth", "noperspective", "centroid", "invariant");
     private static final Pattern ARRAY_SIZE = Pattern.compile("^\\[(\\d+)\\]$");
     /** The game compiles every shader as Vulkan GLSL, where stage inputs and outputs need explicit locations. */
     private static final String SEPARATE_OBJECTS = "#extension GL_ARB_separate_shader_objects : require";
+
+    /** gl_FogFragCoord: a value the vertex stage hands to the fragment stage, which Vulkan GLSL has no built-in for. */
+    private static final String FOG_COORD = "afterglow_FogFragCoord";
+
+    /**
+     * Built-in functions newer than the GLSL many packs are written in. A pack that defines one of these itself
+     * means its own wherever it calls the name; compiled as the newer GLSL the game needs, its definition would
+     * collide with the built-in, so the pack's is given a name of its own.
+     */
+    private static final Set<String> NEWER_BUILTINS = Set.of(
+        "round", "roundEven", "trunc", "modf", "isnan", "isinf", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh",
+        "inverse", "transpose", "determinant", "outerProduct", "fma", "frexp", "ldexp", "bitCount", "findLSB",
+        "findMSB", "bitfieldExtract", "bitfieldInsert", "bitfieldReverse", "floatBitsToInt", "floatBitsToUint",
+        "intBitsToFloat", "uintBitsToFloat", "packUnorm2x16", "unpackUnorm2x16", "packSnorm2x16", "unpackSnorm2x16",
+        "packUnorm4x8", "unpackUnorm4x8", "packSnorm4x8", "unpackSnorm4x8", "packHalf2x16", "unpackHalf2x16");
+    private static final String PACK_FUNCTION = "afterglow_pack_";
+    private static final Set<String> VANILLA_INPUTS = Set.of("Position", "Color", "UV0", "UV1", "UV2", "Normal");
 
     private static final Map<String, String> COMMON = Map.ofEntries(
         Map.entry("texture2D", "texture"), Map.entry("texture3D", "texture"), Map.entry("textureCube", "texture"),
         Map.entry("texture2DLod", "textureLod"), Map.entry("texture2DProj", "textureProj"),
         Map.entry("texture2DGrad", "textureGrad"), Map.entry("texture2DGradARB", "textureGrad"),
         Map.entry("shadow2D", "afterglow_shadow2D"), Map.entry("shadow2DLod", "afterglow_shadow2D"),
+        Map.entry("texelFetch2D", "texelFetch"), Map.entry("texelFetch3D", "texelFetch"),
+        Map.entry("texture3DLod", "textureLod"), Map.entry("textureCubeLod", "textureLod"),
+        Map.entry("texture2DProjLod", "textureProjLod"), Map.entry("texture2DLodOffset", "textureLodOffset"),
+        Map.entry("texture2DOffset", "textureOffset"),
+        // A keyword of Vulkan GLSL, and a name packs give a sampler parameter.
+        Map.entry("sampler", "afterglow_sampler"),
+        Map.entry("gl_FogFragCoord", FOG_COORD),
         Map.entry("gl_FragColor", "afterglow_out0"),
         Map.entry("gl_Fog", "afterglow_Fog"));
     /** Legacy names for vanilla's block atlas and lightmap samplers, used by gbuffer programs. */
     private static final Map<String, String> GBUFFER_SAMPLERS = Map.of(
-        "texture", "Sampler0", "gtexture", "Sampler0", "tex", "Sampler0", "lightmap", "Sampler2");
+        "texture", "Sampler0", "gtexture", "Sampler0", "tex", "Sampler0", "lightmap", "Sampler2",
+        // Colour buffer 0 cannot be read while geometry is drawn into it: under these names a geometry program
+        // gets texture unit 0, the texture being drawn, from OptiFine and from Iris.
+        "gcolor", "Sampler0", "colortex0", "Sampler0");
     private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in");
     private static final Map<String, String> VERTEX_ONLY = Map.ofEntries(
         Map.entry("varying", "out"), Map.entry("attribute", "in"),
@@ -118,6 +148,14 @@ public final class GlslRewriter {
         vec4 afterglow_shadow2D(sampler2D s, vec3 c, float lod) { return vec4(afterglow_shadowCompare(s, c)); }
         vec4 afterglow_shadowCompare(sampler2D s, vec2 c) { return texture(s, c); }
         vec4 afterglow_shadowCompareLod(sampler2D s, vec2 c, float lod) { return textureLod(s, c, lod); }
+        #if __VERSION__ >= 400
+        vec4 afterglow_shadowGather(sampler2D s, vec2 c, float ref) { return step(vec4(ref), textureGather(s, c, 0)); }
+        vec4 afterglow_shadowGather(sampler2D s, vec2 c, int component) {
+            return component == 0 ? textureGather(s, c, 0) : component == 1 ? textureGather(s, c, 1)
+                : component == 2 ? textureGather(s, c, 2) : textureGather(s, c, 3);
+        }
+        vec4 afterglow_shadowGather(sampler2D s, vec2 c) { return textureGather(s, c); }
+        #endif
         """;
     /**
      * Calls are matched by the name of their first argument, and a pack may use the same parameter name for a
@@ -129,7 +167,8 @@ public final class GlslRewriter {
         vec4 afterglow_shadowCompare(sampler2D s, vec2 c, float bias) { return texture(s, c, bias); }
         """;
     private static final Map<String, String> COMPARING_CALLS =
-        Map.of("texture", "afterglow_shadowCompare", "textureLod", "afterglow_shadowCompareLod");
+        Map.of("texture", "afterglow_shadowCompare", "textureLod", "afterglow_shadowCompareLod",
+            "textureGather", "afterglow_shadowGather");
     private static final Pattern SAMPLER_ALIAS = Pattern.compile("^#\\s*define\\s+(\\w+)\\s+(\\w+)\\s*$");
 
     public static final String DEFAULT_VERTEX = "#version 330\n" + SEPARATE_OBJECTS + "\n" + VERTEX_PRELUDE + """
@@ -351,6 +390,26 @@ public final class GlslRewriter {
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : stage == Stage.FRAGMENT ? FRAGMENT_ONLY : Map.of());
+        for (String name : packDefinedBuiltins(tokens)) {
+            renames.put(name, PACK_FUNCTION + name);
+        }
+        if (layout != null) {
+            // The game's vertex shaders name their inputs these; a pack's own variable of the same name moves aside.
+            // In both stages, so that a value passed between them keeps one name.
+            for (String name : VANILLA_INPUTS) {
+                renames.put(name, "afterglow_pack_" + name);
+            }
+        }
+        // The names the pack makes macros of: a uniform among them is read through a global, not a macro of ours.
+        Set<String> packMacros = new LinkedHashSet<>();
+        for (Token t : tokens) {
+            if (t.kind() == Kind.DIRECTIVE) {
+                Matcher define = PACK_DEFINE.matcher(t.text());
+                if (define.find()) {
+                    packMacros.add(define.group(1));
+                }
+            }
+        }
         if (layout != null && stage == Stage.FRAGMENT) {
             // Geometry is drawn into the game's depth buffer, whose convention may not be the one packs expect.
             renames.put("gl_FragCoord", "afterglow_FragCoord");
@@ -429,12 +488,31 @@ public final class GlslRewriter {
             }
         }
 
+        if (aliases != null && !aliases.isEmpty()) {
+            dropRepeatedSamplers(tokens);
+        }
         List<String[]> packInputs = new ArrayList<>();
         if (layout != null && stage == Stage.VERTEX) {
             declareAttributes(tokens, layout, packInputs);
         }
+        // The outputs a fragment stage declares itself, by their place in the program's draw buffers: {type, name}.
+        Map<Integer, String[]> ownOutputs = stage == Stage.FRAGMENT ? placeFragmentOutputs(tokens, outputLocations) : Map.of();
         Varyings varyings = stage == Stage.COMPUTE ? Varyings.NONE
             : locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
+        boolean fogCoord = false;
+        for (Token t : tokens) {
+            fogCoord |= (t.kind() == Kind.IDENT && t.text().equals(FOG_COORD))
+                || (t.kind() == Kind.DIRECTIVE && t.text().contains(FOG_COORD));
+        }
+        int fogLocation = -1;
+        if (fogCoord && stage == Stage.VERTEX) {
+            fogLocation = varyings.next();
+            Map<String, Integer> withFog = new LinkedHashMap<>(varyings.locations());
+            withFog.put(FOG_COORD, fogLocation);
+            varyings = new Varyings(Map.copyOf(withFog), fogLocation + 1);
+        } else if (fogCoord && upstream.locations().containsKey(FOG_COORD)) {
+            fogLocation = upstream.locations().get(FOG_COORD);
+        }
         // An entity-format vertex carries a code for entityId and blockEntityId: the vertex stage always hands it
         // on, after the pack's own varyings, and either stage reads the two uniforms from it.
         boolean carriesCode = layout != null && layout.kind().entityFormat() && !layout.ownDepth();
@@ -458,7 +536,8 @@ public final class GlslRewriter {
             if (t.kind() == Kind.IDENT) {
                 uses.merge(t.text(), 1, Integer::sum);
             } else if (t.kind() == Kind.DIRECTIVE) {
-                Matcher w = WORD.matcher(t.text());
+                // Not the words of a comment after it: packs list an option's values there, sampler names among them.
+                Matcher w = WORD.matcher(DIRECTIVE_COMMENT.matcher(t.text()).replaceAll(" "));
                 while (w.find()) {
                     uses.merge(w.group(), 1, Integer::sum);
                 }
@@ -494,7 +573,7 @@ public final class GlslRewriter {
                 }
                 if (end < tokens.size() && isPunct(tokens.get(end), ";")) {
                     rewriteUniform(tokens, i, end, uses, samplers, blockMembers, unknown, comparisonUniforms, customSlots, customMembers,
-                        codeSource, readsCode, images, packImages, stage == Stage.COMPUTE);
+                        codeSource, readsCode, images, packImages, stage == Stage.COMPUTE, packMacros);
                 }
             }
         }
@@ -543,6 +622,13 @@ public final class GlslRewriter {
         if (usesFog) {
             header.append(FOG_PRELUDE);
         }
+        if (fogCoord && stage != Stage.COMPUTE && fogLocation >= 0) {
+            header.append("layout(location = ").append(fogLocation).append(stage == Stage.VERTEX ? ") out" : ") in")
+                .append(" float ").append(FOG_COORD).append(";\n");
+        } else if (fogCoord) {
+            // Nothing upstream writes it.
+            header.append("float ").append(FOG_COORD).append(" = 0.0;\n");
+        }
         if (stage == Stage.VERTEX) {
             header.append(layout == null ? VERTEX_PRELUDE : layout.vertexPrelude());
             header.append(NO_OVERLAY);
@@ -570,7 +656,9 @@ public final class GlslRewriter {
                     .append(VertexLayout.CODE_VARYING).append(";\n").append(VertexLayout.ID_DECODE);
             }
             if (layout != null) {
-                outputs.add(0);
+                if (!ownOutputs.containsKey(0)) {
+                    outputs.add(0);
+                }
                 header.append(layout.fragmentPrelude());
                 // An expression, not a variable filled in by main: packs initialise globals from gl_FragCoord,
                 // and global initialisers run before main.
@@ -592,7 +680,7 @@ public final class GlslRewriter {
             }
         }
         if (uses.containsKey("afterglow_shadow2D") || uses.containsKey("afterglow_shadowCompare")
-                || uses.containsKey("afterglow_shadowCompareLod")) {
+                || uses.containsKey("afterglow_shadowCompareLod") || uses.containsKey("afterglow_shadowGather")) {
             header.append(SHADOW_HELPER);
             if (stage == Stage.FRAGMENT) {
                 header.append(SHADOW_HELPER_FRAGMENT);
@@ -601,7 +689,17 @@ public final class GlslRewriter {
         header.append("#line 1\n");
         String body = GlslLexer.join(tokens);
         if (layout != null && stage == Stage.FRAGMENT) {
-            body = body + (atlasCalls > 0 ? layout.atlasEpilogue() : "") + layout.fragmentEpilogue();
+            String ownFirst = "";
+            if (ownOutputs.containsKey(0)) {
+                // The alpha test after the pack's main reads the first output, whatever the pack calls it.
+                String[] first = ownOutputs.get(0);
+                ownFirst = switch (first[0]) {
+                    case "vec4" -> "\n#define afterglow_out0 " + first[1];
+                    case "vec3" -> "\n#define afterglow_out0 vec4(" + first[1] + ", 1.0)";
+                    default -> "\n#define AFTERGLOW_NO_ALPHA_TEST";
+                };
+            }
+            body = body + ownFirst + (atlasCalls > 0 ? layout.atlasEpilogue() : "") + layout.fragmentEpilogue();
         } else if (layout != null && layout.kind().isTerrain()) {
             StringBuilder wrapper = new StringBuilder("\nvoid main() {\n");
             if (fetch && usesNormal) {
@@ -622,6 +720,219 @@ public final class GlslRewriter {
                 .append(' ').append(RenderStage.NONE.ordinal()).append("\n#endif\n");
         }
         return new Result(header + body, List.copyOf(samplers), List.copyOf(unknown), usesBlock, varyings, fetch);
+    }
+
+    /**
+     * Two of a pack's names for one texture (tex and gcolor, say) have become two declarations of one sampler:
+     * every `uniform sampler2D NAME;` after the first of a name is taken out. Otherwise the second would be an
+     * error, and would make a sampler nothing reads look read.
+     */
+    private static void dropRepeatedSamplers(List<Token> tokens) {
+        Set<String> seen = new LinkedHashSet<>();
+        int depth = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                depth++;
+            } else if (isPunct(t, "}")) {
+                depth--;
+            }
+            if (depth != 0 || t.kind() != Kind.IDENT || !t.text().equals("uniform")) {
+                continue;
+            }
+            List<String> words = new ArrayList<>();
+            int end = i + 1;
+            boolean plain = true;
+            for (; end < tokens.size() && !isPunct(tokens.get(end), ";"); end++) {
+                Token d = tokens.get(end);
+                if (d.kind() == Kind.SPACE || d.kind() == Kind.COMMENT) {
+                    continue;
+                }
+                plain &= d.kind() == Kind.IDENT;
+                if (!PRECISION.contains(d.text())) {
+                    words.add(d.text());
+                }
+            }
+            if (!plain || end >= tokens.size() || words.size() != 2 || !words.get(0).equals("sampler2D")) {
+                continue;
+            }
+            if (seen.add(words.get(1))) {
+                continue;
+            }
+            StringBuilder original = new StringBuilder();
+            for (int j = i; j <= end; j++) {
+                original.append(tokens.get(j).text());
+            }
+            tokens.subList(i, end + 1).clear();
+            tokens.add(i, blank(original.toString()));
+        }
+    }
+
+    /** The newer built-in functions this source defines itself: `type name (` at global scope. */
+    private static Set<String> packDefinedBuiltins(List<Token> tokens) {
+        Set<String> found = new LinkedHashSet<>();
+        int braces = 0;
+        int parens = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                braces++;
+            } else if (isPunct(t, "}")) {
+                braces--;
+            } else if (isPunct(t, "(")) {
+                parens++;
+            } else if (isPunct(t, ")")) {
+                parens--;
+            }
+            if (braces != 0 || parens != 0 || t.kind() != Kind.IDENT || !NEWER_BUILTINS.contains(t.text())
+                    || !nextIsPunct(tokens, i, "(")) {
+                continue;
+            }
+            int before = previousCode(tokens, i);
+            if (before >= 0 && tokens.get(before).kind() == Kind.IDENT
+                    && (VALUE_TYPE.matcher(tokens.get(before).text()).matches() || tokens.get(before).text().equals("void"))) {
+                found.add(t.text());
+            }
+        }
+        return found;
+    }
+
+    private static final Pattern OUTPUT_LOCATION = Pattern.compile("\\blocation\\s*=\\s*(\\d+)");
+
+    /**
+     * A fragment stage's own outputs (`layout(location = N) out vec4 name;`, or `out vec4 name;`) are numbered by
+     * their place in the program's draw buffers. Each is moved to the attachment that draw buffer has in the pass,
+     * or becomes an ordinary global when the program has no such draw buffer. An output without a location takes
+     * the lowest one free, in the order they are declared. Returns {type, name} by draw buffer place.
+     */
+    private static Map<Integer, String[]> placeFragmentOutputs(List<Token> tokens, int[] outputLocations) {
+        record Declared(int start, int end, int place, String qualifiers, String type, String name, String suffix) {}
+        List<Declared> declared = new ArrayList<>();
+        int braces = 0;
+        int parens = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                braces++;
+            } else if (isPunct(t, "}")) {
+                braces--;
+            } else if (isPunct(t, "(")) {
+                parens++;
+            } else if (isPunct(t, ")")) {
+                parens--;
+            }
+            if (braces != 0 || parens != 0 || t.kind() != Kind.IDENT || !t.text().equals("out")) {
+                continue;
+            }
+            // Back over qualifiers and a layout(...) to the start of the statement.
+            int start = i;
+            int place = -1;
+            StringBuilder qualifiers = new StringBuilder();
+            boolean atStatementStart = true;
+            for (int j = previousCode(tokens, i); j >= 0; j = previousCode(tokens, j)) {
+                Token p = tokens.get(j);
+                if (p.kind() == Kind.IDENT && INTERPOLATION.contains(p.text())) {
+                    qualifiers.insert(0, p.text() + " ");
+                    start = j;
+                    continue;
+                }
+                if (isPunct(p, ")")) {
+                    int open = j - 1;
+                    while (open >= 0 && !isPunct(tokens.get(open), "(") && !isPunct(tokens.get(open), ";")) {
+                        open--;
+                    }
+                    int layoutAt = open < 0 ? -1 : previousCode(tokens, open);
+                    if (layoutAt >= 0 && tokens.get(layoutAt).text().equals("layout")) {
+                        StringBuilder inside = new StringBuilder();
+                        for (int k = open + 1; k < j; k++) {
+                            inside.append(tokens.get(k).text());
+                        }
+                        Matcher location = OUTPUT_LOCATION.matcher(inside);
+                        if (location.find()) {
+                            place = Integer.parseInt(location.group(1));
+                        }
+                        start = layoutAt;
+                        j = layoutAt;
+                        continue;
+                    }
+                }
+                atStatementStart = p.kind() == Kind.DIRECTIVE || isPunct(p, ";") || isPunct(p, "}");
+                break;
+            }
+            if (!atStatementStart) {
+                continue;
+            }
+            // [precision] type name[suffix] ;
+            String type = null;
+            String precision = "";
+            String name = null;
+            StringBuilder suffix = new StringBuilder();
+            int end = i + 1;
+            boolean simple = true;
+            for (; end < tokens.size() && simple && !isPunct(tokens.get(end), ";"); end++) {
+                Token d = tokens.get(end);
+                if (d.kind() == Kind.SPACE || d.kind() == Kind.COMMENT) {
+                    continue;
+                }
+                if (type == null) {
+                    simple = d.kind() == Kind.IDENT;
+                    if (PRECISION.contains(d.text())) {
+                        precision = d.text() + " ";
+                    } else {
+                        type = d.text();
+                    }
+                } else if (name == null) {
+                    simple = d.kind() == Kind.IDENT;
+                    name = d.text();
+                } else if (isPunct(d, "[") || isPunct(d, "]") || d.kind() == Kind.NUMBER) {
+                    suffix.append(d.text());
+                } else {
+                    simple = false;
+                }
+            }
+            if (!simple || name == null || end >= tokens.size()) {
+                continue;
+            }
+            declared.add(new Declared(start, end, place, qualifiers.toString(), precision + type, name, suffix.toString()));
+            i = end;
+        }
+        Set<Integer> taken = new TreeSet<>();
+        for (Declared d : declared) {
+            if (d.place() >= 0) {
+                taken.add(d.place());
+            }
+        }
+        Map<Integer, String[]> byPlace = new LinkedHashMap<>();
+        int free = 0;
+        // Last first, so that the earlier ones' token positions stay good.
+        int[] places = new int[declared.size()];
+        for (int k = 0; k < declared.size(); k++) {
+            int place = declared.get(k).place();
+            if (place < 0) {
+                while (taken.contains(free)) {
+                    free++;
+                }
+                place = free;
+                taken.add(place);
+            }
+            places[k] = place;
+        }
+        for (int k = declared.size() - 1; k >= 0; k--) {
+            Declared d = declared.get(k);
+            int place = places[k];
+            StringBuilder original = new StringBuilder();
+            for (int j = d.start(); j <= d.end(); j++) {
+                original.append(tokens.get(j).text());
+            }
+            String replacement = (place < outputLocations.length
+                ? "layout(location = " + outputLocations[place] + ") " + d.qualifiers() + "out " : "")
+                + d.type() + ' ' + d.name() + d.suffix() + ';';
+            tokens.subList(d.start(), d.end() + 1).clear();
+            tokens.add(d.start(), new Token(Kind.SPACE, replacement + blank(original.toString()).text()));
+            String bare = d.type().substring(d.type().lastIndexOf(' ') + 1);
+            byPlace.put(place, new String[] {d.suffix().isEmpty() ? bare : bare + "[]", d.name()});
+        }
+        return byPlace;
     }
 
     /**
@@ -1018,7 +1329,7 @@ public final class GlslRewriter {
                                        Set<String> comparisonUniforms, Map<String, Integer> customSlots,
                                        Map<String, String> customMembers, String codeSource, boolean[] readsCode,
                                        Map<String, ImageDirectives.Binding> images, boolean[] packImages,
-                                       boolean compute)
+                                       boolean compute, Set<String> packMacros)
             throws PackException {
         // Split the declaration into type and declarators, ignoring space and comments.
         String type = null;
@@ -1116,16 +1427,27 @@ public final class GlslRewriter {
                     tokens.add(start, new Token(Kind.SPACE, sb.toString().stripTrailing() + blank(original.toString()).text()));
                     return;
                 }
-                samplers.addAll(names);
-                return;
+                if (names.size() == 1 && samplers.contains(names.get(0))) {
+                    // Two of the pack's names for one texture (tex and gcolor, say) are one declaration here.
+                    replacement = "";
+                } else {
+                    samplers.addAll(names);
+                    return;
+                }
+            } else {
+                replacement = "";
             }
-            replacement = "";
         } else {
             StringBuilder sb = new StringBuilder();
             for (int k = 0; k < names.size(); k++) {
                 String name = names.get(k);
                 String suffix = suffixes.get(k);
-                if (suffix.isEmpty() && UniformLayout.STANDARD.has(name) && UniformLayout.STANDARD.readAsGlobal(name)) {
+                // A pack may declare a number as another kind than the block holds it as (an int it indexes an
+                // array with, say): it reads a global of the declared type, converted.
+                boolean converted = suffix.isEmpty() && UniformLayout.STANDARD.has(name) && SCALAR.contains(type)
+                    && SCALAR.contains(UniformLayout.STANDARD.glslType(name)) && !type.equals(UniformLayout.STANDARD.glslType(name));
+                if (suffix.isEmpty() && UniformLayout.STANDARD.has(name)
+                        && (converted || packMacros.contains(name) || UniformLayout.STANDARD.readAsGlobal(name))) {
                     String read = type + "(" + UniformLayout.MEMBER_PREFIX + name + ")";
                     customMembers.put(name, read);
                     sb.append(type).append(' ').append(name).append(" = ").append(read).append("; ");

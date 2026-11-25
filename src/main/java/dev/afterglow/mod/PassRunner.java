@@ -208,6 +208,10 @@ public final class PassRunner implements AutoCloseable {
     private GpuBuffer finalUniforms;
     private GpuTexture white;
     private GpuTextureView whiteView;
+    /** What `normals` reads: a normal map of a flat surface, as a resource pack without normal maps gives. */
+    private GpuTexture flatNormal;
+    private GpuTextureView flatNormalView;
+    private static final Vector4f FLAT_NORMAL = new Vector4f(0.5f, 0.5f, 1f, 1f);
     private static final Vector4f ONE = new Vector4f(1f, 1f, 1f, 1f);
     private GpuTexture black;
     private GpuTextureView blackView;
@@ -353,6 +357,9 @@ public final class PassRunner implements AutoCloseable {
         black = device.createTexture("afterglow black", TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
         blackView = device.createTextureView(black);
         device.createCommandEncoder().clearColorTexture(black, ZERO);
+        flatNormal = device.createTexture("afterglow flat normal", TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
+        flatNormalView = device.createTextureView(flatNormal);
+        device.createCommandEncoder().clearColorTexture(flatNormal, FLAT_NORMAL);
         white = device.createTexture("afterglow white", TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
         whiteView = device.createTextureView(white);
         device.createCommandEncoder().clearColorTexture(white, ONE);
@@ -1784,7 +1791,7 @@ public final class PassRunner implements AutoCloseable {
                 boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
                 pass.setUniform(sampler, shadowView(buffer), isDepth ? nearest : linear);
             } else {
-                pass.setUniform(sampler, blackView, nearest);
+                pass.setUniform(sampler, buffer == SamplerNames.NORMALS ? flatNormalView : blackView, nearest);
             }
         }
     }
@@ -1902,7 +1909,7 @@ public final class PassRunner implements AutoCloseable {
                 boolean isDepth = buffer == SamplerNames.SHADOW_DEPTH0 || buffer == SamplerNames.SHADOW_DEPTH1;
                 pass.setUniform(sampler, shadowView(buffer), isDepth ? nearest : linear);
             } else {
-                pass.setUniform(sampler, blackView, nearest);
+                pass.setUniform(sampler, buffer == SamplerNames.NORMALS ? flatNormalView : blackView, nearest);
             }
         }
     }
@@ -1981,6 +1988,8 @@ public final class PassRunner implements AutoCloseable {
         beginFragmentPipelines.clear();
         preparePipelines.clear();
         shadowcompPipelines.clear();
+        closeQuietly(flatNormalView);
+        closeQuietly(flatNormal);
         closeQuietly(whiteView);
         closeQuietly(white);
         closeQuietly(blackView);
