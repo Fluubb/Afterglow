@@ -7,6 +7,9 @@ uniform sampler2D depthtex0;
 #if CLOUDS >= 2
 #include "/lib/clouds.glsl"
 #endif
+#ifdef HORIZON
+#include "/lib/fog.glsl"
+#endif
 varying vec2 texcoord;
 
 // colortex5 keeps the picture as it is before the water is drawn: composite reads it for what shows through the
@@ -14,6 +17,18 @@ varying vec2 texcoord;
 /* DRAWBUFFERS:05 */
 void main() {
     vec3 color = texture2D(colortex0, texcoord).rgb;
+#ifdef HORIZON
+    // The far surface (lib/horizon.glsl), on the sky below its edge and under the clouds: it hides the sun, the moon
+    // and the stars as land does. Not from under water, where the sky is seen through the water's surface.
+    if (isEyeInWater == 0 && texture2D(depthtex0, texcoord).r >= 1.0) {
+        vec3 skyDir = normalize((gbufferProjectionInverse * vec4(texcoord * 2.0 - 1.0, 1.0, 1.0)).xyz);
+        vec3 skyWorldDir = mat3(gbufferModelViewInverse) * skyDir;
+        float cover = horizonCover(skyWorldDir);
+        if (cover > 0.0) {
+            color = mix(color, horizonColor(skyDir, skyWorldDir, hazeColorTo(skyDir)), cover);
+        }
+    }
+#endif
 #if CLOUDS >= 2
     float depth = texture2D(depthtex0, texcoord).r;
     if (depth >= 1.0) {

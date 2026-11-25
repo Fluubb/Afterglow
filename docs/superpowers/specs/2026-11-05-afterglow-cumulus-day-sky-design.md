@@ -183,3 +183,36 @@ look options are: `agCumulus`, `agClouds`). Ranges and steps: the builder's, in 
 
 The test world was regenerated after 2026-10-23: the old ground-level spots in `.superpowers/sdd/cl.sh` now land
 inside terrain; use spectator views (for example `tp @s -860 150 332`), and `spreadplayers` for a ground view.
+
+## Built (2026-11-13), seen in game only on a software renderer
+
+Plan: `docs/superpowers/plans/2026-11-13-afterglow-cumulus-clusters.md`. Code: `lib/clouds/clusters.glsl` (cells, rules,
+`clusterAt`), `shadowcomp8.csh` (keeps the clusters), `cumulusDensity` and `cumulusHeightIn` (draw from them), the four
+options (`agCloudMix`) and `agHumid`.
+
+- The pack compiles and the core suite passes with every Cloud Quality, Cloud Resolution, preset, with Shadows off,
+  and in the Nether and the End.
+- **Seen in game on llvmpipe (software Vulkan) at 854x480, High, by automatic screenshots only**, each about 100 s
+  after a fresh seeding: noon from below and from 2,500 blocks up; sunset facing west with Clear Sun 1; Near Clouds 0
+  with Far Clouds 2 from below and above. They show clusters with clear air between, a sky about as full under a
+  cluster as the commit before, the low sun clear and framed, and with Near Clouds 0 a clear hole round the player
+  with a bank beyond it.
+- **Not done:** anything over time (pops, lives playing out, the wind rule, flying to a tower, the history), the day's
+  arc at other hours, biomes, rain and thunder, mountains, reflections, and every cost measurement. The plan's steps
+  for those are still to do on a real graphics card.
+- Numbers changed from the plan after the first pictures, which showed an almost empty sky:
+  - the cluster's cover term is `-0.3 + smoothstep(0.1, 0.45, c) * (0.27 + 0.13 * c)` (was `-0.4 + 0.55 * c`): a
+    cluster is a patch of cloudy sky with a firm edge, not a tent that only shows at its peak;
+  - a cluster's cover at birth is 0.7 to 1 (was 0.5 to 1), and a try succeeds with chance `0.8 * amount` (was 0.55);
+  - Clear Sun only refuses births further than 1,500 blocks out (nearer clouds stand above a low sun), in a window
+    of 20 degrees times the option plus `atan(0.5 * cell / dist)` (was 30 and 0.7), and does not count a cluster's
+    last 15%. As first written it emptied a wide wedge of the sky, and most of it near the player, from noon on:
+    cluster lives (4 to 15 minutes) are a large part of a 20-minute day, so "ahead of time" is most of the day.
+- Differences from the plan: water reflections read the clusters too (they draw Cumulus through `cumulusDensity`, and
+  would otherwise show clouds that are not there); in rain the slow noise's towers come back with its cover, not the
+  cover alone. Each cluster carries a size for the giants design (`2026-11-13-afterglow-cumulus-giants-design.md`),
+  which nothing draws yet.
+- Known and left: late in the hundred days of the cloud clock a float holds it only to about a second, so lives (like
+  the wind already) move in steps of that size; the camera exactly on a cell border could, for a frame, place the
+  window one cell apart in the pass and in a reader. Some pictures on llvmpipe had a black rectangle over part of the
+  frame (one before Cumulus was switched on, one at sunset); what draws it is not known.

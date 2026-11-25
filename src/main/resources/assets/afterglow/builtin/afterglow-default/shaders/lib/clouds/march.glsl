@@ -16,8 +16,12 @@
 //   CLOUD_AFTERGLOW_SHADED  the afterglow dims through the cloud on its way from the sun, as sunlight does;
 //   CLOUD_SUN_BY_HEIGHT  the sun is seen higher up the cloud, so tall clouds keep the sunset longest;
 //   CLOUD_NEAR_CLEAR     no haze over clouds closer than a few hundred blocks, so near clouds stand out crisp;
+//   CLOUD_AIR            the air between the eye and the clouds dims them (warming far tops) and fills them with
+//                        the sky's own colour, most along rays near level (cloudAir), in place of cloudHaze;
 //   CLOUD_LIGHT_DETAIL_READS  how many of the first reads toward the sun see the cloud's full detail (default 0), so
-//                        one lobe shades the next.
+//                        one lobe shades the next;
+//   CLOUD_LIGHT_FAR_READS  how many more reads toward the sun go on across the whole cloud (none by default), and
+//   CLOUD_LIGHT_FAR_WEIGHT how much the cloud they find dims the light, against cloud close by.
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -85,6 +89,23 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
         tau += CLOUD_DENSITY(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
+#ifdef CLOUD_LIGHT_FAR_READS
+    // And on across the whole cloud, for clouds far wider than those reads reach: a few more, each over twice as far
+    // as the last, seeing only the cloud's broad mass. Without them a giant's far side and base are lit wherever
+    // the near reads happen to come out into a hollow. Light finds its way round and through so much cloud by many
+    // bounces, so this far mass dims it less, block for block, than the cloud close by (CLOUD_LIGHT_FAR_WEIGHT).
+    float mass = 0.0;
+    for (int i = 0; i < CLOUD_LIGHT_FAR_READS; i++) {
+        float at = last * 2.2;
+        mass += CLOUD_DENSITY(worldPos + toSun * at, 0.0, at - last) * (at - last);
+        last = at;
+    }
+    tau += mass * CLOUD_LIGHT_FAR_WEIGHT;
+#ifdef CUMULUS_DEEP_SHADE
+    // And beyond those, the giants the cluster map says stand in the way: a bank shades the bank behind it.
+    tau += cumulusMassToSun(worldPos, toSun, last) * CLOUD_LIGHT_FAR_WEIGHT * 0.5;
+#endif
+#endif
     return tau * CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength);
 }
 
@@ -110,8 +131,13 @@ vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     vec3 sun = cloudSunLight() * (1.0 - 0.7 * rainStrength);
 #endif
     return sun * energy * mix(1.0, powder, 0.6 * smoothstep(0.0, 0.6, tau)) * 0.9
-        // The sky lights the tops more than the bases.
+        // The sky lights the tops more than the bases, and the underside of a giant least: so much cloud stands
+        // round it that little of the sky is seen from there.
+#ifdef CUMULUS_DEEP_SHADE
+        + cloudSkyLight() * mix(mix(0.35, 0.18, cumulusGiantHere), 1.0, v) * (1.0 - 0.25 * rainStrength)
+#else
         + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)
+#endif
         // Light bounced up from the sunlit ground.
         + sun * 0.015 * (1.0 - v)
         // The afterglow burns on the bases.
@@ -132,6 +158,36 @@ vec3 cloudLightAt(vec3 viewDir, vec3 worldPos, vec3 toSun, float density) {
     return cloudLightThrough(viewDir, worldPos, density, cloudDepthToSun(worldPos, toSun));
 }
 
+#ifdef CLOUD_AIR
+// The air between the eye and a cloud d blocks away along dir (world; viewDir in view space), laid over the cloud's
+// premultiplied colour and cover (CLOUD_AIR), in place of cloudHaze. The air takes some of the cloud's light out on
+// the way, blue more than red, so far sunlit tops dim only a little and turn from white to cream; and it adds light
+// of its own, the colour of the sky behind the cloud, so the shaded sides fill with sky first and melt into it while
+// the tops still stand out. The air is thickest low down: a ray that runs near level passes through far more of it
+// than one that climbs, so a far cloud's base is taken long before its head. From high above the clouds the air is
+// thin, and the low air counts for less. Where there is a far surface (lib/horizon.glsl) for the bases to end on,
+// the low air is deeper still: a far giant's lowest part is nearly the horizon's colour, where without the surface
+// so much air would only make the whole cloud a pale ghost against open sky. The rate along climbing rays is the
+// same either way, so the crowns keep their light.
+vec3 cloudAir(vec3 premultiplied, float alpha, vec3 viewDir, vec3 dir, float d) {
+#ifdef HORIZON
+    float low = 1.0 + 5.0 * exp(-abs(dir.y) * 20.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+#else
+    float low = 1.0 + 2.0 * exp(-abs(dir.y) * 20.0) * exp(-max(cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+#endif
+    vec3 taken = 1.0 - exp(-d * 0.0003 * agFogDensity * (1.0 + 6.0 * rainStrength) * low * vec3(0.7, 0.9, 1.25));
+    // In rain the air is the haze's own grey, as for the other styles.
+    vec3 air = mix(skyColor(viewDir) * agSkyStrength, hazeColorTo(viewDir), rainStrength);
+#ifdef HORIZON
+    // Below level the air behind a cloud ends on the far surface: its colour there, so a base meets it unseen.
+    if (dir.y < 0.0) {
+        air = horizonColor(viewDir, dir, air);
+    }
+#endif
+    return premultiplied * (1.0 - taken) + air * alpha * taken;
+}
+#endif
+
 // How far along the march a read at u (0 at the start, 1 at the end) lies: steps grow with the distance, so the
 // cloud round the eye keeps its cells while far reads spread out.
 float marchDistance(float start, float len, float u) {
@@ -139,22 +195,87 @@ float marchDistance(float start, float len, float u) {
     return start + len * mix(u, u * u, curve);
 }
 
-// The clouds along a ray (view direction viewDir, world direction dir) between the distances in span, short of
-// sceneDistance: premultiplied colour with the haze laid over it, and cover in alpha.
-vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
-    float end = min(span.y, sceneDistance);
-    if (end <= span.x) {
-        return vec4(0.0);
+#ifdef CLOUD_ADAPTIVE
+// One stretch of the march, with steps that follow the clouds (CLOUD_ADAPTIVE): the clouds along a ray between the
+// distances in span, short of end, gathered into the light so far (color), how much still gets through (T) and the
+// distances' sum (distSum), front to back. Where there is cloud the reads are a fine stride apart: about what a pixel
+// spans there, and never less than 6 blocks, so the style draws every part of its shape a pixel can show, at any
+// distance. Through clear air the stride grows, up to four fine steps where a cloud could still be met, and far
+// further where the style says none can be (CLOUD_EMPTY); a read that finds cloud, or air that could hold it, after
+// such a stride goes back and comes on again finely, so no edge is met mid-stride. Which pixels a stride lands in
+// changes with the dither every frame, and the history blends them.
+void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float jitter, inout float T, inout vec3 color,
+               inout float distSum) {
+    end = min(span.y, end);
+    if (span.x < 0.0 || end <= span.x || T < 0.02) {
+        return;
+    }
+    // What one pixel spans a block away, and half as much again.
+    float pixel = 3.0 / (gbufferProjection[1][1] * viewHeight);
+    int budget = 5 * CLOUD_STEPS;
+    float t = span.x;
+    // Leaps are not taken again before here: where the last one was called back from.
+    float guard = -1.0;
+    float stride = max(6.0, t * pixel);
+    t += stride * jitter;
+    for (int i = 0; i < budget && t < end; i++) {
+        // The fine stride here; wider as the reads run out, so a long path is still marched to its end.
+        float fine = max(6.0, t * pixel) * (1.0 + 5.0 * smoothstep(0.5, 1.0, float(i) / float(budget)));
+        vec3 p = onCurvedSky(cameraPosition + dir * t);
+#ifdef CLOUD_EMPTY
+        if (CLOUD_EMPTY(p)) {
+            stride = t < guard ? min(max(stride, fine) * 1.4, 4.0 * fine) : min(max(stride, fine) * 2.0, 600.0);
+            t += stride;
+            continue;
+        }
+        if (stride > 4.5 * fine) {
+            // Out of the clear air in one long stride: back to where it began, and on at a pace that meets no
+            // cloud mid-stride.
+            guard = t;
+            t -= stride;
+            stride = 4.0 * fine;
+            t += stride;
+            continue;
+        }
+#endif
+        float density = CLOUD_DENSITY(p, CLOUD_DETAIL, fine);
+        if (density <= 0.0) {
+            stride = min(max(stride, fine) * 1.4, 4.0 * fine);
+            t += stride;
+            continue;
+        }
+        if (stride > 1.5 * fine) {
+            // Into a cloud in one stride: back, and in finely, so its edge is found to a fine stride.
+            t -= stride;
+            stride = fine;
+            t += stride * (0.5 + 0.5 * jitter);
+            continue;
+        }
+        float stepT = exp(-CLOUD_STYLE_SIGMA * (1.0 + 0.5 * rainStrength) * density * stride);
+        vec3 S = cloudLightAt(viewDir, p, toSun, density);
+        color += T * S * (1.0 - stepT);
+        distSum += t * T * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.02) {
+            break;
+        }
+        stride = fine;
+        t += stride;
+    }
+}
+#else
+// One stretch of the march: the clouds along a ray between the distances in span, short of end, gathered into the
+// light so far (color), how much still gets through (T) and the distances' sum (distSum), front to back.
+void marchSpan(vec3 viewDir, vec3 dir, vec3 toSun, vec2 span, float end, float jitter, inout float T, inout vec3 color,
+               inout float distSum) {
+    end = min(span.y, end);
+    if (span.x < 0.0 || end <= span.x || T < 0.02) {
+        return;
     }
     // Long paths through the layer (rays that graze it) get more steps, up to twice the level's.
     int n = int(min(2.0 * float(CLOUD_STEPS), max(float(CLOUD_STEPS), (end - span.x) / 24.0)));
     float len = end - span.x;
     float curve = len / max(span.x + len, 1.0);
-    float jitter = cloudDither();
-    vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    float T = 1.0;
-    vec3 color = vec3(0.0);
-    float distSum = 0.0;
     for (int i = 0; i < n; i++) {
         float u = (float(i) + jitter) / float(n);
         float t = marchDistance(span.x, len, u);
@@ -173,6 +294,21 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
             }
         }
     }
+}
+
+#endif
+
+// The clouds along a ray (view direction viewDir, world direction dir) between the distances in span and then those
+// in after (a second stretch further along the ray, or one with x below 0 for none), short of sceneDistance:
+// premultiplied colour with the haze laid over it, and cover in alpha.
+vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, vec2 after, float sceneDistance) {
+    float jitter = cloudDither();
+    vec3 toSun = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
+    float T = 1.0;
+    vec3 color = vec3(0.0);
+    float distSum = 0.0;
+    marchSpan(viewDir, dir, toSun, span, sceneDistance, jitter, T, color, distSum);
+    marchSpan(viewDir, dir, toSun, after, sceneDistance, jitter, T, color, distSum);
     float alpha = 1.0 - T;
     if (alpha <= 0.0) {
         return vec4(0.0);
@@ -190,14 +326,25 @@ vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
         return vec4(0.0);
     }
 #endif
+#ifdef CLOUD_AIR
+    vec3 seen = cloudAir(color * agCloudTint, alpha, viewDir, dir, d);
+#else
     vec3 seen = cloudHaze(color * agCloudTint, alpha, viewDir, d);
+#endif
 #ifdef CLOUD_NEAR_CLEAR
     seen = mix(color * agCloudTint, seen, smoothstep(150.0, 600.0, d));
 #endif
-#ifdef CLOUD_FAR_FADE
-    // Far clouds take on the colour of the sky behind them, so the horizon reads as deep air.
-    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.7 * smoothstep(0.35 * CLOUD_FAR, CLOUD_FAR, d));
+#if defined CLOUD_FAR_FADE && !defined CLOUD_AIR
+    // Far clouds take on a little of the colour of the sky behind them, so the horizon reads as deep air. Only a
+    // little, and only over the far half: the clouds that form far off are the ones meant to be seen, and the thin
+    // haze above has already softened them.
+    seen = mix(seen, skyColor(viewDir) * agSkyStrength * alpha, 0.35 * smoothstep(0.5 * CLOUD_FAR, CLOUD_FAR, d));
 #endif
     return vec4(seen, alpha);
+}
+
+// The clouds along a ray between the distances in span alone.
+vec4 marchClouds(vec3 viewDir, vec3 dir, vec2 span, float sceneDistance) {
+    return marchClouds(viewDir, dir, span, vec2(-1.0), sceneDistance);
 }
 #endif

@@ -22,11 +22,13 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define BLOOM
 #define BLOOM_LEVELS 6 // [4 5 6]
 #define AUTO_EXPOSURE
+// Far Horizon: the ground carried on beyond the loaded world (lib/horizon.glsl).
+#define FAR_HORIZON
 #define CLOUDS 3 // [0 1 2 3 4]
 // How finely the clouds with depth (Blocky, Cumulus) are drawn: 1 low, 2 medium, 3 high, 4 ultra.
 #define CLOUD_QUALITY 2 // [1 2 3 4]
 // How far out Cumulus clouds are drawn, in blocks.
-#define CUMULUS_DISTANCE 4000 // [1000 2000 3000 4000 6000 8000]
+#define CUMULUS_DISTANCE 12000 // [1000 2000 3000 4000 6000 8000 12000 16000]
 // The sun's shape: 1 square (a square core in soft square bands of glow), 2 vanilla+ (the game's own sun texture,
 // upright, with very wide square bands and a glint), 0 round.
 #define SUN_SHAPE 1 // [1 2 0]
@@ -42,6 +44,10 @@ const float sunPathRotation = -25.0; // [-40.0 -30.0 -25.0 -20.0 -10.0 0.0]
 #define LIGHT_RANGE 192 // [64 96 128 192]
 // Sharp shadows from block light (lib/blockshadows.glsl): how many of the nearest lights each surface traces.
 #define BLOCK_SHADOWS 4 // [0 2 4]
+// The far surface is drawn by deferred2, which runs where Afterglow draws the clouds, in the overworld.
+#if defined FAR_HORIZON && CLOUDS >= 2 && !defined NETHER && !defined END
+#define HORIZON
+#endif
 // The Nether and the End have no sun to cast shadows (their programs are switched off in shaders.properties).
 #if defined NETHER || defined END
 #undef SHADOWS
@@ -136,6 +142,16 @@ const int colortex0Format = R11F_G11F_B10F;
 #define TOWER_HEIGHT 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define CLOUD_TURBULENCE 1.0 // [0.0 0.25 0.5 1.0 1.5 2.0]
 #define CLOUD_WRAP 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// Cumulus clusters (lib/clouds/clusters.glsl): how many clouds form round the player and how many massive ones far
+// off, how much the time of day changes that mix, and how strongly clouds keep clear of the low sun.
+#define NEAR_CLOUDS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define FAR_CLOUDS 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define CLOUD_DAY_CYCLE 1.0 // [0.0 0.25 0.5 0.75 1.0]
+#define CLEAR_SUN 1.0 // [0.0 0.25 0.5 0.75 1.0]
+// How far round the player counts as near, in blocks (0: the render distance, at least 512), and how big the clouds
+// that form beyond it grow.
+#define NEAR_DISTANCE 1000 // [0 512 1000 1500 2000 3000 4000 6000]
+#define GIANT_SIZE 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define MOUNTAIN_CLOUDS 1.0 // [0.0 0.5 1.0 1.5 2.0]
 // Cumulus shapes come from a 3D noise volume shadowcomp1 bakes, where the pack's images and the shadow pass (which
 // runs the bake) are there and Afterglow runs its cloudmarch pass (AFTERGLOW_PASS_CLOUDMARCH), which marches them at
@@ -166,6 +182,11 @@ const int colortex0Format = R11F_G11F_B10F;
 // in the overworld's programs that march them (GLSL 430; water reads the clouds without a march).
 #if defined CUMULUS_NOISE_3D && !defined NETHER && !defined END && !defined CLOUDS_NO_MARCH
 #define CLOUD_GROUND
+#endif
+// Cumulus comes in clusters with lives of their own (lib/clouds/clusters.glsl) where the pack's images and the
+// shadow pass (after which shadowcomp3 keeps them) exist; elsewhere it is one field over the whole sky.
+#if defined IRIS_FEATURE_CUSTOM_IMAGES && defined SHADOWS && CLOUDS == 4 && !defined NETHER && !defined END
+#define CLOUD_CLUSTERS
 #endif
 #define CLOUD_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 #define CLOUD_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
