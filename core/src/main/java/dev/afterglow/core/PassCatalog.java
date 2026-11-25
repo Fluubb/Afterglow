@@ -57,7 +57,8 @@ public final class PassCatalog {
     public static List<String> inputs(String name) {
         return switch (name) {
             case CLOUD_GROUND -> List.of("ground", "held", "view");
-            case CLOUD_MARCH -> List.of("rawd", "hist0", "hist1", "histd0", "histd1", "noise", "smooth", "held");
+            case CLOUD_MARCH -> List.of("rawd", "hist0", "hist1", "histd0", "histd1", "noise", "smooth", "held",
+                "clusters");
             default -> List.of();
         };
     }
@@ -69,6 +70,9 @@ public final class PassCatalog {
 
     /** The size of the map the cloudground pass works on, each way. */
     public static final int CLOUD_GROUND_SIZE = 128;
+
+    /** The size of the Cumulus cluster window the cloud march reads, each way (the pack's CLUSTER_SIZE). */
+    public static final int CLOUD_CLUSTER_SIZE = 64;
 
     public static Set<String> names() {
         return NAMES;
@@ -148,6 +152,10 @@ public final class PassCatalog {
                 : "must be a 2D r32f image of " + CLOUD_GROUND_SIZE + " " + CLOUD_GROUND_SIZE;
             case "held" -> groundMap(image, ImageFormat.RGBA32F) && !image.clear() ? null
                 : "must be a 2D rgba32f image of " + CLOUD_GROUND_SIZE + " " + CLOUD_GROUND_SIZE + " that is not cleared";
+            // The Cumulus clusters as they are now, which the pack's keeper writes each frame (64 cells each way).
+            case "clusters" -> image.dimensions() == 2 && image.format() == ImageFormat.RGBA16F && !image.relative()
+                && image.width() == CLOUD_CLUSTER_SIZE && image.height() == CLOUD_CLUSTER_SIZE ? null
+                : "must be a 2D rgba16f image of " + CLOUD_CLUSTER_SIZE + " " + CLOUD_CLUSTER_SIZE;
             default -> "is not read by that pass";
         };
     }

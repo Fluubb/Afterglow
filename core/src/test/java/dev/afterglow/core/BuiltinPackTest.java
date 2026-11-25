@@ -568,7 +568,8 @@ class BuiltinPackTest {
             assertEquals("cloud_raw_img", march.outputImage(), profile);
             assertEquals(Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
                 "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
-                "smooth", "cloud_smooth_img", "held", "cloud_held_img"), march.inputs(), profile);
+                "smooth", "cloud_smooth_img", "held", "cloud_held_img", "clusters", "cloud_cluster_now_img"), march.inputs(),
+                profile);
             assertNull(pack.passComputePrograms().get("deferred1"), profile + ": deferred1_a and _b are gone");
             assertEquals(java.util.List.of(), pack.nativePasses().warnings(), profile);
             assertTrue(deferred2Source(options).contains("cloudsUpsampled("), profile + ": deferred2 reads the history");
@@ -591,6 +592,13 @@ class BuiltinPackTest {
             "the default distance");
         assertEquals(16000,
             request(compile(Map.of("CLOUDS", "4", "CUMULUS_DISTANCE", "16000")), "cloudmarch").constants().get("DISTANCE"));
+    }
+
+    @Test
+    void theFarHorizonReachesTheNativeMarch() throws Exception {
+        assertEquals(1, request(compile(Map.of("CLOUDS", "4")), "cloudmarch").constants().get("HORIZON"), "on by default");
+        assertEquals(0, request(compile(Map.of("CLOUDS", "4", "FAR_HORIZON", "false")), "cloudmarch").constants()
+            .get("HORIZON"), "Far Horizon off");
     }
 
     @Test

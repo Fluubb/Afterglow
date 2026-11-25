@@ -99,7 +99,8 @@ class CloudMarchDeviceTest {
         }
 
         static Map<String, Integer> constants(CloudCases.Case c) {
-            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", 4000);
+            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", c.distance(),
+                "HORIZON", c.horizon() ? 1 : 0);
         }
 
         Port(CloudCases.Run run, boolean march, Map<String, Integer> constants, Set<String> leaveOut) throws Exception {
@@ -114,7 +115,7 @@ class CloudMarchDeviceTest {
             for (String name : own) {
                 images.put(name, blank(run.images.get(name), "port " + name));
             }
-            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img")) {
+            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img", "cloud_cluster_now_img")) {
                 outputs.put(name, run.images.get(name));
             }
             outputs.putAll(images);
@@ -148,7 +149,8 @@ class CloudMarchDeviceTest {
             return new dev.afterglow.core.NativePasses.PassRequest("cloudmarch", "cloud_raw_img", constants,
                 Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
                     "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
-                    "smooth", "cloud_smooth_img", "held", "cloud_held_img"), "deferred1");
+                    "smooth", "cloud_smooth_img", "held", "cloud_held_img", "clusters", "cloud_cluster_now_img"),
+                "deferred1");
         }
 
         /** A zeroed image like another (format and size). */
@@ -352,19 +354,20 @@ class CloudMarchDeviceTest {
         }
     }
 
-    @Test
-    void aMissingImageTurnsThePassOff() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"cloud_histd1_img", "cloud_cluster_now_img"})
+    void aMissingImageTurnsThePassOff(String missing) throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");
         try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c); Port port = new Port(run, true)) {
             run.frames(2, CloudCases.Path.STILL, frame -> port.frame(frame));
             assertTrue(port.host.failures().isEmpty(), port.host.failures().toString());
             // The pack's image goes (as when it can no longer be made): the next frame turns the pass off.
-            port.outputs.remove("cloud_histd1_img");
+            port.outputs.remove(missing);
             run.frames(1, CloudCases.Path.STILL, frame -> port.frame(frame));
             assertEquals(List.of(), port.host.running());
             assertEquals(1, port.host.failures().size(), port.host.failures().toString());
             String failure = port.host.failures().get(0);
-            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains("cloud_histd1_img"), failure);
+            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains(missing), failure);
             for (String name : List.of("cloud_raw_img", "cloud_hist0_img", "cloud_hist1_img")) {
                 float[] texels = vulkan.read(port.images.get(name));
                 for (float t : texels) {
@@ -386,6 +389,27 @@ class CloudMarchDeviceTest {
                 assertEquals(List.of("cloudmarch"), second.host.running());
             }
             assertEquals(made, SpirvPasses.modulesMade(), "a preset change makes pipelines, no shader modules");
+        }
+    }
+
+    @Test
+    void aHorizonChangeMakesNoShaderModule() throws Exception {
+        dev.afterglow.core.PassManifest manifest = dev.afterglow.core.PassManifest.parse(
+            new String(ASSETS.read("cloudmarch/march.json"), java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(manifest.constants().stream().anyMatch(k -> k.name().equals("HORIZON")),
+            "the far surface is a specialisation constant of the march: " + manifest.constants());
+        CloudCases.Case c = CloudCases.find("half-medium-noon");
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            try (Port on = new Port(run, true, Port.constants(c), Set.of())) {
+                assertEquals(List.of("cloudmarch"), on.host.running());
+            }
+            int made = SpirvPasses.modulesMade();
+            Map<String, Integer> off = new java.util.HashMap<>(Port.constants(c));
+            off.put("HORIZON", 0);
+            try (Port second = new Port(run, true, off, Set.of())) {
+                assertEquals(List.of("cloudmarch"), second.host.running());
+            }
+            assertEquals(made, SpirvPasses.modulesMade(), "Far Horizon off makes a pipeline, no shader module");
         }
     }
 

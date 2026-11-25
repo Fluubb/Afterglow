@@ -39,14 +39,25 @@ final class CloudCases {
     static final float FAR_PLANE = 512f;
     static final Vector3f START = new Vector3f(0.5f, 100f, 0.5f);
 
-    /** One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, and the time of day (worldTime). */
-    record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
+    /**
+     * One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, the time of day (worldTime), Cumulus
+     * Distance, Far Horizon, and the clusters the keeper would have left in cloud_cluster_now_img.
+     */
+    record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime, int distance,
+                boolean horizon, ClusterField clusters) {
+        /** At the pack's default distance, with the far surface and a mixed sky of clusters. */
+        Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
+            this(name, resolution, quality, mountain, thunder, worldTime, 12000, true, ClusterField.MIXED);
+        }
+
         Map<String, String> options() {
             Map<String, String> o = new LinkedHashMap<>();
             o.put("CLOUDS", "4");
             o.put("CLOUD_RESOLUTION", String.valueOf(resolution));
             o.put("CLOUD_QUALITY", String.valueOf(quality));
             o.put("MOUNTAIN_CLOUDS", mountain == 0f ? "0.0" : "1.0");
+            o.put("CUMULUS_DISTANCE", String.valueOf(distance));
+            o.put("FAR_HORIZON", String.valueOf(horizon));
             // Not read by the clouds; off so the test makes none of their large images.
             o.put("COLORED_LIGHT", "0");
             o.put("REFLECTIONS", "0");
@@ -55,6 +66,52 @@ final class CloudCases {
 
         int step() {
             return resolution == 1 ? 4 : resolution == 3 ? 1 : 2;
+        }
+    }
+
+    /**
+     * The clusters as the pack's keeper (shadowcomp3) leaves them in cloud_cluster_now_img: rgba16f, 64 x 64, in the
+     * window's order (texel = cell - clusterBase(), the camera's cell at 32, 32). Per texel r towers, g cover,
+     * b size times towers, a the top's scale; an empty cell is (0, 0, 0, 1). Synthetic, and the same bytes on both
+     * sides: the keeper itself is not under test here.
+     */
+    enum ClusterField {
+        /** Empty cells, puffs and towers by a hash; towers over the camera's cell and the next one ahead (+x). */
+        MIXED;
+
+        ByteBuffer texels(int salt) {
+            int n = 64;
+            ByteBuffer out = ByteBuffer.allocate(n * n * 8).order(ByteOrder.nativeOrder());
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    float[] t = cell(i - n / 2, j - n / 2, salt);
+                    for (int c = 0; c < 4; c++) {
+                        out.putShort(((j * n + i) * 4 + c) * 2, Float.floatToFloat16(t[c]));
+                    }
+                }
+            }
+            return out;
+        }
+
+        /** The cell dx, dz cells from the camera's. */
+        float[] cell(int dx, int dz, int salt) {
+            if (dz == 0 && (dx == 0 || dx == 1)) {
+                return new float[] {1f, 0.9f, 1.5f, 0.95f};
+            }
+            float h = hash(dx, dz, salt);
+            if (h < 0.35f) {
+                return new float[] {0f, 0f, 0f, 1f};
+            }
+            if (h < 0.65f) {
+                return new float[] {0f, 0.55f + 0.45f * hash(dz, dx, salt + 1), 0f, 1f};
+            }
+            return new float[] {1f, 0.85f, 1.5f, 0.9f};
+        }
+
+        static float hash(int x, int z, int salt) {
+            int h = x * 374761393 + z * 668265263 + salt * 982451653;
+            h = (h ^ (h >>> 13)) * 1274126177;
+            return ((h ^ (h >>> 16)) & 0xffffff) / (float) 0x1000000;
         }
     }
 
@@ -257,6 +314,9 @@ final class CloudCases {
             noise = made[1];
             vulkan.upload(depth, depth());
             vulkan.upload(noise, noiseBytes);
+            if (images.containsKey("cloud_cluster_now_img")) {
+                clusters(c.clusters().texels(0));
+            }
             if (images.containsKey("cloud_smooth_img")) {
                 vulkan.upload(images.get("cloud_smooth_img"), smoothGround());
             }
@@ -272,6 +332,11 @@ final class CloudCases {
             uniforms = new PassBuffer(device, "uniforms", UniformLayout.STANDARD.size(), false, true);
             linear = vulkan.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
             state = frame(c, 0, camera, camera);
+        }
+
+        /** Puts the clusters as the keeper would leave them (rgba16f, 64 x 64) into the run's cluster image. */
+        void clusters(ByteBuffer texels) throws PackException {
+            vulkan.upload(images.get("cloud_cluster_now_img"), texels);
         }
 
         /** The pack's own programs: shadowcomp1 bakes the noise volume, then deferred1_a and deferred1_b each frame. */

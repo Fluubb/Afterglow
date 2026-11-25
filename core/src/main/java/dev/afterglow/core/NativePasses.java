@@ -47,7 +47,7 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
     private static final Map<String, List<Integer>> CLOUD_MARCH_CONSTANTS = Map.of("resolution", List.of(1, 2, 3),
         "quality", List.of(1, 2, 3, 4), "distance", List.of(1000, 2000, 3000, 4000, 6000, 8000, 12000, 16000));
     private static final Map<String, Integer> CLOUD_MARCH_DEFAULTS = Map.of("RESOLUTION", 2, "QUALITY", 2,
-        "DISTANCE", 12000);
+        "DISTANCE", 12000, "HORIZON", 0);
 
     /**
      * The images the mod fills: cellsImage one r16ui texel per block, sectionsImage one r32ui texel per 16x16x16
@@ -165,6 +165,9 @@ public record NativePasses(boolean taau, double scale, double sharpness, Optiona
                     } else {
                         constants.put("LEVELS", read.intValue());
                     }
+                } else if (name.equals(PassCatalog.CLOUD_MARCH) && key.equals("horizon")) {
+                    // The far surface (the pack's HORIZON): true or an option, as a pass's own switch is.
+                    constants.put("HORIZON", on(k.getValue(), macros) ? 1 : 0);
                 } else if (name.equals(PassCatalog.CLOUD_MARCH) && CLOUD_MARCH_CONSTANTS.containsKey(key)) {
                     Double read = number(k.getValue(), macros);
                     List<Integer> allowed = CLOUD_MARCH_CONSTANTS.get(key);
