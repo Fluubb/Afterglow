@@ -163,6 +163,10 @@ Unattended screenshots:
   the main pass.
 - `shadowcomp.fsh` (+ numbered) writes `shadowcolor0/1` (`DRAWBUFFERS:0`, `1`, `01`) and may read what it writes
   (sees the previous contents). Not run without a shadow program.
+- The built-in pack's `shadowcomp3.csh` keeps its Cumulus clusters (`lib/clouds/clusters.glsl`: 64x64 cells round
+  the camera, each with a birth and a life) in `cloud_cluster_img` / `_kind_img` and writes `cloud_cluster_now_img`,
+  which the cloud march and the GLSL clouds read. Only with images and the shadow pass (it runs after the shadow
+  pass); unit-tested only.
 - `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
   (images are recreated empty then — Iris runs them once only).
 - Compute: `shadowcomp*.csh` after shadow pass (then Afterglow's own `SHADOW`-stage native passes), `begin*.csh` at frame start, `deferredN_a..z.csh` /
@@ -269,16 +273,19 @@ writes the game's target; without `final` the result is copied. No measured fram
   - `afterglow.pass.cloudmarch=<on>`, `.before=<program>` (the built-in pack: `deferred1`), `.output=` and `.rawd=`
     (the march: 2D rgba16f / r32f, screen-relative at the Cloud Resolution scale 0.25/0.5/1.0), `.hist0=`, `.hist1=`,
     `.histd0=`, `.histd1=` (the history pairs, the same shapes, not cleared), `.noise=` (3D rgba8 129³, not cleared),
-    `.smooth=` (2D r32f 128 128), `.held=` (2D rgba32f 128 128, not cleared), `.resolution=` 1/2/3, `.quality=` 1–4,
-    `.distance=` 1000–8000 (specialisation constants). The built-in pack's Cumulus march and history (were its
-    `deferred1_a`/`deferred1_b`): one pixel of each block marched per frame into the raw images, then built up into
-    hist{frameCounter & 1} from the other pair. Overworld only. Its own frame block (`CloudFrame`: everything the
-    GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0` and
-    `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D
-    noise, marched per pixel (`settings.glsl`): when core refuses the request, and when the device cannot make the
-    pass at load (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses` — and says so
-    in chat; this reload is not exercised by any test). A pass that fails while running clears the march and history
-    (no Cumulus) until a reload, and says so in chat.
+    `.smooth=` (2D r32f 128 128), `.held=` (2D rgba32f 128 128, not cleared), `.clusters=` (2D rgba16f 64 64: the
+    Cumulus clusters as they are now, which the pack's `shadowcomp3` writes each frame), `.resolution=` 1/2/3,
+    `.quality=` 1–4, `.distance=` 1000–8000, 12000, 16000 (out of range: 12000), `.horizon=` (`true` or an option:
+    the far surface; the built-in pack's `FAR_HORIZON`; missing: off) (specialisation constants). From quality 3 the
+    march is adaptive and draws the giants, their shelves and deep shade. The built-in pack's Cumulus march and history
+    (were its `deferred1_a`/`deferred1_b`): one pixel of each block marched per frame into the raw images, then built up
+    into hist{frameCounter & 1} from the other pair. Overworld only. Its own frame block (`CloudFrame`: everything the
+    GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0` and `noisetex`
+    as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D noise, marched
+    per pixel (`settings.glsl`): when core refuses the request, and when the device cannot make the pass at load
+    (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses` — and says so in chat; this
+    reload is not exercised by any test). A pass that fails while running clears the march and history (no Cumulus)
+    until a reload, and says so in chat.
   - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
     (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
     stays empty.
@@ -313,6 +320,13 @@ writes the game's target; without `final` the result is copied. No measured fram
   after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a GPU,
   or built on Windows/macOS; GPU time against the old GLSL not measured
   (`docs/superpowers/plans/2026-11-23-afterglow-n1-cloud-march-progress.md`).
+  Since the clusters, giants, shelves, deep shade, the air and the far surface were ported (N2): both sides read a
+  synthetic cluster field (`CloudCases.ClusterField`; the keeper is not under test there), at Cumulus Distance 12000,
+  with cases for no far surface, giants at High and Ultra, 16000 blocks, a camera at y 300 and inside a giant, and a
+  field replaced mid-run. On Mesa 25.2.8, 31 of 32 cases are the same to the bit over all eight frames; one is not
+  and the test **fails**: `half-medium-thunder` after the jump, one texel's distance 0.33 % off (colour about 0.1 %),
+  Medium only, cause not found (`docs/superpowers/plans/2026-11-25-afterglow-n2-progress.md`). Mutations of the shelf
+  reach, the far light weight and the horizon's sea level each fail several cases.
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
   Windows/macOS. GPU time against the old GLSL programs not measured
