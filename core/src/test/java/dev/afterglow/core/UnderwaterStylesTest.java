@@ -144,4 +144,16 @@ class UnderwaterStylesTest {
             assertTrue(motes.contains(control), "motes read " + control);
         }
     }
+
+    @Test
+    void theWaterReadsItsMedium() throws Exception {
+        String source = composite3Source(Map.of());
+        for (String control : List.of("agUnderMedium.x", "agUnderMedium.y", "agUnderMedium.z", "* agUnderTint")) {
+            assertTrue(source.contains(control), "the water under the eye reads " + control);
+        }
+        String water = BuiltinPackTest.compile(Map.of()).gbufferPrograms().stream()
+            .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
+        assertTrue(function(water, "vec3 underwaterColor(").contains("agUnderTint"),
+            "the water's underside takes the same tint as the haze");
+    }
 }
