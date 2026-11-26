@@ -102,4 +102,38 @@ class UnderwaterStylesTest {
         assertTrue(uniforms.slots().size() <= CustomUniforms.SLOTS, uniforms.slots().size() + " slots");
         assertEquals(List.of(), uniforms.warnings());
     }
+
+    static String composite3Source(Map<String, String> options) throws Exception {
+        return BuiltinPackTest.compile(options).programs().stream().filter(p -> p.name().equals("composite3"))
+            .findFirst().orElseThrow().fragmentSource();
+    }
+
+    /** The body of a function in a source, from its signature to its closing brace at the start of a line. */
+    static String function(String source, String signature) {
+        int start = source.indexOf(signature);
+        assertTrue(start >= 0, signature + " is in the source");
+        return source.substring(start, source.indexOf("\n}\n", start) + 3);
+    }
+
+    @Test
+    void shaftsReadTheirControls() throws Exception {
+        String source = composite3Source(Map.of());
+        for (String control : List.of("agUnderShafts.y", "agUnderShafts.z", "agUnderShafts.w", "agUnderLook.y")) {
+            assertTrue(source.contains(control), "shafts read " + control);
+        }
+        assertTrue(source.contains("shaftEdge("), "shaft edges can be softened");
+    }
+
+    @Test
+    void crispShaftsKeepTheExactStretch() throws Exception {
+        String source = composite3Source(Map.of());
+        assertTrue(function(source, "float shaftEdge(").contains("feather <= 0.0"), "a hard edge without feather");
+        assertTrue(function(source, "float shaftsAlong(").contains("feather > 0.0 ? 8 : 4"),
+            "four samples a stretch for crisp shafts, as before");
+    }
+
+    @Test
+    void shaftSizeIsClampedToTheCell() throws Exception {
+        assertTrue(composite3Source(Map.of()).contains("min(size * agUnderShafts.x, vec2(SHAFT_CELL))"));
+    }
 }
