@@ -69,7 +69,7 @@ like the finest wear, so no sparkle at distance):
                anvil: smoothstep(0.7, 0.95, h) * towers * thunderStrength — sheared storm tops,
                downwind: clamp((upwind - billows) * 8.0, 0, 1) — the trailing side,
                thin sky: 1 - smoothstep(-0.2, 0.1, field.y) — dying puffs where the sky is clearing)`,
-   capped at 1. `upwind` is one more `cumulusBase` read at `(p - windAxes * 0.5 * body) / body`, done only inside the
+   capped at 1. `upwind` is one more `cumulusBase` read at `(p + cumulusUpwind() * 0.5 * body) / body` (built: +axes is upwind, since the field is read at worldPos + wind and the clouds move along −axes), done only inside the
    edge band. Fibres then carve and extend the edge:
    `density = clamp(density + (fibre - 0.5) * 1.2 * fray, 0.0, 1.0)`.
    The rounded heads of fair-weather puffs (mid `h`, upwind side, full sky) keep `where ≈ 0`: cauliflower stays.
