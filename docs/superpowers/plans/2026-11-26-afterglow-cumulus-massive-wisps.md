@@ -38,7 +38,7 @@ to the clouds in a lot of senses, around some edges where it makes sense, solo w
 | Puff depth in `cumulusTop` / `cumulusLayerTop` | 40 × `agClouds.w` | **56** × `agClouds.w` |
 | Tower height in `cumulusTop` / `cumulusLayerTop` | 150 × `agCumulus.z` | **190** × `agCumulus.z` |
 | Top-variation noise scale (`cumulusTop`) | 1500 × `agCumulus.x` | **2250** × `agCumulus.x` |
-| Shape warp (`cumulusDensity`) | `p.xz / 2048`, × 30 | `p.xz / 3072`, × **45** |
+| Shape warp (`cumulusDensity`) | `p.xz / 2048`, × 30 | `p.xz / 4096`, × **60** (planned /3072 ×45: one rawd texel then differed 0.15 % between the GLSL and Slang copies on llvmpipe; 4096/60 keeps the ratio) |
 | `cumulusField` scale (where clouds gather) | 32000 | unchanged |
 | Mountain low cloud (`mountain.glsl`: `cumulusFeature() / 3.0`) | 32 × `agCumulus.x` | unchanged: write `32.0 * agCumulus.x` there |
 
@@ -172,7 +172,7 @@ changing the noise bake.
 - [ ] **Step 2: Run** `./gradlew :core:test --tests '*BuiltinPackTest*'` — expect FAIL.
 - [ ] **Step 3: Implement** the "Massive" table in both files: `p / feature` and `puffFade` → body; tower column
   `4.0 * feature` → `4.0 * body`; `q = (…) / grain`; the bump loop's `size * feature` → `size * grain`; the wear's two
-  fades → grain; `cumulusTop`/`cumulusLayerTop` constants; vary 2250; warp `/3072`, `* 45.0`. Update each comment that
+  fades → grain; `cumulusTop`/`cumulusLayerTop` constants; vary 2250; warp `/4096`, `* 60.0`. Update each comment that
   states a size in blocks (e.g. "96", "768 blocks at Cumulus Size 1" in the volume comment → in grain units the tile is
   8 × 80 = 640 blocks for the wear, 8 × 144 = 1152 for the billows). Then `./gradlew syncPassFixtures`.
 - [ ] **Step 4: Run** `./gradlew :core:test` then `./gradlew test --tests '*CloudMarchDeviceTest*'` (llvmpipe; install
