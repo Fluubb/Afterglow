@@ -5,6 +5,12 @@
 #include "/lib/clouds/common.glsl"
 #include "/lib/clouds/ground.glsl"
 #include "/lib/clouds/clusters.glsl"
+// A value no driver may compute other than as written (no regrouping, no fused multiply-add): precise, in a program
+// that defines CUMULUS_PRECISE as that before including this (GLSL 4.00 up: the fragment programs are older and go
+// without; the march's GLSL reference in Afterglow's tests defines it).
+#ifndef CUMULUS_PRECISE
+#define CUMULUS_PRECISE
+#endif
 // Cumulus clouds: small fair-weather puffs, and here and there great towers rising a hundred blocks and more, their
 // heads rounded and their edges worn into billows. They come in clusters, each with a place in the world and a life
 // of its own (lib/clouds/clusters.glsl): which parts of the sky hold puffs, which towers and which nothing is read
@@ -461,8 +467,12 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // The wind blows harder aloft: the shapes lean downwind as they rise, a block for every three or so up at Cloud
     // Speed 1, so tall heads stand ahead of their bases.
     p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (shapeY - cloudAltitude());
-    // A slow warp that changes with the boiling, so the shapes do not only slide.
-    vec2 warp = texture2D(noisetex, p.xz / 2048.0 + cumulusTime() * 0.0004).rg - 0.5;
+    // A slow warp that changes with the boiling, so the shapes do not only slide. Its coordinate is precise: a
+    // driver free to regroup the multiplies (the constant first) can land it a float step away, and a filtered read
+    // on the edge of a weight's rounding then moves the shapes (found by CloudMarchDeviceTest; the native copy reads
+    // it so too).
+    CUMULUS_PRECISE vec2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
+    vec2 warp = texture2D(noisetex, warpAt).rg - 0.5;
     p.xz += warp * 30.0;
     float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
     float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
@@ -573,7 +583,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         float feature = cumulusFeature();
         vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
         p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (worldPos.y - cloudAltitude());
-        vec2 warp = texture2D(noisetex, p.xz / 2048.0 + cumulusTime() * 0.0004).rg - 0.5;
+        CUMULUS_PRECISE vec2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
+        vec2 warp = texture2D(noisetex, warpAt).rg - 0.5;
         p.xz += warp * 30.0;
         billows = mix(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
                       smoothstep(0.25, 0.5, stepSize / feature));

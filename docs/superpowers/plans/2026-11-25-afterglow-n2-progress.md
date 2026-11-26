@@ -32,15 +32,25 @@ session's branch, not on `main`.
 
 ## Open
 
-1. **`half-medium-thunder` fails.** Frame 7 (after the 40-block jump), low-resolution texel (1, 19): distance
-   201.578 (GLSL) against 200.916 (native), 0.33 %; alpha 0.99512 against 0.99561 and blue 0.10596 against 0.10583
-   (about 0.1 %). Every other texel of every frame of every case is the same to the bit. Found by varying inputs
-   only: it happens at Medium only (Low and High are identical), with or without the far surface, at Cumulus
-   Distance 4000, 8000, 12000 and 16000 alike. Ruled out: Slang's `lerp` (it is `FMix`, as glslang's `mix`), the
-   cluster read's level of detail (the same with `textureLod` in the GLSL), and the march's step count changing with
-   the new default distance. Not found: the cause. Medium is the only quality with full detail (wear) and the even
-   march; thunder changes the cover, the tops and the boil. `DriverTolerance` (3 texels within 0.1 %) was **not**
-   widened. Before this lands on `main` either the cause is found or the user decides what the test should allow.
+1. ~~**`half-medium-thunder` fails.**~~ **Found and fixed (2026-11-26).** Traced by having both sides write their
+   values for the failing texel (frame 7, texel (1, 19)) into the march's output, read after read. The first value
+   that differs is the wind warp's coordinate in `cumulusBody`, `p.xz / 2048.0 + cumulusTime() * 0.0004`: the
+   inputs are the same bits, but `cumulusTime() * 0.0004` is `0x3fae2413` natively (the correctly rounded product)
+   and `0x3fae2414` in the GLSL, which is `(cloudTime * agCumulus.w) * (3.4 * 0.0004)`: Mesa regrouped the GLSL's
+   multiplies (allowed for anything not `precise`) and not the Slang's, though both SPIR-V modules have the same
+   operations in the same order (no optimiser on either). Marked `precise` in the GLSL, the product is `0x3fae2413`.
+   That coordinate's fraction lies on a rounding edge of llvmpipe's 8-bit filter weight (x 256 = 101.5), so the warp
+   read moved by 1/255 and the shapes by 0.12 blocks: density 0.0906 against 0.1127 at the march's second read, and
+   0.33 % in the distance. Thunder is in it through `cumulusTime()`'s `(1 + rain + 2 thunder)`; Medium's even march
+   happens to put a read there. **Fix:** the warp's coordinate is `precise` on both sides (`cumulus.glsl` and
+   `cumulus.slang`, the body and the shelves' billows). In the GLSL it is the macro `CUMULUS_PRECISE`, empty unless
+   the program defines it, because the pack's fragment programs are compiled as GLSL 3.30 (no `precise`) and
+   Afterglow's preprocessor has no `__VERSION__`; the test's reference `deferred1_a.csh` defines it. Since then on
+   Mesa 25.2.8: all 32 `CloudMarchDeviceTest` tests pass, `DriverTolerance` unchanged; with the allowance set to 0,
+   31 of 32 march cases are the same to the bit, and `half-medium-noon-no-mountain` has one texel within 0.1 % at
+   frame 3. That case was the same before the fix (so "31 of 32 the same to the bit" above was not quite right: it
+   was 30, one within the allowance and one failing). Its cause was not looked for. `./gradlew check` (with
+   `spirv-val`): 834 tests, 0 failures. Not run on Mesa 26.0.8 (CI's driver) yet.
 2. **Not seen in the game.** The branch's GLSL version was seen in six pictures on llvmpipe only (its spec,
    `2026-11-14-afterglow-far-cloud-weight-design.md`, "Seen in game"), with faults it left open: the loaded land ends
    in a light rim from above, the far surface reads as fog rather than land, and stars show below the horizon at

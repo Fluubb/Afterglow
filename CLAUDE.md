@@ -323,10 +323,14 @@ writes the game's target; without `final` the result is copied. No measured fram
   Since the clusters, giants, shelves, deep shade, the air and the far surface were ported (N2): both sides read a
   synthetic cluster field (`CloudCases.ClusterField`; the keeper is not under test there), at Cumulus Distance 12000,
   with cases for no far surface, giants at High and Ultra, 16000 blocks, a camera at y 300 and inside a giant, and a
-  field replaced mid-run. On Mesa 25.2.8, 31 of 32 cases are the same to the bit over all eight frames; one is not
-  and the test **fails**: `half-medium-thunder` after the jump, one texel's distance 0.33 % off (colour about 0.1 %),
-  Medium only, cause not found (`docs/superpowers/plans/2026-11-25-afterglow-n2-progress.md`). Mutations of the shelf
-  reach, the far light weight and the horizon's sea level each fail several cases.
+  field replaced mid-run. On Mesa 25.2.8 the test passes: 31 of 32 cases are the same to the bit over all eight
+  frames, and `half-medium-noon-no-mountain` has one texel within 0.1 % at frame 3 (cause not looked for). Mutations
+  of the shelf reach, the far light weight and the horizon's sea level each fail several cases.
+  The Cumulus warp's coordinate (`cumulusBody`, the shelves' billows) is `precise` on both sides: Mesa regrouped the
+  GLSL's `cumulusTime() * 0.0004` (constant first), one float step off, and llvmpipe's 8-bit filter weight turned
+  that into a 0.33 % distance (`half-medium-thunder`). In `cumulus.glsl` it is the macro `CUMULUS_PRECISE`, empty
+  unless the program defines it (the fragment programs are GLSL 3.30; Afterglow's preprocessor has no `__VERSION__`):
+  only the test's reference `deferred1_a` does.
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
   Windows/macOS. GPU time against the old GLSL programs not measured

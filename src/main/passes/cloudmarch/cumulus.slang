@@ -385,7 +385,9 @@ float cumulusBody(float3 worldPos, float detail, float stepSize)
     float shapeY = lerp(worldPos.y, max(worldPos.y, cloudAltitude() + 0.125 * top), giant);
     float3 p = float3(worldPos.x, shapeY, worldPos.z) + float3(cloudWind().x, 0.0, cloudWind().y);
     p.xz += normalize(cloudWind() + float2(1e-4, 0.0)) * 0.3 * frame.agClouds.y * (shapeY - cloudAltitude());
-    float2 warp = noise2d.SampleLevel(p.xz / 2048.0 + cumulusTime() * 0.0004, 0.0).rg - 0.5;
+    // precise, as the GLSL's: no driver may regroup the multiplies of the warp's coordinate.
+    precise float2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
+    float2 warp = noise2d.SampleLevel(warpAt, 0.0).rg - 0.5;
     p.xz += warp * 30.0;
     float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
     float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
@@ -475,7 +477,8 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
         float feature = cumulusFeature();
         float3 p = worldPos + float3(cloudWind().x, 0.0, cloudWind().y);
         p.xz += normalize(cloudWind() + float2(1e-4, 0.0)) * 0.3 * frame.agClouds.y * (worldPos.y - cloudAltitude());
-        float2 warp = noise2d.SampleLevel(p.xz / 2048.0 + cumulusTime() * 0.0004, 0.0).rg - 0.5;
+        precise float2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
+        float2 warp = noise2d.SampleLevel(warpAt, 0.0).rg - 0.5;
         p.xz += warp * 30.0;
         billows = lerp(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
                        smoothstep(0.25, 0.5, stepSize / feature));
