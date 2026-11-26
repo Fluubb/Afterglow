@@ -190,8 +190,8 @@ final class CloudCases {
 
     /**
      * The frame a run draws: its size, where the camera looks, and whether the synthetic land (hill, ground, near
-     * block; depth(), made for SYNTHETIC's size and camera only) is in it or only sky. The cases use SYNTHETIC; CloudMarchDeviceTest's views draw larger frames
-     * of sky to look at.
+     * block; depth(), made for SYNTHETIC's size and camera only) is in it or only sky. The cases use SYNTHETIC;
+     * CloudMarchDeviceTest's views draw larger frames of sky to look at.
      */
     record View(int width, int height, Matrix4f view, Matrix4f projection, boolean land) {
         static final View SYNTHETIC = new View(WIDTH, HEIGHT, VIEW, PROJECTION, true);
@@ -200,7 +200,8 @@ final class CloudCases {
         static View sky(int width, int height, float pitch) {
             return new View(width, height, new Matrix4f().lookAlong(new Vector3f(1f,
                     (float) Math.tan(Math.toRadians(pitch)), 0f).normalize(), new Vector3f(0f, 1f, 0f)),
-                new Matrix4f().perspective((float) Math.toRadians(70), (float) width / height, 0.05f, FAR_PLANE), false);
+                new Matrix4f().perspective((float) Math.toRadians(70), (float) width / height, 0.05f, FAR_PLANE),
+                false);
         }
     }
 
@@ -227,7 +228,8 @@ final class CloudCases {
         Matrix4f identity = new Matrix4f();
         float rain = c.thunder();
         GameValues game = new GameValues(0f, 0f, 0f, 0, biome("MEADOW"), 0.5f, 1, 1024, 512, 0, 0, 0, 0, c.thunder());
-        return new FrameState(v.width(), v.height(), (float) v.width() / v.height(), 0.05f, 256f, index, 0.05f, index * 0.05f,
+        return new FrameState(v.width(), v.height(), (float) v.width() / v.height(), 0.05f, 256f, index, 0.05f,
+            index * 0.05f,
             c.worldTime(), 3, rain, rain * 0.5f, 0, camera.y, sunAngle,
             new Vector3f(camera), new Vector3f(previous), sun, moon, shadowLight, up,
             new Vector3f(0.7f, 0.8f, 1f), new Vector3f(0.5f, 0.7f, 1f),
@@ -385,7 +387,8 @@ final class CloudCases {
             int[] noiseSize = new int[2];
             ByteBuffer noiseBytes = noiseTexture(noiseSize);
             vulkan.run(commands -> {
-                made[0] = new PassImage(device, commands, "depthtex0", VK_FORMAT_R32_SFLOAT, view.width(), view.height());
+                made[0] = new PassImage(device, commands, "depthtex0", VK_FORMAT_R32_SFLOAT, view.width(),
+                    view.height());
                 made[1] = new PassImage(device, commands, "noisetex", VK_FORMAT_R8G8B8A8_UNORM, noiseSize[0], noiseSize[1]);
             });
             depth = made[0];
@@ -423,7 +426,8 @@ final class CloudCases {
         }
 
         /** As above, drawing frame view, with moreOptions laid over the case's pack options. */
-        static Run reference(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions) throws Exception {
+        static Run reference(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions)
+                throws Exception {
             Run run = new Run(vulkan, c, view, moreOptions);
             try {
                 PackCompiler.ComputeProgram bake = run.pack.computePrograms().stream()

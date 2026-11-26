@@ -486,8 +486,8 @@ class CloudMarchDeviceTest {
                     last[0] = frame;
                 });
                 String pair = (last[0] & 1) == 0 ? "0" : "1";
-                writeView(out.resolve(v.name() + "-glsl.png"), vulkan.read(run.images.get("cloud_hist" + pair + "_img")),
-                    view);
+                writeView(out.resolve(v.name() + "-glsl.png"),
+                    vulkan.read(run.images.get("cloud_hist" + pair + "_img")), view);
                 writeView(out.resolve(v.name() + "-native.png"),
                     vulkan.read(port.images.get("cloud_hist" + pair + "_img")), view);
                 // And the last frame's march alone, before the history builds on it.
