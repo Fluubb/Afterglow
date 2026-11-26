@@ -136,4 +136,12 @@ class UnderwaterStylesTest {
     void shaftSizeIsClampedToTheCell() throws Exception {
         assertTrue(composite3Source(Map.of()).contains("min(size * agUnderShafts.x, vec2(SHAFT_CELL))"));
     }
+
+    @Test
+    void motesReadTheirShapeAndSize() throws Exception {
+        String motes = function(composite3Source(Map.of()), "vec3 underwaterMotes(");
+        for (String control : List.of("agUnderMedium.w", "agUnderLook.z", "agUnderLook.w")) {
+            assertTrue(motes.contains(control), "motes read " + control);
+        }
+    }
 }

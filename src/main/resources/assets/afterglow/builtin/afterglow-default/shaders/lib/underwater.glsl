@@ -237,8 +237,9 @@ float litWater(vec3 dir, float distance) {
 }
 
 // Motes drifting in the water: a few, at most one in each cell of a grid fixed in the (slowly drifting) water, looked
-// for at a few distances along the view. Each is a small square facing the eye, wandering a little on its own, with a
-// short fading trail behind it the way it is going, brighter where a shaft lights it. Returns the light they add.
+// for at a few distances along the view. Each is a small square or disc facing the eye (by the underwater style or
+// Mote Shape, sized by both), wandering a little on its own, with a short fading trail behind it the way it is going
+// (as long as the style and Mote Trails say; none at 0), brighter where a shaft lights it. Returns the light they add.
 vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
     float t = frameTimeCounter;
     vec3 drift = vec3(0.12, 0.05, 0.08) * t;
@@ -275,14 +276,16 @@ vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
         vec3 offset = dir * along - toMote;
         vec2 o = vec2(dot(offset, right), dot(offset, up));
         // The trail: where it was over the last moment, short and fading fast.
-        vec2 m = -vec2(dot(velocity, right), dot(velocity, up)) * 0.35;
+        // With no trail m is 0, and the guard below keeps back at 0.
+        vec2 m = -vec2(dot(velocity, right), dot(velocity, up)) * 0.35 * agUnderLook.w;
         float back = dot(m, m) > 1e-6 ? clamp(dot(o, m) / dot(m, m), 0.0, 1.0) : 0.0;
         vec2 d = abs(o - m * back);
         // Half the square's side, narrowing along the trail.
-        float extent = (0.012 + along * 0.004) * (1.0 - back * 0.5);
-        // Squares, with a soft edge a fraction of their size.
-        float square = 1.0 - smoothstep(extent * 0.7, extent, max(d.x, d.y));
-        float glow = (1.0 - smoothstep(extent, extent * 1.8, max(d.x, d.y))) * 0.08;
+        float extent = (0.012 + along * 0.004) * (1.0 - back * 0.5) * agUnderMedium.w;
+        // Squares or discs, with a soft edge a fraction of their size.
+        float r = mix(max(d.x, d.y), length(d), agUnderLook.z);
+        float square = 1.0 - smoothstep(extent * 0.7, extent, r);
+        float glow = (1.0 - smoothstep(extent, extent * 1.8, r)) * 0.08;
         float shown = (square + glow) * (back > 0.0 ? 0.45 * (1.0 - back) * (1.0 - back) : 1.0);
         if (shown <= 0.0) {
             continue;
