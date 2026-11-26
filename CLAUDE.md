@@ -313,6 +313,22 @@ writes the game's target; without `final` the result is copied. No measured fram
   `Context.textures`.
 - Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
   screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
+- **Cumulus shape** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): massive bodies, finer grain,
+  wisps. Body 144·Cumulus Size blocks, grain 80·Cumulus Size; puffs 56·Cloud Thickness deep; towers 190·Tower Height;
+  top variation `/2250`; warp `p.xz/4096` ×60 (planned `/3072` ×45: one rawd texel then differed 0.15 % between the
+  GLSL and Slang copies on llvmpipe, likely a rounding difference; not pinned down).
+  - Wisps option `WISPS` 0–2 (mood, `agWisps.x`; 0 = massive only). Fibre = the noise volume read stretched ×1/3 along
+    the wind, ×1.5 across. Fray in the edge band (0 < density < 0.6), weighted by ragged base (×(1+rain)), sheared
+    storm tops (towers×thunder), downwind side (upwind read at `p + cumulusUpwind()·0.5·body`; +axes is upwind, since
+    the field is read at `worldPos + wind` and the clouds move along -axes) and thin sky. Lone wisps under a sparse
+    mask (`noisetex.b` at `/(48·body)`, amount 0.1). Wisps fade by `stepSize >= grain`, so light reads and distance
+    carry none.
+  - **Status:** GLSL vs Slang run on llvmpipe in `CloudMarchDeviceTest` (28 cases, 4 with wisps) and a density fixture
+    (Wisps 2 = Wisps 0 at `stepSize >= grain`; Wisps 0 = the massive-only copy; the upwind sign pinned). Seen in the
+    offline preview (`tools/cloud-preview`, 2D-noise path only; the game reads the 3D volume): bodies bigger and
+    longer, heads round, lone wisps sparse and faint, fray and downwind trail subtle (clear only at Wisps 2). Not
+    seen in the game, not on a GPU; GPU time not measured. Open gates:
+    `docs/superpowers/plans/2026-11-26-afterglow-cumulus-massive-wisps-progress.md`.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.

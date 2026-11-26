@@ -192,8 +192,8 @@ vec4 cumulusNoise(vec3 c, vec2 region) {
     return v;
 }
 
-// The wind's heading in the world's xz plane (x along x, y along z), the way cloudWind() carries the clouds: Wind
-// Direction (agClouds.z) in degrees from east toward south.
+// The wind heading of the Wind Direction option in the world's xz plane (x along x, y along z): agClouds.z in degrees
+// from east toward south. The clouds drift along -axes, not along them (see cumulusUpwind()).
 vec3 cumulusWindAxes() {
     float a = radians(agClouds.z);
     return vec3(cos(a), sin(a), 0.0);
