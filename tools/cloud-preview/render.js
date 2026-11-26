@@ -1,17 +1,31 @@
-// Draws the built-in pack's Blocky clouds offline (headless Chromium, WebGL2, software) from the pack's real
-// lib/clouds sources, with stand-ins for the sky and haze (stub.glsl): for looking at the march's shape and noise,
-// not its final colours.
+// Draws the built-in pack's Blocky or Cumulus clouds offline (headless Chromium, WebGL2, software) from the pack's
+// real lib/clouds sources, with stand-ins for the haze (stub.glsl): for looking at the march's shape and noise, not
+// its final colours. Cumulus runs the 2D-noise path (no CUMULUS_NOISE_3D, no CLOUD_GROUND, no history; see build.js).
 //   node render.js out.png '{"pitch":35}'                                   the pack as it is
 //   node render.js out.png '{"pitch":35,"variant":"dir"}'                   with dir's files of the same name in place of the pack's
-// Options: w h quality sigma coverage cam yaw pitch fov sun frames (averaged, as TAAU at its best) count
-// (count prints the noise texel reads per pixel instead of drawing). Needs Playwright with Chromium.
+//   node render.js out.png --style cumulus --wisps 2 --rain 1 --thunder 1   options as flags too (after or instead of the JSON)
+// Options: w h quality sigma coverage cam yaw pitch fov sun frames (averaged, as TAAU at its best) start (the first
+// frameCounter) count (count prints the noise texel reads per pixel instead of drawing; for Cumulus, the density
+// reads). Needs Playwright with Chromium. Cumulus only: style distance (Cumulus Distance) wisps rain thunder wind (Wind Direction, degrees)
+// size towers height turbulence (agCumulus) thickness (agClouds.w) time (seconds, for the lightning's clock).
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const build = require('./build.js');
 const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0, cam: [0, 70, 0], yaw: 0, pitch: 25, fov: 70,
-  sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55 }, JSON.parse(process.argv[3] || '{}'));
+  sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55, style: 'blocky', distance: 4000, wisps: 1.0, rain: 0.0,
+  thunder: 0.0, wind: 20, size: 1.0, towers: 1.0, height: 1.0, turbulence: 1.0, thickness: 1.0, time: 100.0 }, flags(process.argv.slice(3)));
+// A JSON object and/or --name value pairs (each value read as JSON where it parses, else kept as text).
+function flags(args) {
+  const r = {};
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].startsWith('{')) Object.assign(r, JSON.parse(args[i]));
+    else if (args[i].startsWith('--')) { const v = args[++i]; try { r[args[i - 1].slice(2)] = JSON.parse(v); } catch (e) { r[args[i - 1].slice(2)] = v; } }
+    else throw new Error('unexpected argument ' + args[i]);
+  }
+  return r;
+}
 (async () => {
-  const src = build(o.variant, o.quality);
+  const src = o.style === 'cumulus' ? build(o.variant, o.quality, o.style, o.distance) : build(o.variant, o.quality);
   const noise = fs.readFileSync(o.noise || path.join(__dirname, '../../src/main/resources/assets/afterglow/builtin/afterglow-default/shaders/textures/cloud_noise.png')).toString('base64');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: o.w, height: o.h } });
@@ -49,11 +63,17 @@ const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0
     gl.uniform3fv(U('cameraPosition'), o.cam);
     const s = o.sun, l = Math.hypot(...s); gl.uniform3f(U('sunDirW'), s[0] / l, s[1] / l, s[2] / l);
     gl.uniform1f(U('viewHeight'), o.h); gl.uniform1f(U('uSigma'), o.sigma); gl.uniform1f(U('uCoverage'), o.coverage);
+    if (o.style === 'cumulus') {
+      gl.uniform4f(U('agClouds'), 0, 1, o.wind, o.thickness); gl.uniform4f(U('agCumulus'), o.size, o.towers, o.height, o.turbulence);
+      gl.uniform4f(U('agWisps'), o.wisps, 0, 0, 0); gl.uniform1f(U('agMountainRange'), 0);
+      gl.uniform1f(U('rainStrength'), o.rain); gl.uniform1f(U('thunderStrength'), o.thunder); gl.uniform1f(U('wetness'), o.rain);
+      gl.uniform1f(U('frameTimeCounter'), o.time); gl.uniform1i(U('worldTime'), 6000); gl.uniform1i(U('worldDay'), 0);
+    }
     gl.uniform2f(U('uRes'), o.w, o.h); gl.uniform2f(U('uYawPitch'), o.yaw * Math.PI / 180, o.pitch * Math.PI / 180); gl.uniform1f(U('uFov'), o.fov); gl.uniform1f(U('uCount'), o.count ? 1 : 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     const t0 = performance.now();
     for (let f = 0; f < o.frames; f++) {
-      gl.uniform1i(U('frameCounter'), f);
+      gl.uniform1i(U('frameCounter'), (o.start || 0) + f);
       gl.uniform2f(U('uJitter'), o.frames > 1 ? (f * 0.754877666) % 1 - 0.5 : 0, o.frames > 1 ? (f * 0.569840291) % 1 - 0.5 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }

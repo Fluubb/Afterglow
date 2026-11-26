@@ -74,9 +74,12 @@ like the finest wear, so no sparkle at distance):
    `density = clamp(density + (fibre - 0.5) * 1.2 * fray, 0.0, 1.0)`.
    The rounded heads of fair-weather puffs (mid `h`, upwind side, full sky) keep `where ≈ 0`: cauliflower stays.
 2. **Lone wisps** — where `density == 0` and `h < 0.6` of the *puff* top (computed with `towers = 0`):
-   `mask = smoothstep(0.62, 0.78, noise2d((xz + wind) / (6.0 * body)).b)` (sparse patches a few clouds apart; `.b`
+   `mask = smoothstep(0.62, 0.78, noise2d((xz + wind) / (48.0 * body)).b)` (sparse patches a few clouds apart; `.b`
    at this scale is unrelated to the field's), profile `sin(π · clamp(hp / 0.6, 0, 1))` in that band, and
-   `lone = 0.35 * wisps * fibreFade * mask * profile * smoothstep(0.55, 0.75, fibre)`.
+   `lone = 0.1 * wisps * fibreFade * mask * profile * smoothstep(0.55, 0.75, fibre)`. (Planned `/ (6.0 * body)` and
+   `0.35`: in the offline preview (Task 4, 2D-noise path) that filled the sky with opaque round puffs, since `.b` is
+   inverted Worley noise with 16 cells to a tile, one patch every ~54 blocks over half the sky, and 0.35 over a
+   30–50-block path is opaque. 48 puts the patches ~430 blocks apart; 0.1 leaves them faint.)
    The fibre read happens only where `mask > 0`. `density = max(density, lone)`.
    The early `return 0.0` for `density <= 0.0` moves after this step; the `h` out-of-range return stays (lone wisps
    live inside the layer, so `cumulusLayerTop` is unchanged by them).

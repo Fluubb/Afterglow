@@ -338,10 +338,10 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         // thickest half way up that band.
         float hp = (worldPos.y - cloudAltitude()) / cumulusTop(0.0, worldPos.xz);
         if (hp < 0.6) {
-            float mask = smoothstep(0.62, 0.78, texture2D(noisetex, (worldPos.xz + cloudWind()) / (6.0 * body)).b);
+            float mask = smoothstep(0.62, 0.78, texture2D(noisetex, (worldPos.xz + cloudWind()) / (48.0 * body)).b);
             if (mask > 0.0) {
                 float profile = sin(3.14159265 * clamp(hp * 1.6666666, 0.0, 1.0));
-                float lone = 0.35 * wisps * fibreFade * mask * profile
+                float lone = 0.1 * wisps * fibreFade * mask * profile
                     * smoothstep(0.55, 0.75, cumulusFibre(q, region));
                 density = max(density, lone);
             }
