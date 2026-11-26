@@ -41,8 +41,9 @@ float waterGlimmer(vec3 world, float amount) {
     return mix(1.0, causticGlow(causticEntry(world, toLight, waterSurfaceGuess())), amount * dayAmount() * (1.0 - rainStrength));
 }
 
-// The shafts: a few square columns of light, half a block to two blocks across and lined up with the half-block grid
-// where they enter the water, standing still along the light. Each 3x3-block patch of the surface (taken at the
+// The shafts: a few square columns of light, half a block to two blocks across (scaled by the underwater style and
+// Shaft Size, never past their patch) and lined up with the half-block grid where they enter the water, standing still
+// along the light. Their edges are crisp in the glass style and feathered inward by the others and by Shaft Edges. Each 3x3-block patch of the surface (taken at the
 // surface's height, so the columns stay put however the camera moves) runs on its own slow cycle of half a minute or so; in each
 // cycle it may hold one shaft, placed afresh, which fades in over a good ten seconds, holds, and fades out again.
 const float SHAFT_CELL = 3.0;
@@ -54,7 +55,7 @@ vec2 shaftEntry(vec3 p, vec3 down) {
 
 // The column in a patch, as its square (min xy, max xy) where it enters, and its brightness; 0 for none.
 vec4 shaftInCell(vec2 cell, out float strength) {
-    float period = 26.0 + 16.0 * moteHash(vec3(cell, 3.0));
+    float period = (26.0 + 16.0 * moteHash(vec3(cell, 3.0))) / max(agUnderShafts.z, 0.05);
     float age = frameTimeCounter / period + moteHash(vec3(cell, 7.0));
     float cycle = floor(age);
     float life = age - cycle;
@@ -66,8 +67,10 @@ vec4 shaftInCell(vec2 cell, out float strength) {
     }
     vec2 h = vec2(moteHash(seed + 9.0), moteHash(seed + 11.0));
     vec2 size = vec2(h.x < 0.35 ? 0.5 : (h.x < 0.75 ? 1.0 : 2.0), h.y < 0.35 ? 0.5 : (h.y < 0.75 ? 1.0 : 2.0));
-    vec2 corner = cell * SHAFT_CELL
-        + floor(vec2(moteHash(seed + 13.0), moteHash(seed + 17.0)) * ((SHAFT_CELL - size) * 2.0 + 0.999)) * 0.5;
+    size = min(size * agUnderShafts.x, vec2(SHAFT_CELL));
+    // On the half-block grid, and kept inside the patch when the size is not a whole number of half blocks.
+    vec2 corner = cell * SHAFT_CELL + min(floor(vec2(moteHash(seed + 13.0), moteHash(seed + 17.0))
+        * ((SHAFT_CELL - size) * 2.0 + 0.999)) * 0.5, SHAFT_CELL - size);
     float fade = smoothstep(0.0, 0.4, life) * (1.0 - smoothstep(0.6, 1.0, life));
     // Thin shafts are a little brighter, so they still read.
     strength = (0.6 + 0.4 * moteHash(seed + 19.0)) * fade * (size.x * size.y < 0.5 ? 1.4 : 1.0) * agWaterMood.y;
@@ -82,7 +85,7 @@ float surfaceHeight() {
 // How much of a shaft's light is left at a point at a depth: dimmer the deeper it is, gone by about twenty blocks
 // (further in clear water, much sooner in a swamp).
 float shaftDepth(float depth) {
-    depth /= agWaterMood.z;
+    depth /= agWaterMood.z * agUnderShafts.y;
     return exp(-depth * 0.05) * (1.0 - smoothstep(4.0, 22.0, depth));
 }
 
@@ -124,13 +127,30 @@ float shaftReach(vec3 p, float depth) {
 #endif
 }
 
+// How far in from a shaft's edge its light is full (blocks on the surface): none in the glass style, up to half the
+// shaft's narrower side at the softest. Inward, so a soft shaft never reaches past its patch.
+float shaftFeather(vec4 square) {
+    vec2 size = square.zw - square.xy;
+    return agUnderLook.y * 0.5 * min(size.x, size.y);
+}
+
+// How much of a shaft's light a point entering the surface at e gets: 1 inside the square, 0 outside, and with a
+// feather, rising from 0 at the edge to 1 that far in.
+float shaftEdge(vec2 e, vec4 square, float feather) {
+    if (feather <= 0.0) {
+        return all(greaterThanEqual(e, square.xy)) && all(lessThan(e, square.zw)) ? 1.0 : 0.0;
+    }
+    vec2 in0 = e - square.xy;
+    vec2 in1 = square.zw - e;
+    return smoothstep(0.0, feather, min(min(in0.x, in0.y), min(in1.x, in1.y)));
+}
+
 // Whether a point's light came in through a shaft: its strength there, before depth and shade.
 float shaftEntering(vec3 p, vec3 down) {
     vec2 e = shaftEntry(p, down);
     float strength;
     vec4 square = shaftInCell(floor(e / SHAFT_CELL), strength);
-    bool inside = all(greaterThanEqual(e, square.xy)) && all(lessThan(e, square.zw));
-    return inside ? strength : 0.0;
+    return strength > 0.0 ? strength * shaftEdge(e, square, shaftFeather(square)) : 0.0;
 }
 
 // The shaft light at a point (for the motes).
@@ -146,7 +166,8 @@ float shaftAt(vec3 p, vec3 down) {
 // The shafts' light gathered along the view from the eye over a distance (world direction dir). The view ray,
 // carried up along the light to where its light came in, is a straight line on the surface: the patches it crosses
 // are walked one by one, and the stretch of the ray inside each column is found exactly, so the shafts have clean
-// edges with no stepping. Each stretch is lit by the shadow map, the depth and the glimmer at four points along it.
+// edges with no stepping. Each stretch is lit by the shadow map, the depth and the glimmer at four points along it
+// (eight for a feathered shaft, whose light also rises in from its edges).
 float shaftsAlong(vec3 dir, float distance) {
     vec3 down = lightInWater();
     float surface = surfaceHeight();
@@ -173,11 +194,19 @@ float shaftsAlong(vec3 dir, float distance) {
             float s0 = max(max(lo.x, lo.y), enter);
             float s1 = min(min(hi.x, hi.y), leave);
             if (s1 > s0) {
-                float part = (s1 - s0) / 4.0;
-                for (int k = 0; k < 4; k++) {
-                    vec3 p = cameraPosition + dir * (s0 + (float(k) + 0.5) * part);
+                float feather = shaftFeather(square);
+                int samples = feather > 0.0 ? 8 : 4;
+                float part = (s1 - s0) / float(samples);
+                for (int k = 0; k < 8; k++) {
+                    if (k >= samples) {
+                        break;
+                    }
+                    float t = s0 + (float(k) + 0.5) * part;
+                    vec3 p = cameraPosition + dir * t;
                     float depth = max(surface - p.y, 0.0);
-                    sum += strength * part * shaftReach(p, depth) * shaftDepth(depth) * waterGlimmer(p, 0.8);
+                    float edge = feather > 0.0 ? shaftEdge(e0 + e * t, square, feather) : 1.0;
+                    sum += strength * part * edge * shaftReach(p, depth) * shaftDepth(depth)
+                        * waterGlimmer(p, 0.8 * agUnderShafts.w);
                 }
             }
         }
@@ -208,8 +237,9 @@ float litWater(vec3 dir, float distance) {
 }
 
 // Motes drifting in the water: a few, at most one in each cell of a grid fixed in the (slowly drifting) water, looked
-// for at a few distances along the view. Each is a small square facing the eye, wandering a little on its own, with a
-// short fading trail behind it the way it is going, brighter where a shaft lights it. Returns the light they add.
+// for at a few distances along the view. Each is a small square or disc facing the eye (by the underwater style or
+// Mote Shape, sized by both), wandering a little on its own, with a short fading trail behind it the way it is going
+// (as long as the style and Mote Trails say; none at 0), brighter where a shaft lights it. Returns the light they add.
 vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
     float t = frameTimeCounter;
     vec3 drift = vec3(0.12, 0.05, 0.08) * t;
@@ -246,14 +276,16 @@ vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
         vec3 offset = dir * along - toMote;
         vec2 o = vec2(dot(offset, right), dot(offset, up));
         // The trail: where it was over the last moment, short and fading fast.
-        vec2 m = -vec2(dot(velocity, right), dot(velocity, up)) * 0.35;
+        // With no trail m is 0, and the guard below keeps back at 0.
+        vec2 m = -vec2(dot(velocity, right), dot(velocity, up)) * 0.35 * agUnderLook.w;
         float back = dot(m, m) > 1e-6 ? clamp(dot(o, m) / dot(m, m), 0.0, 1.0) : 0.0;
         vec2 d = abs(o - m * back);
         // Half the square's side, narrowing along the trail.
-        float extent = (0.012 + along * 0.004) * (1.0 - back * 0.5);
-        // Squares, with a soft edge a fraction of their size.
-        float square = 1.0 - smoothstep(extent * 0.7, extent, max(d.x, d.y));
-        float glow = (1.0 - smoothstep(extent, extent * 1.8, max(d.x, d.y))) * 0.08;
+        float extent = (0.012 + along * 0.004) * (1.0 - back * 0.5) * agUnderMedium.w;
+        // Squares or discs, with a soft edge a fraction of their size.
+        float r = mix(max(d.x, d.y), length(d), agUnderLook.z);
+        float square = 1.0 - smoothstep(extent * 0.7, extent, r);
+        float glow = (1.0 - smoothstep(extent, extent * 1.8, r)) * 0.08;
         float shown = (square + glow) * (back > 0.0 ? 0.45 * (1.0 - back) * (1.0 - back) : 1.0);
         if (shown <= 0.0) {
             continue;
@@ -268,13 +300,16 @@ vec3 underwaterMotes(vec3 dir, float distance, vec3 sunColor, vec3 ambient) {
 // Where a shaft comes in through the surface, seen from below at a point of it (world): a brighter square there,
 // which glimmers as the shaft does.
 float shaftOnSurface(vec3 world) {
-    return shaftEntering(world, lightInWater()) * waterGlimmer(world, 0.8);
+    return shaftEntering(world, lightInWater()) * waterGlimmer(world, 0.8 * agUnderShafts.w);
 }
 
 // The water's surface seen from below at viewPos (view space) with wave normal up (view space, pointing out of the
 // water). Inside the window (about 49 degrees from straight up) the whole world above shows, squeezed toward the
 // window's rim and dimming there; outside it the surface is a mirror of the water below (total internal reflection).
-// above is the picture without the water (colortex5), and haze the colour of the water between.
+// above is the picture without the water (colortex5), and haze the colour of the water between. The underwater style
+// and the Surface From Below controls set how clearly the world shows (agUnderWindow.x), how bright the mirror is (y)
+// and how soft the window's rim is (z): with a soft rim the window fades in from it, and a hazy glow of the sky lies
+// across the rim on both sides. With z at 0 (glass) the rim is the hard edge it always was.
 vec3 surfaceFromBelow(vec3 viewPos, vec3 up, sampler2D above, vec3 haze) {
     vec3 v = normalize(viewPos);
     vec3 r = refract(v, -up, WATER_IOR);
@@ -293,12 +328,25 @@ vec3 surfaceFromBelow(vec3 viewPos, vec3 up, sampler2D above, vec3 haze) {
             mirrored = mix(mirrored, mix(texture2D(above, muv).rgb, haze, 0.55), edge);
         }
     }
+    mirrored *= agUnderWindow.y;
+    // The glow across a soft rim: strongest at the critical angle (cosine 0.661 from the normal for water), gone a
+    // little way either side, so it joins the mirror and the window without a seam.
+    float soft = agUnderWindow.z;
+    float glow = 0.0;
+    vec3 rimSky = vec3(0.0);
+    if (soft > 0.0) {
+        glow = 0.5 * soft * (1.0 - smoothstep(0.0, 0.3 * soft, abs(dot(v, up) - 0.661)));
+        rimSky = mix(reflectedSky(normalize(v + up * 0.3), 1.0), haze * 2.0, 0.5);
+    }
     if (dot(r, r) == 0.0) {
-        return mirrored;
+        return mix(mirrored, rimSky, glow);
     }
     // Schlick's transmission for the way out, from the angle on the air side.
     float cosOut = max(dot(r, up), 0.0);
     float through = 1.0 - (0.02 + 0.98 * pow(1.0 - cosOut, 5.0));
+    if (soft > 0.0) {
+        through *= smoothstep(0.0, soft * 0.35, cosOut);
+    }
     vec3 world = reflectedSky(r, 1.0);
     vec4 c = gbufferProjection * vec4(viewPos + r * 48.0, 1.0);
     vec2 uv = c.xy / c.w * 0.5 + 0.5;
@@ -314,7 +362,7 @@ vec3 surfaceFromBelow(vec3 viewPos, vec3 up, sampler2D above, vec3 haze) {
         }
     }
     // Seen through the water above the eye, softened toward its colour.
-    world = mix(world, haze * 2.0, 0.3);
-    return mix(mirrored, world, through);
+    world = mix(world, haze * 2.0, clamp(0.3 / agUnderWindow.x, 0.0, 0.9));
+    return mix(mix(mirrored, world, through), rimSky, glow);
 }
 #endif

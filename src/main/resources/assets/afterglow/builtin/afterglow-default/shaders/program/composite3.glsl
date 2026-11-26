@@ -47,8 +47,9 @@ void main() {
 #else
     float lit = 0.0;
 #endif
-    vec3 haze = underwaterColor(eyeSky) * mix(0.18, 1.0, lit);
-    haze *= exp(-max(waterSurfaceGuess() - cameraPosition.y - 12.0, 0.0) * 0.035);
+    // As bright as the underwater style and Haze Brightness say, and darker more than twelve blocks down.
+    vec3 haze = underwaterColor(eyeSky) * mix(0.18, 1.0, lit) * agUnderMedium.y;
+    haze *= exp(-max(waterSurfaceGuess() - cameraPosition.y - 12.0, 0.0) * 0.035 * agUnderMedium.z);
     if (water) {
         vec3 up = mat3(gbufferModelView) * vec3(0.0, 1.0, 0.0);
         if (abs(dot(decodeNormal(texture2D(colortex1, texcoord).rg), up)) > 0.5) {
@@ -56,7 +57,7 @@ void main() {
             vec2 slope = waterSlope(worldPos, d, texture2D(colortex2, texcoord).gb * 2.0 - 1.0, 1.0);
             color = surfaceFromBelow(seen, mat3(gbufferModelView) * waterNormal(slope), colortex5, haze);
 #if !defined NETHER && !defined END && VOLUMETRIC_LIGHT > 0
-            color += directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * shaftOnSurface(worldPos)
+            color += directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * agUnderTint * shaftOnSurface(worldPos)
                 * sunAt(worldPos - vec3(0.0, 0.2, 0.0)) * 0.12 * (0.4 + 0.6 * eyeSky) * smoothstep(0.5, 0.9, dir.y);
 #endif
         }
@@ -68,10 +69,11 @@ void main() {
             1.0 + (1.0 - ground.a) * 15.0, ground.a);
     }
 #endif
-    color *= exp(-d * vec3(0.07, 0.022, 0.018) * agWaterMood.x);
+    color *= exp(-d * vec3(0.07, 0.022, 0.018) * agWaterMood.x * agUnderMedium.x);
     color = mix(color, haze, 1.0 - exp(-d * 0.04 * agWaterMood.x));
 #if !defined NETHER && !defined END
-    vec3 sunInWater = directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * mix(vec3(1.0), agWaterColor, 0.5);
+    vec3 sunInWater = directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * mix(vec3(1.0), agWaterColor, 0.5)
+        * agUnderTint;
 #if VOLUMETRIC_LIGHT > 0
     color += sunInWater * shaftsAlong(dir, d) * 0.05 * (0.4 + 0.6 * eyeSky);
 #endif

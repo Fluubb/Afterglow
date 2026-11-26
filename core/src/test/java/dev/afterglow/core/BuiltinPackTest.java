@@ -1076,7 +1076,8 @@ class BuiltinPackTest {
     }
 
     static final java.util.List<String> PAGES = java.util.List.of("LIGHTING", "SUN_COLOR", "SHADOWS", "ATMOSPHERE",
-        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "WATER_COLOR", "CAMERA", "COLOR", "EXPOSURE", "TONE", "SPLIT_TONE", "WORLD",
+        "FOG_COLOR", "SKY_COLOR", "WATER", "UNDERWATER", "SHAFT_SETTINGS", "MOTE_SETTINGS", "SURFACE_WINDOW", "UNDERWATER_COLOR",
+        "WATER_COLOR", "CAMERA", "COLOR", "EXPOSURE", "TONE", "SPLIT_TONE", "WORLD",
         "CLOUD_SETTINGS", "CLOUD_COLOR");
 
     @Test
@@ -1142,7 +1143,11 @@ class BuiltinPackTest {
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
                 "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS", "CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT",
-                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "FOAM_STYLE", "FOAM_WIDTH", "WATER_CRESTS")) {
+                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "FOAM_STYLE", "FOAM_WIDTH", "WATER_CRESTS",
+                "UNDERWATER_STYLE", "SHAFT_SIZE", "SHAFT_SOFTNESS", "SHAFT_REACH", "SHAFT_SPEED", "UNDERWATER_GLIMMER",
+                "MOTE_SIZE", "MOTE_SHAPE", "MOTE_TRAILS", "UNDERWATER_ABSORPTION", "UNDERWATER_HAZE",
+                "UNDERWATER_DEPTH_DARKENING", "WINDOW_CLARITY", "MIRROR_STRENGTH", "WINDOW_SOFTNESS", "UNDERWATER_R",
+                "UNDERWATER_G", "UNDERWATER_B")) {
             assertTrue(kinds.isMood(option), option + " changes live");
         }
         for (String option : java.util.List.of("SHADOWS", "shadowMapResolution", "sunPathRotation", "RENDER_SCALE", "BLOOM")) {
