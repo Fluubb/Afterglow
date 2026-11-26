@@ -202,6 +202,33 @@ const int colortex0Format = R11F_G11F_B10F;
 #define UNDERWATER_MOTES 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0]
 #define UNDERWATER_VISIBILITY 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define BIOME_WATER 1 // [0 1]
+// The look under water: 3 follows the surface style, or 1 glass, 2 vivid, 0 pillow on its own (shaders.properties
+// turns it into the agUnder* uniforms).
+#define UNDERWATER_STYLE 3 // [3 1 2 0]
+// The light shafts under water: how wide, how soft their edges against the style's, how deep they reach, how quickly
+// they come and go, and how much the waves make them glimmer.
+#define SHAFT_SIZE 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define SHAFT_SOFTNESS 0.0 // [-1.0 -0.5 -0.25 0.0 0.25 0.5 1.0]
+#define SHAFT_REACH 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define SHAFT_SPEED 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0]
+#define UNDERWATER_GLIMMER 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// The motes: how big, square or round (0 the style's, 1 square, 2 round), and how long their trails.
+#define MOTE_SIZE 1.0 // [0.5 0.75 1.0 1.5 2.0]
+#define MOTE_SHAPE 0 // [0 1 2]
+#define MOTE_TRAILS 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// The water itself: how quickly it takes red and then green out of the light, how bright its haze is, and how much
+// darker it gets deep down.
+#define UNDERWATER_ABSORPTION 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define UNDERWATER_HAZE 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define UNDERWATER_DEPTH_DARKENING 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// The surface seen from below: how clearly the world above shows in its window, how bright its mirror is, and how
+// soft the window's rim is against the style's.
+#define WINDOW_CLARITY 1.0 // [0.5 0.75 1.0 1.25 1.5]
+#define MIRROR_STRENGTH 1.0 // [0.0 0.5 1.0 1.5]
+#define WINDOW_SOFTNESS 0.0 // [-1.0 -0.5 0.0 0.25 0.5 1.0]
+#define UNDERWATER_R 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define UNDERWATER_G 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
+#define UNDERWATER_B 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
 // World.
 #define PLANT_SWAY 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]
 

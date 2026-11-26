@@ -67,6 +67,14 @@ uniform vec4 agFogMood;
 // The water the camera is in, by biome: x thickness, y light shafts, z how deep they reach, w motes; and its colour.
 uniform vec4 agWaterMood;
 uniform vec3 agWaterColor;
+// The look under water (see shaders.properties, where each underwater style is a row of these): x the style, y shaft
+// edge softness, z mote roundness, w mote trail; the shafts' size, reach, speed and glimmer; the water's absorption,
+// haze brightness, darkening deep down and mote size; the surface window's clarity, mirror and rim softness; a tint.
+uniform vec4 agUnderLook;
+uniform vec4 agUnderShafts;
+uniform vec4 agUnderMedium;
+uniform vec3 agUnderWindow;
+uniform vec3 agUnderTint;
 // The finer controls (see shaders.properties): block light, darkest light, ambient occlusion, emission; light shafts,
 // cloud cover, rain wetness, foliage glow; water reflections, caustics, wave height, wave speed; plant sway.
 uniform vec4 agLightMix;
