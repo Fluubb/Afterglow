@@ -49,8 +49,17 @@ session's branch, not on `main`.
    Mesa 25.2.8: all 32 `CloudMarchDeviceTest` tests pass, `DriverTolerance` unchanged; with the allowance set to 0,
    31 of 32 march cases are the same to the bit, and `half-medium-noon-no-mountain` has one texel within 0.1 % at
    frame 3. That case was the same before the fix (so "31 of 32 the same to the bit" above was not quite right: it
-   was 30, one within the allowance and one failing). Its cause was not looked for. `./gradlew check` (with
-   `spirv-val`): 834 tests, 0 failures. Not run on Mesa 26.0.8 (CI's driver) yet.
+   was 30, one within the allowance and one failing). Traced the same way: at the march's seventh read two light
+   terms of `cloudLightThrough` are a float step apart from the same inputs. The sky light's
+   `mix(0.35, 1.0, v)` is `0.35 + v * 0.65` in the GLSL and a fused multiply-add natively (the Slang's first
+   argument is `skyBelow`, chosen by the Quality constant, not a literal), and the sunlight's
+   `sun * energy * mix(...) * 0.9` is regrouped on one side; the blue after the march is `0x3edc3fff` against
+   `0x3edc4000`, on the edge of a half-float's rounding, so the stored rgba16f differs. Left to `DriverTolerance`
+   (one float step, which no reading of the result can tell): marking it precise would take several expressions in
+   the light for no visible gain. `./gradlew check` (with
+   `spirv-val`): 834 tests, 0 failures. CI (`build.yml`, started by hand on this branch, run 45767109794, commit
+   `f8af132`) passed on Mesa 26.0.8 with `-PrequireVulkan`, so `CloudMarchDeviceTest` ran there too, within
+   `DriverTolerance` (how close to the bit there was not measured).
 2. **Not seen in the game.** The branch's GLSL version was seen in six pictures on llvmpipe only (its spec,
    `2026-11-14-afterglow-far-cloud-weight-design.md`, "Seen in game"), with faults it left open: the loaded land ends
    in a light rim from above, the far surface reads as fog rather than land, and stars show below the horizon at

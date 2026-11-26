@@ -324,8 +324,11 @@ writes the game's target; without `final` the result is copied. No measured fram
   synthetic cluster field (`CloudCases.ClusterField`; the keeper is not under test there), at Cumulus Distance 12000,
   with cases for no far surface, giants at High and Ultra, 16000 blocks, a camera at y 300 and inside a giant, and a
   field replaced mid-run. On Mesa 25.2.8 the test passes: 31 of 32 cases are the same to the bit over all eight
-  frames, and `half-medium-noon-no-mountain` has one texel within 0.1 % at frame 3 (cause not looked for). Mutations
-  of the shelf reach, the far light weight and the horizon's sea level each fail several cases.
+  frames, and `half-medium-noon-no-mountain` has one texel within 0.1 % at frame 3: two light terms a float step
+  apart (Mesa evaluates the sky light's `mix` and the sunlight's chain of multiplies differently in the two modules),
+  which the blue's rounding to 16 bits shows; left to `DriverTolerance`. Mutations of the shelf reach, the far light
+  weight and the horizon's sea level each fail several cases. Also passes on Mesa 26.0.8 (CI), within
+  `DriverTolerance`.
   The Cumulus warp's coordinate (`cumulusBody`, the shelves' billows) is `precise` on both sides: Mesa regrouped the
   GLSL's `cumulusTime() * 0.0004` (constant first), one float step off, and llvmpipe's 8-bit filter weight turned
   that into a 0.33 % distance (`half-medium-thunder`). In `cumulus.glsl` it is the macro `CUMULUS_PRECISE`, empty
