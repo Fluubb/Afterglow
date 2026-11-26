@@ -88,7 +88,9 @@ float waterLightAlongRay(vec3 viewPos, float noise) {
     float distance = min(length(viewPos), 32.0);
     vec3 dir = normalize(viewPos);
     vec3 toLight = mat3(gbufferModelViewInverse) * normalize(shadowLightPosition);
-    float glimmer = dayAmount() * (1.0 - rainStrength) * agUnderShafts.w;
+    // Glimmer above 1 (the underwater style and Glimmer) is left to composite3's shafts: here it would swing dark
+    // samples below 0 and bright ones past what the stored 8 bits hold.
+    float glimmer = dayAmount() * (1.0 - rainStrength) * min(agUnderShafts.w, 1.0);
     float stepLength = distance / float(VOLUMETRIC_LIGHT);
     mat4 toShadow = shadowProjection * shadowModelView * gbufferModelViewInverse;
     vec3 stepVec = mat3(toShadow) * (dir * stepLength);

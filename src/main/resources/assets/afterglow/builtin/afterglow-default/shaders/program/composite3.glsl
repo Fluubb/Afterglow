@@ -57,7 +57,7 @@ void main() {
             vec2 slope = waterSlope(worldPos, d, texture2D(colortex2, texcoord).gb * 2.0 - 1.0, 1.0);
             color = surfaceFromBelow(seen, mat3(gbufferModelView) * waterNormal(slope), colortex5, haze);
 #if !defined NETHER && !defined END && VOLUMETRIC_LIGHT > 0
-            color += directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * shaftOnSurface(worldPos)
+            color += directLight() * vec3(0.55, 0.9, 1.0) * agWaterTint * agUnderTint * shaftOnSurface(worldPos)
                 * sunAt(worldPos - vec3(0.0, 0.2, 0.0)) * 0.12 * (0.4 + 0.6 * eyeSky) * smoothstep(0.5, 0.9, dir.y);
 #endif
         }

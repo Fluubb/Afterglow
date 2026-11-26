@@ -164,4 +164,22 @@ class UnderwaterStylesTest {
             assertTrue(window.contains(control), "the window reads " + control);
         }
     }
+
+    /** deferred stores the water's light divided by 2.5 in an 8-bit buffer: a glimmer weight above 1 would swing
+     *  samples below 0 and past what fits. */
+    @Test
+    void theRayLightGlimmerWeightStaysAtMostOne() throws Exception {
+        String deferred = BuiltinPackTest.compile(Map.of()).deferredPrograms().stream()
+            .filter(p -> p.name().equals("deferred")).findFirst().orElseThrow().fragmentSource();
+        assertTrue(function(deferred, "float waterLightAlongRay(").contains("min(agUnderShafts.w, 1.0)"));
+    }
+
+    @Test
+    void whereAShaftEntersTheSurfaceTakesTheUnderwaterColour() throws Exception {
+        String source = composite3Source(Map.of());
+        int at = source.indexOf("shaftOnSurface(worldPos)");
+        assertTrue(at >= 0);
+        String statement = source.substring(source.lastIndexOf("color +=", at), source.indexOf(";", at));
+        assertTrue(statement.contains("agUnderTint"), statement);
+    }
 }
