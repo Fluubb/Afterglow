@@ -39,14 +39,25 @@ final class CloudCases {
     static final float FAR_PLANE = 512f;
     static final Vector3f START = new Vector3f(0.5f, 100f, 0.5f);
 
-    /** One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, and the time of day (worldTime). */
-    record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
+    /**
+     * One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, the time of day (worldTime), Wisps, and rain
+     * (rainStrength is the larger of rain and thunder, as a storm always rains).
+     */
+    record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime, float wisps,
+                float rain) {
+        /** At the default Wisps (1) and no rain but the thunder's. */
+        Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
+            this(name, resolution, quality, mountain, thunder, worldTime, 1f, 0f);
+        }
+
         Map<String, String> options() {
             Map<String, String> o = new LinkedHashMap<>();
             o.put("CLOUDS", "4");
             o.put("CLOUD_RESOLUTION", String.valueOf(resolution));
             o.put("CLOUD_QUALITY", String.valueOf(quality));
             o.put("MOUNTAIN_CLOUDS", mountain == 0f ? "0.0" : "1.0");
+            // Read live, as agWisps.x: the pack's custom uniform gives it to both sides' frame.
+            o.put("WISPS", String.valueOf(wisps));
             // Not read by the clouds; off so the test makes none of their large images.
             o.put("COLORED_LIGHT", "0");
             o.put("REFLECTIONS", "0");
@@ -61,7 +72,10 @@ final class CloudCases {
     static final String[] RESOLUTION_NAMES = {"", "quarter", "half", "full"};
     static final String[] QUALITY_NAMES = {"", "low", "medium", "high", "ultra"};
 
-    /** Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, and four more at Half Medium. */
+    /**
+     * Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, four more at Half Medium,
+     * three more there for the wisps (none, strong in thunder, strong in rain), and Full Ultra with strong wisps.
+     */
     static List<Case> all() {
         List<Case> cases = new ArrayList<>();
         for (int r = 1; r <= 3; r++) {
@@ -73,6 +87,10 @@ final class CloudCases {
         cases.add(new Case("half-medium-thunder", 2, 2, 0f, 0.8f, 6000));
         cases.add(new Case("half-medium-dawn-no-mountain", 2, 2, 0f, 0f, 23500));
         cases.add(new Case("half-medium-dawn", 2, 2, 1f, 0f, 23500));
+        cases.add(new Case("half-medium-noon-wisps0", 2, 2, 1f, 0f, 6000, 0f, 0f));
+        cases.add(new Case("half-medium-thunder-wisps2", 2, 2, 0f, 0.8f, 6000, 2f, 0f));
+        cases.add(new Case("half-medium-rain-wisps2", 2, 2, 0f, 0f, 6000, 2f, 1f));
+        cases.add(new Case("full-ultra-noon-wisps2", 3, 4, 1f, 0f, 6000, 2f, 0f));
         return cases;
     }
 
@@ -112,7 +130,7 @@ final class CloudCases {
         Matrix4f projection = new Matrix4f(PROJECTION);
         Matrix4f projectionInverse = new Matrix4f(PROJECTION).invert();
         Matrix4f identity = new Matrix4f();
-        float rain = c.thunder();
+        float rain = Math.max(c.rain(), c.thunder());
         GameValues game = new GameValues(0f, 0f, 0f, 0, biome("MEADOW"), 0.5f, 1, 1024, 512, 0, 0, 0, 0, c.thunder());
         return new FrameState(WIDTH, HEIGHT, (float) WIDTH / HEIGHT, 0.05f, 256f, index, 0.05f, index * 0.05f,
             c.worldTime(), 3, rain, rain * 0.5f, 0, camera.y, sunAngle,

@@ -107,7 +107,8 @@ vec2 cumulusRegion(float fieldZ) {
     return vec2(k, smoothstep(0.75, 1.0, r - k));
 }
 
-// The volume coordinate c (in billow cells) as band k reads it: turned by the golden angle per band and shifted.
+// The volume coordinate c (in billow cells of whichever unit the caller divides by: the body for the billows, the grain
+// for the wear) as band k reads it: turned by the golden angle per band and shifted.
 vec3 cumulusRegionRead(vec3 c, float k) {
     float a = k * 2.39996;
     float s = sin(a);
@@ -123,7 +124,7 @@ vec4 cumulusRegionBlend(vec4 a, vec4 b, float w) {
 // The noise volume, from the pack's 2D noise: c is in units of the cell it is read at (32 to a tile of noisetex). The
 // height is read as slices of the texture, each moved across it, mixed between the two nearest (as Complementary
 // Reimagined does). One slice step is a quarter of a cell. x: the billows (value noise); y, z, w: the wear, inverted
-// cellular noise at two, four and eight times the billows' frequency (w is finer value noise here).
+// cellular noise at two, four and eight times the frequency of the noise's own cells (w is finer value noise here).
 vec4 cumulusNoise2D(vec3 c) {
     float z = c.y * 4.0;
     float iz = floor(z);
@@ -189,6 +190,22 @@ vec4 cumulusNoise(vec3 c, vec2 region) {
         v = cumulusRegionBlend(v, cumulusNoiseAt(cumulusRegionRead(c, region.x + 1.0)), region.y);
     }
     return v;
+}
+
+// The wind's heading in the world's xz plane (x along x, y along z), the way cloudWind() carries the clouds: Wind
+// Direction (agClouds.z) in degrees from east toward south.
+vec3 cumulusWindAxes() {
+    float a = radians(agClouds.z);
+    return vec3(cos(a), sin(a), 0.0);
+}
+
+// Fibres for the wisps at q (in grain cells): the wear's second channel read with the volume turned into the wind and
+// stretched three times along it and drawn in by half across, so the strands lie long and thin downwind.
+float cumulusFibre(vec3 q, vec2 region) {
+    vec3 axes = cumulusWindAxes();
+    float along = q.x * axes.x + q.z * axes.y;
+    float across = q.z * axes.x - q.x * axes.y;
+    return cumulusNoise(vec3(along * 0.33333334, q.y, across * 1.5), region).y;
 }
 
 // A hash of a number, 0..1.
@@ -294,6 +311,35 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // Thinned away over the top fifth of the local top, so even the densest billows round off before it instead of
     // being cut flat there.
     density *= 1.0 - smoothstep(0.8, 1.0, h);
+    // Wisps (agWisps.x), only for reads with detail (not the light's toward the sun) and given way as the reads spread
+    // past a quarter to half of the grain, as the finest wear does, so a far horizon does not sparkle with them.
+    float wisps = agWisps.x * detail;
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / (0.5 * grain));
+    if (wisps * fibreFade > 0.0 && density > 0.0 && density < 0.6) {
+        // Frayed edges where clouds tear: ragged bases (more in rain), the sheared tops of storm towers, the downwind
+        // side (where the billows a half body upwind are denser than here), and dying puffs where the sky is
+        // clearing. The rounded heads of fair-weather puffs (mid-height, upwind side, full sky) keep their shape.
+        vec3 axes = cumulusWindAxes();
+        float upwind = mix(cumulusBase((p - vec3(axes.x, 0.0, axes.y) * 0.5 * body) / body, region), 0.5, puffFade);
+        float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + rainStrength),
+                              smoothstep(0.7, 0.95, h) * towers * thunderStrength),
+                          max(clamp((upwind - billows) * 8.0, 0.0, 1.0), 1.0 - smoothstep(-0.2, 0.1, field.y)));
+        float fray = wisps * fibreFade * (0.25 + 0.75 * min(where, 1.0));
+        density = clamp(density + (cumulusFibre(q, region) - 0.5) * 1.2 * fray, 0.0, 1.0);
+    } else if (wisps * fibreFade > 0.0 && density <= 0.0) {
+        // Lone wisps in clear air, in sparse patches a few clouds apart, low in the layer: up to 0.6 of a puff's top,
+        // thickest half way up that band.
+        float hp = (worldPos.y - cloudAltitude()) / cumulusTop(0.0, worldPos.xz);
+        if (hp < 0.6) {
+            float mask = smoothstep(0.62, 0.78, texture2D(noisetex, (worldPos.xz + cloudWind()) / (6.0 * body)).b);
+            if (mask > 0.0) {
+                float profile = sin(3.14159265 * clamp(hp * 1.6666666, 0.0, 1.0));
+                float lone = 0.35 * wisps * fibreFade * mask * profile
+                    * smoothstep(0.55, 0.75, cumulusFibre(q, region));
+                density = max(density, lone);
+            }
+        }
+    }
     if (density <= 0.0) {
         return 0.0;
     }

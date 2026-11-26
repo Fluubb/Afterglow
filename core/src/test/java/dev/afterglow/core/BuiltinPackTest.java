@@ -1166,6 +1166,34 @@ class BuiltinPackTest {
         }
     }
 
+    @Test
+    void cumulusHasWisps() throws Exception {
+        // Edges frayed into wind-drawn fibres and lone wisps between the clouds: the GLSL and the native march's Slang
+        // copy both, read from the live uniform only.
+        Path passes = PACK.resolve("../../../../../passes/cloudmarch").normalize();
+        for (Path f : new Path[] {PACK.resolve("shaders/lib/clouds/cumulus.glsl"), passes.resolve("cumulus.slang")}) {
+            String cumulus = java.nio.file.Files.readString(f);
+            assertTrue(cumulus.contains("cumulusFibre("), f + ": fibre");
+            assertTrue(cumulus.contains("cumulusWindAxes("), f + ": wind axes");
+            assertTrue(cumulus.contains("agWisps.x"), f + ": reads Wisps live");
+        }
+        try (PackFiles files = PackFiles.open(PACK)) {
+            for (String path : files.listFiles()) {
+                if (path.endsWith("lib/settings.glsl")
+                        || !(path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") || path.endsWith(".csh"))) {
+                    continue;
+                }
+                assertFalse(java.util.regex.Pattern.compile("\\bWISPS\\b").matcher(files.read(path).orElse("")).find(),
+                    path + " reads WISPS as a macro");
+            }
+        }
+        // The 2D-noise path (no shadow pass, so no baked volume and no native march) frays as well.
+        String flat = deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(flat.contains("cumulusNoise2D("), "the 2D noise");
+        assertTrue(flat.contains("cumulusFibre("), "wisps on the 2D-noise path");
+        assertTrue(flat.contains("agWisps.x"), "Wisps read live there");
+    }
+
     private static int count(String s, String part) {
         int n = 0;
         for (int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + 1)) {

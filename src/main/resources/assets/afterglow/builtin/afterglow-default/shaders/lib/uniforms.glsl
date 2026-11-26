@@ -90,6 +90,8 @@ uniform vec4 agTwilight2;
 uniform vec4 agClouds;
 uniform vec3 agCloudTint;
 uniform vec4 agCumulus;
+// How much Cumulus frays into wisps (Wisps), in x.
+uniform vec4 agWisps;
 uniform float agCloudWrap;
 // How much low cloud lies on the high slopes (lib/clouds/mountain.glsl): the camera's biome, eased, by Mountain Clouds.
 uniform float agMountain;

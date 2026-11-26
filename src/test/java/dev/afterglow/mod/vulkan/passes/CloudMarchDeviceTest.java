@@ -330,6 +330,104 @@ class CloudMarchDeviceTest {
         return CloudCases.all().stream().map(CloudCases.Case::name);
     }
 
+    static final Path FIXTURES = Path.of(System.getProperty("afterglow.passfixtures", "build/passfixtures"));
+    /** The wisps fixture (src/passfixtures/wisps.slang): today's cumulusDensity, and (massive) the one before wisps. */
+    static final PassAssets DENSITY = path -> {
+        if (path.equals("index.json")) {
+            return "{\"wisps.density\": [\"\", \"massive\"]}".getBytes();
+        }
+        Path file = FIXTURES.resolve(path);
+        return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
+    };
+    static final int GRID_WIDTH = 128;
+    static final int GRID_HEIGHT = 64;
+
+    /**
+     * cumulusDensity at the fixture's grid of points, for a case's frame with Wisps set to wisps: built is "" (today's)
+     * or "massive" (from before the wisps); the reads grains grains plus blocks blocks apart. A float a point.
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, String built, float wisps, float grains, float blocks,
+                             float detail) throws Exception {
+        try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), DENSITY, List.of(), null, null);
+             PassPipeline pipeline = host.pipeline("wisps", "density", Map.of("QUALITY", run.c.quality()), built);
+             PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
+                 true)) {
+            assertEquals(built, pipeline.variant());
+            float[] custom = run.pack.customUniforms().evaluate(run.state);
+            custom[run.pack.customUniforms().slots().get("agWisps") * 4] = wisps;
+            CloudFrame.write(block.mapped(), run.state, CloudCases.WIDTH, CloudCases.HEIGHT, custom,
+                run.pack.customUniforms().slots());
+            block.flush();
+            long linear = host.linearSampler();
+            ByteBuffer push = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder()).putFloat(grains).putFloat(blocks)
+                .putFloat(detail).flip();
+            vulkan.run(commands -> {
+                pipeline.bind(commands, block.buffer(), Map.of(
+                    "densities", new Descriptor.Storage(out.view()),
+                    "noise2d", new Descriptor.Sampled(run.noise.view(), vulkan.repeatSampler()),
+                    "noise3d", new Descriptor.Sampled(run.images.get("cloud_noise_img").view(), linear),
+                    "ground", new Descriptor.Sampled(run.images.get("cloud_smooth_img").view(), linear)));
+                pipeline.push(commands, push);
+                pipeline.dispatch(commands, GRID_WIDTH, GRID_HEIGHT);
+                SpirvPasses.barrier(commands);
+            });
+        }
+        ByteBuffer bytes = vulkan.download(out, 4);
+        float[] values = new float[GRID_WIDTH * GRID_HEIGHT];
+        bytes.asFloatBuffer().get(values);
+        return values;
+    }
+
+    /** Fails at the first point where the two differ in any bit. */
+    static void assertSameDensities(String what, float[] expected, float[] actual) {
+        for (int i = 0; i < expected.length; i++) {
+            if (Float.floatToRawIntBits(expected[i]) != Float.floatToRawIntBits(actual[i])) {
+                fail(what + ": point " + i + " (" + i % GRID_WIDTH + ", " + i / GRID_WIDTH + ") is " + actual[i]
+                    + ", not " + expected[i]);
+            }
+        }
+    }
+
+    /**
+     * Wisps fade out as the reads spread (fibreFade): at reads a grain apart or more, Wisps 2 gives exactly Wisps 0's
+     * densities, so a far horizon cannot sparkle with them. And Wisps 0 changes nothing: close by (reads a block
+     * apart) its densities are those of the Cumulus from before the wisps (src/passfixtures/cumulus-massive.slang),
+     * as are the light's reads (detail 0) at any Wisps. Close by with Wisps 2 they do change: edges fray, and lone
+     * wisps appear where there was no cloud.
+     */
+    @Test
+    void wispsFadeWithStepSize() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("wisps-density", 2, 4, 1f, 0f, 6000);
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                for (float grains : new float[] {1f, 3f}) {
+                    assertSameDensities("reads " + grains + " grains apart, Wisps 2 against 0",
+                        densities(run, out, "", 0f, grains, 0f, 1f), densities(run, out, "", 2f, grains, 0f, 1f));
+                }
+                float[] massive = densities(run, out, "massive", 0f, 0f, 1f, 1f);
+                float[] none = densities(run, out, "", 0f, 0f, 1f, 1f);
+                assertSameDensities("Wisps 0 against the Cumulus before wisps", massive, none);
+                assertSameDensities("the light's reads (detail 0) at Wisps 2 against the Cumulus before wisps",
+                    densities(run, out, "massive", 0f, 0f, 1f, 0f), densities(run, out, "", 2f, 0f, 1f, 0f));
+                float[] strong = densities(run, out, "", 2f, 0f, 1f, 1f);
+                int frayed = 0;
+                int lone = 0;
+                int cloud = 0;
+                for (int i = 0; i < none.length; i++) {
+                    cloud += none[i] > 0f ? 1 : 0;
+                    frayed += none[i] > 0f && none[i] < 0.6f && strong[i] != none[i] ? 1 : 0;
+                    lone += none[i] == 0f && strong[i] > 0f ? 1 : 0;
+                }
+                assertTrue(cloud > 0, "the grid meets some cloud");
+                assertTrue(frayed > 0, "Wisps 2 frays some edges (" + cloud + " points of cloud)");
+                assertTrue(lone > 0, "Wisps 2 puts lone wisps in some clear air");
+            }
+        }
+    }
+
     @Test
     void historyRestartsWhenImagesAreRemade() throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");

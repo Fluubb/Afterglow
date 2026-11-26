@@ -162,6 +162,22 @@ float4 cumulusNoise(float3 c, float2 region)
     return v;
 }
 
+// cumulus.glsl cumulusWindAxes()
+float3 cumulusWindAxes()
+{
+    float a = radians(frame.agClouds.z);
+    return float3(cos(a), sin(a), 0.0);
+}
+
+// cumulus.glsl cumulusFibre()
+float cumulusFibre(float3 q, float2 region)
+{
+    float3 axes = cumulusWindAxes();
+    float along = q.x * axes.x + q.z * axes.y;
+    float across = q.z * axes.x - q.x * axes.y;
+    return cumulusNoise(float3(along * 0.33333334, q.y, across * 1.5), region).y;
+}
+
 // cumulus.glsl cumulusHash()
 float cumulusHash(float n)
 {
@@ -246,6 +262,33 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
     }
     float density = smoothstep(threshold - spread, threshold + spread, base);
     density *= 1.0 - smoothstep(0.8, 1.0, h);
+    float wisps = frame.agWisps.x * detail;
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / (0.5 * grain));
+    if (wisps * fibreFade > 0.0 && density > 0.0 && density < 0.6)
+    {
+        float3 axes = cumulusWindAxes();
+        float upwind = lerp(cumulusBase((p - float3(axes.x, 0.0, axes.y) * 0.5 * body) / body, region), 0.5, puffFade);
+        float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + frame.rainStrength),
+                              smoothstep(0.7, 0.95, h) * towers * frame.thunderStrength),
+                          max(clamp((upwind - billows) * 8.0, 0.0, 1.0), 1.0 - smoothstep(-0.2, 0.1, field.y)));
+        float fray = wisps * fibreFade * (0.25 + 0.75 * min(where, 1.0));
+        density = clamp(density + (cumulusFibre(q, region) - 0.5) * 1.2 * fray, 0.0, 1.0);
+    }
+    else if (wisps * fibreFade > 0.0 && density <= 0.0)
+    {
+        float hp = (worldPos.y - cloudAltitude()) / cumulusTop(0.0, worldPos.xz);
+        if (hp < 0.6)
+        {
+            float mask = smoothstep(0.62, 0.78, noise2d.SampleLevel((worldPos.xz + cloudWind()) / (6.0 * body), 0.0).b);
+            if (mask > 0.0)
+            {
+                float profile = sin(3.14159265 * clamp(hp * 1.6666666, 0.0, 1.0));
+                float lone = 0.35 * wisps * fibreFade * mask * profile
+                    * smoothstep(0.55, 0.75, cumulusFibre(q, region));
+                density = max(density, lone);
+            }
+        }
+    }
     if (density <= 0.0)
     {
         return 0.0;
