@@ -126,6 +126,20 @@ session's branch, not on `main`.
      sky after the change (three more texel reads change the births' timing), so whether the straight end of the
      bank went with the streaks is **not known**; that sky showed columns hanging under a near giant, which look
      like the flat base's lowest eighth (shapes read at one height): not looked into.
+   - **Columns under the giants: found and fixed (2026-11-26).** `rendersViews` takes a field of view now, and two
+     views were added: `giant-near-base` (a giant two cells ahead, `GIANT_NEAR`, from y 66 at 20 degrees) and
+     `giant-side-fog0` (the giant three cells ahead from y 450, above the near towers' tops, level with its lower
+     part, 20 degrees). In `giant-side-fog0` the giant's lower part shows upright columns, alike in GLSL and native;
+     with the flat base off (`shapeY = worldPos.y`, GLSL only) they are gone. Cause: over a giant's lowest eighth
+     every shape was read at the shelf's height, so that band is the outline there drawn straight down, about 375
+     blocks for a size-20 giant (top 3000), and each small billow on the outline became a column. **Fix:** only the
+     large shapes (the mass, the lobes and the towers' columns) are read at the shelf's height; the billows and the
+     bumps on them are read at their own height (`pb`), in `cumulus.glsl` and `cumulus.slang`. Clouds that are not
+     giants are unchanged (`shapeY` is their own height). Reading the towers' columns at their own height as well
+     looked the same in that view; not taken, to keep more of the base flat. In the harness the columns are gone;
+     whether the underside stays as flat was not looked at from below (the near towers hide it in these views).
+     `./gradlew check`: 835 tests, 0 failures. Not seen in the game. The straight end of the bank seen from y 400
+     in the game may be the same band seen end-on: not checked.
    - From y 300 at noon and y 400 in the afternoon, looking down: pale haze below the clouds, no sea seen: past the
      loaded land the ground is the far surface, haze with at most 6 % ground tone (as the GLSL version's "the far
      surface reads as fog").

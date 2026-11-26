@@ -404,10 +404,12 @@ float cumulusBody(float3 worldPos, float detail, float stepSize)
     precise float2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
     float2 warp = noise2d.SampleLevel(warpAt, 0.0).rg - 0.5;
     p.xz += warp * 30.0;
+    // The billows and the bumps on them at their own height, as the GLSL's.
+    float3 pb = float3(p.x, worldPos.y, p.z);
     float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
     float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
     float2 region = cumulusRegion(field.z);
-    float billows = lerp(cumulusBase(p / feature, region), 0.5, puffFade);
+    float billows = lerp(cumulusBase(pb / feature, region), 0.5, puffFade);
     if (cumulusGiants())
     {
         cumulusShelfBillows = billows;
@@ -432,7 +434,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize)
     spread *= lerp(1.0, 0.6, smoothstep(0.3, 0.8, h));
     float4 n = float4(0.5);
     bool read = false;
-    float3 q = (p + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
+    float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
     if (cumulusBillowOctaves() > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12)
     {
         n = cumulusNoise(q, region);

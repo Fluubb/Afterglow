@@ -89,6 +89,8 @@ final class CloudCases {
         GIANTS,
         /** As GIANTS, with a giant over the camera's own cell. */
         GIANT_OVERHEAD,
+        /** As GIANTS, with a giant two cells ahead (+x) as well. */
+        GIANT_NEAR,
         /** As GIANTS, then wholly different (another salt) from frame 4 on: the keeper reseeding after a jump. */
         RESEEDED;
 
@@ -115,6 +117,9 @@ final class CloudCases {
         float[] cell(int dx, int dz, int salt) {
             float[] giant = {1f, 1f, 20f, 1f};
             if (this == GIANT_OVERHEAD && dx == 0 && dz == 0) {
+                return giant;
+            }
+            if (this == GIANT_NEAR && dx == 2 && dz == 0) {
                 return giant;
             }
             if (this != MIXED && salt == 0 && ((dx == 3 && dz == 0) || (dx == 5 && dz == 1))) {
@@ -198,9 +203,14 @@ final class CloudCases {
 
         /** A frame of sky only, width x height, the camera looking along +x, pitch degrees up (70 degrees tall). */
         static View sky(int width, int height, float pitch) {
+            return sky(width, height, pitch, 70f);
+        }
+
+        /** As sky, fov degrees tall. */
+        static View sky(int width, int height, float pitch, float fov) {
             return new View(width, height, new Matrix4f().lookAlong(new Vector3f(1f,
                     (float) Math.tan(Math.toRadians(pitch)), 0f).normalize(), new Vector3f(0f, 1f, 0f)),
-                new Matrix4f().perspective((float) Math.toRadians(70), (float) width / height, 0.05f, FAR_PLANE),
+                new Matrix4f().perspective((float) Math.toRadians(fov), (float) width / height, 0.05f, FAR_PLANE),
                 false);
         }
     }

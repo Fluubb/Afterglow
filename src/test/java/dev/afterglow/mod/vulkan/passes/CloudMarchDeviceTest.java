@@ -477,7 +477,7 @@ class CloudMarchDeviceTest {
             }
             CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
                 v.field(), v.cameraY());
-            CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch());
+            CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
             try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c, view, v.options());
                  Port port = new Port(run, true)) {
                 int[] last = new int[1];
@@ -497,19 +497,27 @@ class CloudMarchDeviceTest {
         }
     }
 
-    /** A view rendersViews draws: frame size, pitch (degrees up), camera height, quality, time, field, options. */
-    record CloudView(String name, int width, int height, float pitch, float cameraY, int quality, int worldTime,
-                     CloudCases.ClusterField field, Map<String, String> options, int frames) {
+    /**
+     * A view rendersViews draws: frame size, pitch (degrees up), field of view (degrees tall), camera height, quality,
+     * time, field, options, frames.
+     */
+    record CloudView(String name, int width, int height, float pitch, float fov, float cameraY, int quality,
+                     int worldTime, CloudCases.ClusterField field, Map<String, String> options, int frames) {
         static List<CloudView> all() {
             Map<String, String> giants = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0");
             Map<String, String> giantsClear = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0");
+            CloudCases.ClusterField far = CloudCases.ClusterField.GIANTS;
+            CloudCases.ClusterField near = CloudCases.ClusterField.GIANT_NEAR;
             return List.of(
-                new CloudView("giants-ground", 640, 360, 2f, 66f, 3, 9000, CloudCases.ClusterField.GIANTS, giants, 8),
-                new CloudView("giants-ground-fog0", 640, 360, 2f, 66f, 3, 9000, CloudCases.ClusterField.GIANTS,
-                    giantsClear, 8),
-                new CloudView("giants-y400", 640, 360, -2f, 400f, 3, 9000, CloudCases.ClusterField.GIANTS, giants, 8),
-                new CloudView("giants-y400-fog0", 640, 360, -2f, 400f, 3, 9000, CloudCases.ClusterField.GIANTS,
-                    giantsClear, 8));
+                new CloudView("giants-ground", 640, 360, 2f, 70f, 66f, 3, 9000, far, giants, 8),
+                new CloudView("giants-ground-fog0", 640, 360, 2f, 70f, 66f, 3, 9000, far, giantsClear, 8),
+                new CloudView("giants-y400", 640, 360, -2f, 70f, 400f, 3, 9000, far, giants, 8),
+                new CloudView("giants-y400-fog0", 640, 360, -2f, 70f, 400f, 3, 9000, far, giantsClear, 8),
+                // The giant two cells ahead, its lower part (from the base up past the lowest eighth) close up.
+                new CloudView("giant-near-base", 640, 360, 6f, 20f, 66f, 3, 9000, near, giants, 8),
+                new CloudView("giant-near-base-fog0", 640, 360, 6f, 20f, 66f, 3, 9000, near, giantsClear, 8),
+                // The giant three cells ahead from above the near towers' tops, level with its lower part.
+                new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8));
         }
     }
 

@@ -475,8 +475,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
 
     float feature = cumulusFeature();
     // A giant stands on a flat shelf: all of it condenses at one level, so its underside is a plane and the billowing
-    // begins above. Over its lowest eighth the shapes are read at the shelf's height, so the body comes straight down
-    // to the base as it is there, with no lobes bulging underneath.
+    // begins above. Over its lowest eighth its large shapes (the mass, the lobes and the towers' columns) are read at
+    // the shelf's height, so the body comes straight down to the base as it is there, with no lobes bulging underneath.
     float shapeY = mix(worldPos.y, max(worldPos.y, cloudAltitude() + 0.125 * top), giant);
     vec3 p = vec3(worldPos.x, shapeY, worldPos.z) + vec3(cloudWind().x, 0.0, cloudWind().y);
     // The wind blows harder aloft: the shapes lean downwind as they rise, a block for every three or so up at Cloud
@@ -489,6 +489,10 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     CUMULUS_PRECISE vec2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
     vec2 warp = texture2D(noisetex, warpAt).rg - 0.5;
     p.xz += warp * 30.0;
+    // The billows and the bumps on them are read at their own height, even there: read at the shelf's too, every small
+    // shape on the shelf's outline stood straight down the whole eighth (some 375 blocks on the largest giants) and
+    // the giants' lower sides showed as columns.
+    vec3 pb = vec3(p.x, worldPos.y, p.z);
     float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
     float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
     // The billows change over the cloud's height two and a half times faster than across it, so the shapes swell and
@@ -496,7 +500,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // Puff-sized billows everywhere; where towers grow, a column four times as wide carries them, so a tower's sides
     // bulge with billows of their own instead of rising as smooth walls.
     vec2 region = cumulusRegion(field.z);
-    float billows = mix(cumulusBase(p / feature, region), 0.5, puffFade);
+    float billows = mix(cumulusBase(pb / feature, region), 0.5, puffFade);
 #ifdef CUMULUS_SHELVES
     cumulusShelfBillows = billows;
 #endif
@@ -533,7 +537,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     vec4 n = vec4(0.5);
     bool read = false;
     // (A giant's small shapes rise through it at under half the pace: seen from far off, a big cloud barely stirs.)
-    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
+    vec3 q = (pb + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
     // The cellular noise seldom strays past 0.2 and 0.8, so the bumps reach about 0.12 either way.
     if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12) {
         n = cumulusNoise(q, region);
