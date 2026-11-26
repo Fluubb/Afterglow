@@ -74,16 +74,24 @@ session's branch, not on `main`.
      ends in a flat dark cut where the loaded land ends.
    - Near Clouds 0, Far Clouds 2, afternoon, High and Ultra (alike): a long low bank along the sea horizon, nothing
      tall over it; a thin strip of pale sky between its base and the sea line, much the same with Far Horizon off.
-     The plan's "no level cut with sky under it" is **not** met in this view (or the bank is not the giants:
-     not told apart here).
-   - From y 300 at noon looking down: pale haze below the clouds, no sea seen (as the GLSL version's "the far
+     The plan's "no level cut with sky under it" is **not** met in this view. Followed up: the cluster keeper gives
+     each cell a random age on its first fill, so frozen time still shows clusters at every stage, and a giant
+     8,000 blocks off spans about 8 degrees, as the bank does: the bank is the giants. With Fog Density 0 the bank
+     runs down to the horizon line with dark bases, no sky under it: the far giants are there, and at Fog Density 1
+     `cloudAir`'s low air (`1 + 5 exp(-20 |dir.y|)` with the far surface) turns them wholly into the air's colour,
+     which above level is `skyColor`, near as deep a blue there as overhead (rows under the bank about RGB 90 104
+     130, open sky 86 104 137). So the strip is far cloud made sky by the air: the tuning of that `5.0` (far-cloud
+     plan Task 3 Step 3), shared with the GLSL, not the port. Also seen and not explained: vertical streaks
+     hanging from the bank's base, and from y 400 a straight vertical cut at one end of the bank.
+   - From y 300 at noon and y 400 in the afternoon, looking down: pale haze below the clouds, no sea seen: past the
+     loaded land the ground is the far surface, haze with at most 6 % ground tone (as the GLSL version's "the far
      surface reads as fog").
    - Night from y 300: stars above the horizon only, none below it in this view (the GLSL version showed some).
    - Sunset facing the sun: warm light through the clouds; one cloud's edge broken into grain.
    - Rain, and Fog Density 16: grey overcast and the clouds fading into haze, as meant.
    - Not a fault of the clouds: along the far treeline the clouds stop at the trees' block outlines, the trees fogged
      to nearly the clouds' colour, so at a glance it reads as blocky cloud.
-   Not done: y 400 and y 2000 looking down, low sun with two banks in line, through a shelf, motion
+   Not done: y 2000 looking down, low sun with two banks in line, through a shelf, motion
    (`testSpin`), the shade numbers, time running; nothing on a GPU or OpenGL.
 3. **Cost.** Not measured anywhere: the giants' extra reads, the adaptive march, the 12000-block default, and the
    `-O0` (`exact`) build N1 left open. Needs a GPU (the user's machine).
