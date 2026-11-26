@@ -83,6 +83,21 @@ session's branch, not on `main`.
      130, open sky 86 104 137). So the strip is far cloud made sky by the air: the tuning of that `5.0` (far-cloud
      plan Task 3 Step 3), shared with the GLSL, not the port. Also seen and not explained: vertical streaks
      hanging from the bank's base, and from y 400 a straight vertical cut at one end of the bank.
+   - **Looked for, not found (2026-11-26).** Pictures of one build against another in the game are not a fair test
+     as they stand: with the day frozen, `afterglowWorldSeconds` still drifts up to 0.05 s past the tick with the
+     frame time, and the cluster keeper (`shadowcomp3`) hashes every birth with that `now`, and with where the
+     camera is at the time (`rel`), which depends on whether its first frame comes before or after a teleport. So a
+     slower build (any debug variant) draws another random sky. Taking `floor(cloudTime())` in the keeper made
+     pictures from one spot 4,000 blocks out repeat across builds; at the beach, teleported to after load, they did
+     not. With that: the straight end of the bank (seen up close: a dark, rounded mass in deep shade with a straight
+     side) is the same with the leaps through `cumulusEmpty` air off or capped, at Cumulus Distance 8000, 12000 and
+     16000, with the clusters' tower plateau widened (`smoothstep(0.0, 1.0)` for `(0.1, 0.55)`) and at Ultra (more
+     reads). Without the leaps a large near giant once appeared: that was another random sky (it went once births
+     were fixed), not cloud the leaps skip. The streaks: removing the giants' flat base (`shapeY`) was only tried
+     before births were fixed, so it says nothing either way; up close, in another sky, giants showed columns
+     hanging under them, which look like the flat base's lowest eighth (the shapes read at one height).
+     Next, to do it properly: a debug flag that fixes births in the game (camera and time), or the same views in
+     the device harness with a synthetic giant field, where every run is the same.
    - From y 300 at noon and y 400 in the afternoon, looking down: pale haze below the clouds, no sea seen: past the
      loaded land the ground is the far surface, haze with at most 6 % ground tone (as the GLSL version's "the far
      surface reads as fog").
