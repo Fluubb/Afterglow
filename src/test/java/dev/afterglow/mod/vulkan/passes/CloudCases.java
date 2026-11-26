@@ -188,25 +188,46 @@ final class CloudCases {
     static final Matrix4f PROJECTION = new Matrix4f().perspective((float) Math.toRadians(70), (float) WIDTH / HEIGHT,
         0.05f, FAR_PLANE);
 
+    /**
+     * The frame a run draws: its size, where the camera looks, and whether the synthetic land (hill, ground, near
+     * block; depth(), made for SYNTHETIC's size and camera only) is in it or only sky. The cases use SYNTHETIC; CloudMarchDeviceTest's views draw larger frames
+     * of sky to look at.
+     */
+    record View(int width, int height, Matrix4f view, Matrix4f projection, boolean land) {
+        static final View SYNTHETIC = new View(WIDTH, HEIGHT, VIEW, PROJECTION, true);
+
+        /** A frame of sky only, width x height, the camera looking along +x, pitch degrees up (70 degrees tall). */
+        static View sky(int width, int height, float pitch) {
+            return new View(width, height, new Matrix4f().lookAlong(new Vector3f(1f,
+                    (float) Math.tan(Math.toRadians(pitch)), 0f).normalize(), new Vector3f(0f, 1f, 0f)),
+                new Matrix4f().perspective((float) Math.toRadians(70), (float) width / height, 0.05f, FAR_PLANE), false);
+        }
+    }
+
     /** The frame state of a case's frame: the camera at camera, last frame's at previous. */
     static FrameState frame(Case c, int index, Vector3f camera, Vector3f previous) {
+        return frame(c, View.SYNTHETIC, index, camera, previous);
+    }
+
+    /** As above, for a run drawing frame v. */
+    static FrameState frame(Case c, View v, int index, Vector3f camera, Vector3f previous) {
         float sunAngle = (c.worldTime() / 24000f) % 1f;
         double theta = 2 * Math.PI * sunAngle;
         double tilt = Math.toRadians(-25);
         Vector3f sunWorld = new Vector3f((float) Math.cos(theta), (float) (Math.sin(theta) * Math.cos(tilt)),
             (float) (Math.sin(theta) * Math.sin(tilt))).mul(100f);
-        Vector3f sun = VIEW.transformDirection(new Vector3f(sunWorld));
+        Vector3f sun = v.view().transformDirection(new Vector3f(sunWorld));
         Vector3f moon = new Vector3f(sun).negate();
-        Vector3f up = VIEW.transformDirection(new Vector3f(0f, 100f, 0f));
+        Vector3f up = v.view().transformDirection(new Vector3f(0f, 100f, 0f));
         Vector3f shadowLight = sunWorld.y > 0 ? sun : moon;
-        Matrix4f view = new Matrix4f(VIEW);
-        Matrix4f viewInverse = new Matrix4f(VIEW).invert();
-        Matrix4f projection = new Matrix4f(PROJECTION);
-        Matrix4f projectionInverse = new Matrix4f(PROJECTION).invert();
+        Matrix4f view = new Matrix4f(v.view());
+        Matrix4f viewInverse = new Matrix4f(v.view()).invert();
+        Matrix4f projection = new Matrix4f(v.projection());
+        Matrix4f projectionInverse = new Matrix4f(v.projection()).invert();
         Matrix4f identity = new Matrix4f();
         float rain = c.thunder();
         GameValues game = new GameValues(0f, 0f, 0f, 0, biome("MEADOW"), 0.5f, 1, 1024, 512, 0, 0, 0, 0, c.thunder());
-        return new FrameState(WIDTH, HEIGHT, (float) WIDTH / HEIGHT, 0.05f, 256f, index, 0.05f, index * 0.05f,
+        return new FrameState(v.width(), v.height(), (float) v.width() / v.height(), 0.05f, 256f, index, 0.05f, index * 0.05f,
             c.worldTime(), 3, rain, rain * 0.5f, 0, camera.y, sunAngle,
             new Vector3f(camera), new Vector3f(previous), sun, moon, shadowLight, up,
             new Vector3f(0.7f, 0.8f, 1f), new Vector3f(0.5f, 0.7f, 1f),
@@ -222,8 +243,13 @@ final class CloudCases {
 
     /** The view-space direction through the middle of render texel (x, y), as the pack's programs work it out. */
     static Vector3f viewDirection(int x, int y) {
-        Vector4f ndc = new Vector4f((x + 0.5f) / WIDTH * 2f - 1f, (y + 0.5f) / HEIGHT * 2f - 1f, 1f, 1f);
-        new Matrix4f(PROJECTION).invert().transform(ndc);
+        return viewDirection(View.SYNTHETIC, x, y);
+    }
+
+    /** As above, in frame v. */
+    static Vector3f viewDirection(View v, int x, int y) {
+        Vector4f ndc = new Vector4f((x + 0.5f) / v.width() * 2f - 1f, (y + 0.5f) / v.height() * 2f - 1f, 1f, 1f);
+        new Matrix4f(v.projection()).invert().transform(ndc);
         return new Vector3f(ndc.x / ndc.w, ndc.y / ndc.w, ndc.z / ndc.w).normalize();
     }
 
@@ -237,7 +263,18 @@ final class CloudCases {
      * off.
      */
     static ByteBuffer depth() {
-        ByteBuffer out = ByteBuffer.allocate(WIDTH * HEIGHT * 4).order(ByteOrder.nativeOrder());
+        return depth(View.SYNTHETIC);
+    }
+
+    /** The depth buffer of frame v: as above with its land, else sky (1) everywhere. */
+    static ByteBuffer depth(View v) {
+        ByteBuffer out = ByteBuffer.allocate(v.width() * v.height() * 4).order(ByteOrder.nativeOrder());
+        if (!v.land()) {
+            for (int i = 0; i < v.width() * v.height(); i++) {
+                out.putFloat(i * 4, 1f);
+            }
+            return out;
+        }
         Matrix4f inverseView = new Matrix4f(VIEW).invert();
         for (int y = 0; y < HEIGHT; y++) {
             for (int x = 0; x < WIDTH; x++) {
@@ -320,20 +357,25 @@ final class CloudCases {
         final long linear;
         int frameIndex;
         final Vector3f camera;
+        /** The frame this run draws. */
+        final View view;
         float[] custom = new float[CustomUniforms.SLOTS * 4];
         FrameState state;
 
-        private Run(VulkanHarness vulkan, Case c) throws Exception {
+        private Run(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions) throws Exception {
             this.vulkan = vulkan;
             this.c = c;
+            this.view = view;
             this.camera = new Vector3f(START.x, c.cameraY(), START.z);
-            this.pack = PackComputeReference.compileBuiltinWithFixtures(c.options());
+            Map<String, String> options = new LinkedHashMap<>(c.options());
+            options.putAll(moreOptions);
+            this.pack = PackComputeReference.compileBuiltinWithFixtures(options);
             PassDevice device = vulkan.passDevice(Set.of());
             for (ImageDirectives.Image image : pack.images().images()) {
                 if (!image.name().startsWith("cloud_")) {
                     continue;
                 }
-                int[] size = image.size(WIDTH, HEIGHT);
+                int[] size = image.size(view.width(), view.height());
                 PassImage[] made = new PassImage[1];
                 vulkan.run(commands -> made[0] = new PassImage(device, commands, image.name(), format(image), size[0],
                     size[1], size[2]));
@@ -343,12 +385,12 @@ final class CloudCases {
             int[] noiseSize = new int[2];
             ByteBuffer noiseBytes = noiseTexture(noiseSize);
             vulkan.run(commands -> {
-                made[0] = new PassImage(device, commands, "depthtex0", VK_FORMAT_R32_SFLOAT, WIDTH, HEIGHT);
+                made[0] = new PassImage(device, commands, "depthtex0", VK_FORMAT_R32_SFLOAT, view.width(), view.height());
                 made[1] = new PassImage(device, commands, "noisetex", VK_FORMAT_R8G8B8A8_UNORM, noiseSize[0], noiseSize[1]);
             });
             depth = made[0];
             noise = made[1];
-            vulkan.upload(depth, depth());
+            vulkan.upload(depth, depth(view));
             vulkan.upload(noise, noiseBytes);
             if (images.containsKey("cloud_cluster_now_img")) {
                 clusters(c.clusters().texels(0));
@@ -367,7 +409,7 @@ final class CloudCases {
             }
             uniforms = new PassBuffer(device, "uniforms", UniformLayout.STANDARD.size(), false, true);
             linear = vulkan.sampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-            state = frame(c, 0, camera, camera);
+            state = frame(c, view, 0, camera, camera);
         }
 
         /** Puts the clusters as the keeper would leave them (rgba16f, 64 x 64) into the run's cluster image. */
@@ -377,14 +419,19 @@ final class CloudCases {
 
         /** The pack's own programs: shadowcomp1 bakes the noise volume, then deferred1_a and deferred1_b each frame. */
         static Run reference(VulkanHarness vulkan, Case c) throws Exception {
-            Run run = new Run(vulkan, c);
+            return reference(vulkan, c, View.SYNTHETIC, Map.of());
+        }
+
+        /** As above, drawing frame view, with moreOptions laid over the case's pack options. */
+        static Run reference(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions) throws Exception {
+            Run run = new Run(vulkan, c, view, moreOptions);
             try {
                 PackCompiler.ComputeProgram bake = run.pack.computePrograms().stream()
                     .filter(p -> p.name().equals("shadowcomp1")).findFirst().orElseThrow();
                 try (PackComputeReference.Program program = PackComputeReference.load(vulkan, bake, run.pack.images())) {
                     run.writeUniforms();
                     vulkan.run(commands -> program.dispatch(commands, run.uniforms, run.textures(), run.images,
-                        run.linear, WIDTH, HEIGHT));
+                        run.linear, run.view.width(), run.view.height()));
                 }
                 for (PackCompiler.ComputeProgram p : run.pack.passComputePrograms().get("deferred1")) {
                     run.programs.add(PackComputeReference.load(vulkan, p, run.pack.images()));
@@ -405,7 +452,7 @@ final class CloudCases {
         void writeUniforms() {
             ByteBuffer block = uniforms.mapped();
             UniformLayout.STANDARD.write(state, block);
-            UniformLayout.STANDARD.writeViewSize(block, WIDTH, HEIGHT);
+            UniformLayout.STANDARD.writeViewSize(block, view.width(), view.height());
             UniformLayout.STANDARD.writeCustom(custom, block);
             uniforms.flush();
         }
@@ -432,12 +479,12 @@ final class CloudCases {
                 if (frameIndex == c.clusters().reseedAt()) {
                     clusters(c.clusters().texels(1));
                 }
-                state = frame(c, frameIndex, camera, previous);
+                state = frame(c, view, frameIndex, camera, previous);
                 custom = pack.customUniforms().evaluate(state);
                 writeUniforms();
                 vulkan.run(commands -> {
                     for (PackComputeReference.Program program : programs) {
-                        program.dispatch(commands, uniforms, textures(), images, linear, WIDTH, HEIGHT);
+                        program.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
                     }
                 });
                 after.after(frameIndex);

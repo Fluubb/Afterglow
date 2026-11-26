@@ -98,6 +98,17 @@ session's branch, not on `main`.
      hanging under them, which look like the flat base's lowest eighth (the shapes read at one height).
      Next, to do it properly: a debug flag that fixes births in the game (camera and time), or the same views in
      the device harness with a synthetic giant field, where every run is the same.
+   - **The views in the harness (2026-11-26).** `CloudMarchDeviceTest.rendersViews` (opt-in, `AFTERGLOW_CLOUD_VIEWS`;
+     see CLAUDE.md) draws 640x360 frames of sky over the `GIANTS` field from y 66 and y 400, Full resolution, High,
+     8 still frames; every run repeats. GLSL and native come out alike. Vertical streaks show in both, inside the
+     towers and giants, already in one frame's march (not the history). Where they are the cloud is opaque: they
+     are in the light, not the cover. Taking out the optical depth toward the sun (tau 0) takes them away, but makes
+     every cloud flat white, so that only says the light carries them. Each of these leaves them: the giants' flat
+     base off; `cumulusTop`'s vary held at 0.5; no detail in the body (they get stronger); the far light reads and
+     the mass to the sun off; no detail in the first two light reads (fainter, perhaps). The baked noise volume
+     (`cloud_noise_img`) varies alike along all three axes (mean step 4.3–4.5 on r). Pixel statistics over a
+     streaky patch were swamped by a cloud edge in it: not settled whether the streaks are columns or noise that
+     reads as columns. The straight end of the bank was not looked for in the harness yet. Cause **not found**.
    - From y 300 at noon and y 400 in the afternoon, looking down: pale haze below the clouds, no sea seen: past the
      loaded land the ground is the far surface, haze with at most 6 % ground tone (as the GLSL version's "the far
      surface reads as fog").

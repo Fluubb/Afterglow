@@ -67,6 +67,15 @@ Pack survey — everything that stops a pack, without starting the game:
 
 Report: `core/build/pack-survey.txt`. `AFTERGLOW_SURVEY_OPTIONS="NAME=value,..."` applies option overrides.
 
+Cloud views — pictures of the built-in pack's Cumulus from the GLSL reference and the native march side by side,
+without the game (whose cluster births change with the frame time, so builds cannot be compared there):
+
+    AFTERGLOW_CLOUD_VIEWS=/abs/folder ./gradlew test --tests '*CloudMarchDeviceTest.rendersViews*'
+
+Writes `NAME-glsl.png`, `NAME-native.png` (the history) and `NAME-native-raw.png` (one frame's march) for each view
+in `CloudMarchDeviceTest.CloudView.all()`: frames of sky only, over the synthetic cluster field (which moves with the
+camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those.
+
 ## Conventions
 
 - **Be honest about verification.** The project distinguishes "seen in the game", "seen on a software Vulkan
