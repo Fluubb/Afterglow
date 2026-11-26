@@ -60,12 +60,31 @@ session's branch, not on `main`.
    `spirv-val`): 834 tests, 0 failures. CI (`build.yml`, started by hand on this branch, run 45767109794, commit
    `f8af132`) passed on Mesa 26.0.8 with `-PrequireVulkan`, so `CloudMarchDeviceTest` ran there too, within
    `DriverTolerance` (how close to the bit there was not measured).
-2. **Not seen in the game.** The branch's GLSL version was seen in six pictures on llvmpipe only (its spec,
-   `2026-11-14-afterglow-far-cloud-weight-design.md`, "Seen in game"), with faults it left open: the loaded land ends
-   in a light rim from above, the far surface reads as fog rather than land, and stars show below the horizon at
-   night from y 300. The native port has not been looked at at all. The "look and tune" steps of the branch's plan
-   `2026-11-14-afterglow-far-cloud-weight.md` stay unticked. Pictures need a world save (making one needs `eula=true`
-   written for the user).
+2. **Seen on a software Vulkan device only (2026-11-26).** The native march in the game on llvmpipe (Mesa 25.2.8),
+   854x480, Xvfb, in a new Creative world made through the menus with `xdotool` (`afterglow-test`, seed
+   `afterglow`; not in the repository), standing on glass at a beach at -318.5 64 407.5 (sea to the south, an
+   island and a hill to the west). One launch per picture with `--quickPlaySingleplayer afterglow-test` and
+   `screenshotAfter`, the pack's options written into `run/config/afterglow.json` first (`screenshotOptions` saves
+   them, so they would carry into the next launch). Time was frozen (`advance_time false`), which also freezes the
+   clusters and the clouds' drift: these pictures say nothing about clusters growing or moving. The game's `fancy`
+   graphics preset holds the render distance at 16; it is set to `custom` for render distance 8.
+   - Runs: `cloudground` and `cloudmarch` are made at load with Cumulus on; no failures in chat or the log.
+   - Noon, High, sea and land (render distance 8 and 16): puffs and towers shaded and rounded; the clouds are the
+     same at both distances; at 8 the sea runs to the horizon with no join at the loaded edge; at 16 the island
+     ends in a flat dark cut where the loaded land ends.
+   - Near Clouds 0, Far Clouds 2, afternoon, High and Ultra (alike): a long low bank along the sea horizon, nothing
+     tall over it; a thin strip of pale sky between its base and the sea line, much the same with Far Horizon off.
+     The plan's "no level cut with sky under it" is **not** met in this view (or the bank is not the giants:
+     not told apart here).
+   - From y 300 at noon looking down: pale haze below the clouds, no sea seen (as the GLSL version's "the far
+     surface reads as fog").
+   - Night from y 300: stars above the horizon only, none below it in this view (the GLSL version showed some).
+   - Sunset facing the sun: warm light through the clouds; one cloud's edge broken into grain.
+   - Rain, and Fog Density 16: grey overcast and the clouds fading into haze, as meant.
+   - Not a fault of the clouds: along the far treeline the clouds stop at the trees' block outlines, the trees fogged
+     to nearly the clouds' colour, so at a glance it reads as blocky cloud.
+   Not done: y 400 and y 2000 looking down, low sun with two banks in line, through a shelf, motion
+   (`testSpin`), the shade numbers, time running; nothing on a GPU or OpenGL.
 3. **Cost.** Not measured anywhere: the giants' extra reads, the adaptive march, the 12000-block default, and the
    `-O0` (`exact`) build N1 left open. Needs a GPU (the user's machine).
 4. **The keeper** (`shadowcomp3`) and the far surface in `deferred2` / `applyFog` are covered by unit tests of the
