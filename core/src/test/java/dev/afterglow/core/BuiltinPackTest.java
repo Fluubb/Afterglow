@@ -159,7 +159,7 @@ class BuiltinPackTest {
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CUMULUS_SETTINGS")), "the Cumulus page is reached from it");
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
-            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS")) {
+            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS", "WISPS")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -386,6 +386,19 @@ class BuiltinPackTest {
         for (String q : java.util.List.of("1", "2", "3", "4")) {
             compile(Map.of("CLOUDS", "4", "CLOUD_QUALITY", q));
         }
+    }
+
+    @Test
+    void wispsIsAMoodOptionReadAsAUniform() throws Exception {
+        PackOptions.Option wisps = options().options().stream().filter(o -> o.name().equals("WISPS")).findFirst().orElseThrow();
+        assertEquals(java.util.List.of("0.0", "0.5", "1.0", "1.5", "2.0"), wisps.allowed());
+        assertEquals("1.0", wisps.defaultValue());
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        assertTrue(kinds.isMood("WISPS"));
+        String lang = java.nio.file.Files.readString(PACK.resolve("shaders/lang/en_us.lang"));
+        assertTrue(lang.contains("option.WISPS="), "has a name");
+        assertTrue(lang.contains("option.WISPS.comment="), "has a comment");
+        assertTrue(properties().contains("uniform.vec4.agWisps"), "read as a uniform");
     }
 
     @Test
@@ -872,7 +885,7 @@ class BuiltinPackTest {
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
                 "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS", "CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT",
-                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "FOAM_STYLE", "FOAM_WIDTH", "WATER_CRESTS",
+                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "WISPS", "FOAM_STYLE", "FOAM_WIDTH", "WATER_CRESTS",
                 "UNDERWATER_STYLE", "SHAFT_SIZE", "SHAFT_SOFTNESS", "SHAFT_REACH", "SHAFT_SPEED", "UNDERWATER_GLIMMER",
                 "MOTE_SIZE", "MOTE_SHAPE", "MOTE_TRAILS", "UNDERWATER_ABSORPTION", "UNDERWATER_HAZE",
                 "UNDERWATER_DEPTH_DARKENING", "WINDOW_CLARITY", "MIRROR_STRENGTH", "WINDOW_SOFTNESS", "UNDERWATER_R",

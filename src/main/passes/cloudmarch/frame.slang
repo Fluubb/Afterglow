@@ -31,6 +31,7 @@ struct CloudFrame
     float4 agSunTint;
     float4 agTwilight;
     float4 agTwilight2;
+    float4 agWisps;
 
     float3 cameraPosition;
     float near;

@@ -15,12 +15,12 @@ import java.util.Map;
 public final class CloudFrame {
     private CloudFrame() {}
 
-    public static final int SIZE = 768;
+    public static final int SIZE = 784;
 
     /** The custom uniforms the block holds, as float4 each, in the order the block has them. */
     static final String[] CUSTOM = {"agAirMix", "agCloudTint", "agCloudWrap", "agClouds", "agCold", "agCumulus",
         "agFogDensity", "agFogMood", "agFogTint", "agHot", "agMoonStrength", "agMountain", "agMountainRange",
-        "agSkyStrength", "agSkyTint", "agSunStrength", "agSunTint", "agTwilight", "agTwilight2"};
+        "agSkyStrength", "agSkyTint", "agSunStrength", "agSunTint", "agTwilight", "agTwilight2", "agWisps"};
 
     private static final Map<String, Integer> SIZES = new LinkedHashMap<>();
 
