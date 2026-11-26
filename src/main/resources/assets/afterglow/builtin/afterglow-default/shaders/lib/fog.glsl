@@ -203,6 +203,18 @@ vec3 worldEdgeColor(vec3 viewDir, float open) {
     vec3 sky = skyColor(viewDir) * agSkyStrength + sunDiscColor() * sunShape(viewDir);
     return mix(vec3(0.0006, 0.0007, 0.0009), sky, open);
 }
+
+// How far the haze over land leans toward the clouds behind it (deferred2's cloudsBehindLand): 0 not at all, 1 by
+// the haze's own share again.
+const float CLOUD_BACKDROP_HAZE = 1.0;
+
+// How much the haze in front of land at viewPos (worldRay in world space, d blocks away) leans toward the clouds
+// behind it, beside the edge fade (edge, worldEdgeFade): the haze's share squared, so near land keeps its outline and
+// the shapes behind never show through it. Copied line for line into Afterglow's cloudmarch pass (fog.slang).
+float backdropHazeLean(vec3 viewPos, vec3 worldRay, float d, float edge) {
+    float haze = clamp(hazeAmountWorld(viewPos, worldRay, d), 0.0, 1.0);
+    return (1.0 - edge) * haze * haze * CLOUD_BACKDROP_HAZE;
+}
 #endif
 
 // How much of what lies at viewPos the haze covers, 0 to 1 (the mist laid over it later not counted).

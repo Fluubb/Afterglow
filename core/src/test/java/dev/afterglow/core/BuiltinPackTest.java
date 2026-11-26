@@ -239,8 +239,10 @@ class BuiltinPackTest {
         assertTrue(deferred2Source(Map.of("CLOUDS", "2")).contains("cloudsBehindLand("), "Soft too");
         assertTrue(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudsBehindLand("),
             "Cumulus marched per pixel too");
-        assertFalse(deferred2Source(Map.of("CLOUDS", "4")).contains("cloudsBehindLand("),
-            "not from the history: its march stops at the land");
+        String fromHistory = deferred2Source(Map.of("CLOUDS", "4"));
+        assertTrue(fromHistory.contains("vec4 behind = cloudsUpsampledBehind(texcoord, d)"),
+            "Cumulus from the history: where its march went on past the land");
+        assertFalse(fromHistory.contains("vec4 behind = cloudsTo("), "not marched again per pixel");
         String deferred1 = compile(Map.of()).deferredPrograms().stream().filter(p -> p.name().equals("deferred1"))
             .findFirst().orElseThrow().fragmentSource();
         assertTrue(deferred1.contains("mix(color, worldEdgeColor(viewPos / d, open), worldEdgeFade(worldRay))"),
