@@ -169,6 +169,13 @@ float3 cumulusWindAxes()
     return float3(cos(a), sin(a), 0.0);
 }
 
+// cumulus.glsl cumulusUpwind()
+float3 cumulusUpwind()
+{
+    float3 axes = cumulusWindAxes();
+    return float3(axes.x, 0.0, axes.y);
+}
+
 // cumulus.glsl cumulusFibre()
 float cumulusFibre(float3 q, float2 region)
 {
@@ -266,8 +273,7 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
     float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / (0.5 * grain));
     if (wisps * fibreFade > 0.0 && density > 0.0 && density < 0.6)
     {
-        float3 axes = cumulusWindAxes();
-        float upwind = lerp(cumulusBase((p - float3(axes.x, 0.0, axes.y) * 0.5 * body) / body, region), 0.5, puffFade);
+        float upwind = lerp(cumulusBase((p + cumulusUpwind() * 0.5 * body) / body, region), 0.5, puffFade);
         float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + frame.rainStrength),
                               smoothstep(0.7, 0.95, h) * towers * frame.thunderStrength),
                           max(clamp((upwind - billows) * 8.0, 0.0, 1.0), 1.0 - smoothstep(-0.2, 0.1, field.y)));

@@ -348,6 +348,15 @@ class CloudMarchDeviceTest {
      */
     static float[] densities(CloudCases.Run run, PassImage out, String built, float wisps, float grains, float blocks,
                              float detail) throws Exception {
+        return densities(run, out, built, wisps, grains, blocks, detail, 0f, false);
+    }
+
+    /**
+     * As above, with the wind of later seconds on (the field as it will be then), or, with upwind, the field as it is
+     * now read as far along cumulusUpwind() as that wind carries it.
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, String built, float wisps, float grains, float blocks,
+                             float detail, float later, boolean upwind) throws Exception {
         try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), DENSITY, List.of(), null, null);
              PassPipeline pipeline = host.pipeline("wisps", "density", Map.of("QUALITY", run.c.quality()), built);
              PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
@@ -359,8 +368,8 @@ class CloudMarchDeviceTest {
                 run.pack.customUniforms().slots());
             block.flush();
             long linear = host.linearSampler();
-            ByteBuffer push = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder()).putFloat(grains).putFloat(blocks)
-                .putFloat(detail).flip();
+            ByteBuffer push = ByteBuffer.allocateDirect(20).order(ByteOrder.nativeOrder()).putFloat(grains).putFloat(blocks)
+                .putFloat(detail).putFloat(later).putFloat(upwind ? 1f : 0f).flip();
             vulkan.run(commands -> {
                 pipeline.bind(commands, block.buffer(), Map.of(
                     "densities", new Descriptor.Storage(out.view()),
@@ -424,6 +433,21 @@ class CloudMarchDeviceTest {
                 assertTrue(cloud > 0, "the grid meets some cloud");
                 assertTrue(frayed > 0, "Wisps 2 frays some edges (" + cloud + " points of cloud)");
                 assertTrue(lone > 0, "Wisps 2 puts lone wisps in some clear air");
+                // cumulusUpwind() (where the fray's downwind weight reads) points the way the clouds come from: what
+                // lies that way now is what a point shows 50 s later (the shapes only drift with the wind meanwhile).
+                float[] later = densities(run, out, "", 0f, 0f, 1f, 0f, 50f, false);
+                float[] upwind = densities(run, out, "", 0f, 0f, 1f, 0f, 50f, true);
+                int seen = 0;
+                int agree = 0;
+                for (int i = 0; i < later.length; i++) {
+                    if (later[i] > 0f || upwind[i] > 0f) {
+                        seen++;
+                        agree += Math.abs(later[i] - upwind[i]) < 0.02f ? 1 : 0;
+                    }
+                }
+                assertTrue(seen > 100, "the grid meets cloud (" + seen + " points)");
+                assertTrue(agree > 0.95 * seen, "the field upwind now is the field here later: " + agree + " of " + seen
+                    + " points agree");
             }
         }
     }

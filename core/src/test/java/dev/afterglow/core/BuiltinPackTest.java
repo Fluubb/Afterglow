@@ -1176,6 +1176,7 @@ class BuiltinPackTest {
             assertTrue(cumulus.contains("cumulusFibre("), f + ": fibre");
             assertTrue(cumulus.contains("cumulusWindAxes("), f + ": wind axes");
             assertTrue(cumulus.contains("agWisps.x"), f + ": reads Wisps live");
+            assertTrue(cumulus.contains("(p + cumulusUpwind() * 0.5 * body) / body"), f + ": reads upwind, as the device pins");
         }
         try (PackFiles files = PackFiles.open(PACK)) {
             for (String path : files.listFiles()) {

@@ -199,6 +199,14 @@ vec3 cumulusWindAxes() {
     return vec3(cos(a), sin(a), 0.0);
 }
 
+// The way the clouds come from, in the world, one block long: the field is read at worldPos + cloudWind(), and the
+// wind grows along cumulusWindAxes(), so the shapes travel along -axes and what lies at +axes now reaches a point
+// later. (Wind Direction thus names where the wind blows from.)
+vec3 cumulusUpwind() {
+    vec3 axes = cumulusWindAxes();
+    return vec3(axes.x, 0.0, axes.y);
+}
+
 // Fibres for the wisps at q (in grain cells): the wear's second channel read with the volume turned into the wind and
 // stretched three times along it and drawn in by half across, so the strands lie long and thin downwind.
 float cumulusFibre(vec3 q, vec2 region) {
@@ -319,8 +327,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         // Frayed edges where clouds tear: ragged bases (more in rain), the sheared tops of storm towers, the downwind
         // side (where the billows a half body upwind are denser than here), and dying puffs where the sky is
         // clearing. The rounded heads of fair-weather puffs (mid-height, upwind side, full sky) keep their shape.
-        vec3 axes = cumulusWindAxes();
-        float upwind = mix(cumulusBase((p - vec3(axes.x, 0.0, axes.y) * 0.5 * body) / body, region), 0.5, puffFade);
+        float upwind = mix(cumulusBase((p + cumulusUpwind() * 0.5 * body) / body, region), 0.5, puffFade);
         float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + rainStrength),
                               smoothstep(0.7, 0.95, h) * towers * thunderStrength),
                           max(clamp((upwind - billows) * 8.0, 0.0, 1.0), 1.0 - smoothstep(-0.2, 0.1, field.y)));

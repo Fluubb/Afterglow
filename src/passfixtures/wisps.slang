@@ -1,6 +1,8 @@
 // For the tests only: the native march's cumulusDensity evaluated at a fixed grid of world points, one per texel,
 // for CloudMarchDeviceTest's wispsFadeWithStepSize. The base build reads today's src/main/passes/cloudmarch/cumulus.slang;
 // the "massive" build (AG_MASSIVE) the copy from before the wisps (cumulus-massive.slang), so the two can be compared.
+// The base build can also read the field as it will be some seconds later, or as it is now that far upwind, to pin
+// which way cumulusUpwind() points.
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.clouds;
@@ -19,6 +21,10 @@ struct Push
     float blocks;
     // cumulusDensity's detail.
     float detail;
+    // For the wind's sign: seconds of wind added (the field as it will be that much later) ...
+    float later;
+    // ... and, when 1, the field as it is now, read instead that far along cumulusUpwind() (the base build only).
+    float upwind;
 };
 [[vk::push_constant]] Push push;
 
@@ -35,9 +41,19 @@ void density(uint3 id : SV_DispatchThreadID)
         return;
     }
     cloudFrameStart();
+    float2 now = frameWind;
+    frameWind = now * ((cloudTime() + push.later) / cloudTime());
+    float carried = length(frameWind - now);
     // Across the sky in x, 29 blocks a texel; up through the layer in steps of 5 blocks, 16 to a band of rows; each
     // band 211 blocks further along z.
     float3 at = float3(float(p.x) * 29.0 - 1800.0, cloudAltitude() + 1.0 + float(p.y % 16) * 5.0,
         float(p.y / 16) * 211.0 + float(p.x) * 7.0);
+#if !AG_MASSIVE
+    if (push.upwind > 0.5)
+    {
+        frameWind = now;
+        at += cumulusUpwind() * carried;
+    }
+#endif
     densities[p] = cumulusDensity(at, push.detail, push.grains * cumulusGrain() + push.blocks);
 }
