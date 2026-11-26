@@ -20,10 +20,16 @@ const int CUMULUS_BILLOW_OCTAVES = 0;
 const int CUMULUS_BILLOW_OCTAVES = 3;
 #endif
 
-// The width of a puff's billows, in blocks (the noise's largest cell), scaled by Cumulus Size (agCumulus.x); the
-// towers' are four times as wide.
-float cumulusFeature() {
-    return 96.0 * agCumulus.x;
+// The width of a puff's billows, in blocks (the noise's largest cell), scaled by Cumulus Size (agCumulus.x): the unit
+// of the clouds' outlines. The towers' columns are four times as wide.
+float cumulusBody() {
+    return 144.0 * agCumulus.x;
+}
+
+// The unit of the detail on the outlines, in blocks (the bumps' and the wear's cell), scaled by Cumulus Size: finer
+// than the body, so wide clouds still have small billows on their edges.
+float cumulusGrain() {
+    return 80.0 * agCumulus.x;
 }
 
 // Time for the shapes' boiling: game seconds sped up by Turbulence (agCumulus.w), and more in rain and thunder.
@@ -72,18 +78,18 @@ float cumulusTowers(vec2 xz) {
     return clamp(cumulusField(xz).x + 0.35 * clamp(agMountainRange, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
 }
 
-// The local cloud top above the base, in blocks: puffs 40 deep (Cloud Thickness, agClouds.w), towers up to 150
+// The local cloud top above the base, in blocks: puffs 56 deep (Cloud Thickness, agClouds.w), towers up to 190
 // (Tower Height, agCumulus.z), half as tall again in a thunderstorm. A noise a few clouds wide, drifting with them,
 // raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling.
 float cumulusTop(float towers, vec2 xz) {
-    float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
-    float vary = texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
+    float top = mix(56.0 * agClouds.w, 190.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
+    float vary = texture2D(noisetex, (xz + cloudWind()) / (2250.0 * agCumulus.x)).g;
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
 
 // The top of the tallest tower there can be, for the layer the march goes through (the most cumulusTop raises it).
 float cumulusLayerTop() {
-    return cloudAltitude() + 1.15 * max(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
+    return cloudAltitude() + 1.15 * max(56.0 * agClouds.w, 190.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength));
 }
 
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
@@ -114,7 +120,7 @@ vec4 cumulusRegionBlend(vec4 a, vec4 b, float w) {
     return clamp((mix(a, b, w) - 0.5) * inversesqrt(w * w + (1.0 - w) * (1.0 - w)) + 0.5, 0.0, 1.0);
 }
 
-// The noise volume, from the pack's 2D noise: c is in units of the billows' cell (32 to a tile of noisetex). The
+// The noise volume, from the pack's 2D noise: c is in units of the cell it is read at (32 to a tile of noisetex). The
 // height is read as slices of the texture, each moved across it, mixed between the two nearest (as Complementary
 // Reimagined does). One slice step is a quarter of a cell. x: the billows (value noise); y, z, w: the wear, inverted
 // cellular noise at two, four and eight times the billows' frequency (w is finer value noise here).
@@ -136,8 +142,8 @@ vec4 cumulusNoise2D(vec3 c) {
 }
 
 #if defined CUMULUS_NOISE_3D && !defined CLOUDS_NO_MARCH
-// The volume shadowcomp1 bakes: 8 billow cells to a 128-texel tile (768 blocks at Cumulus Size 1), stored 129 wide so
-// a clamped read still repeats.
+// The volume shadowcomp1 bakes: 8 cells to a 128-texel tile (at Cumulus Size 1, 1152 blocks for the billows, read in
+// body units, and 640 for the wear, read in grain units), stored 129 wide so a clamped read still repeats.
 uniform sampler3D cloud_noise_sampler;
 
 vec3 cumulusVolumeAt(vec3 c) {
@@ -236,22 +242,23 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         + 0.12 * towers + 0.3 * field.y + 0.1 * building - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
     float threshold = 1.0 - cover + dome;
 
-    float feature = cumulusFeature();
+    float body = cumulusBody();
+    float grain = cumulusGrain();
     vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
     // A slow warp that changes with the boiling, so the shapes do not only slide.
-    vec2 warp = texture2D(noisetex, p.xz / 2048.0 + cumulusTime() * 0.0004).rg - 0.5;
-    p.xz += warp * 30.0;
-    float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
-    float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
+    vec2 warp = texture2D(noisetex, p.xz / 4096.0 + cumulusTime() * 0.0004).rg - 0.5;
+    p.xz += warp * 60.0;
+    float puffFade = smoothstep(0.25, 0.5, stepSize / body);
+    float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * body));
     // The billows change over the cloud's height two and a half times faster than across it, so the shapes swell and
     // pull in as they rise instead of standing as one outline drawn upward.
     // Puff-sized billows everywhere; where towers grow, a column four times as wide carries them, so a tower's sides
     // bulge with billows of their own instead of rising as smooth walls.
     vec2 region = cumulusRegion(field.z);
-    float billows = mix(cumulusBase(p / feature, region), 0.5, puffFade);
+    float billows = mix(cumulusBase(p / body, region), 0.5, puffFade);
     float base = billows;
     if (towers > 0.001) {
-        float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
+        float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * body), region), 0.5, towerFade);
         base = mix(billows, 0.6 * column + 0.4 * billows, towers);
     }
     // Reads further apart than the billows see the share of the sky they cover, not single billows. The noise's spread
@@ -261,13 +268,13 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // history steadies them, the edge is drawn sharp.
     float keep = 1.0 - mix(puffFade, towerFade, towers);
     float spread = mix(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
-    // Billows on the billows: rounded bumps half, a quarter and an eighth their size (the volume's cellular noise,
+    // Billows on the billows: rounded bumps half, a quarter and an eighth of the grain (the volume's cellular noise,
     // highest at each cell's middle and creased between), so the edges grow lobes of their own. They only move the
     // edge, so they are read only where it is within their reach; each gives way to its average as the reads spread
     // past half its size, as the wear does.
     vec4 n = vec4(0.5);
     bool read = false;
-    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
+    vec3 q = (p + vec3(0.0, 0.6, 0.0) * cumulusTime()) / grain;
     // The cellular noise seldom strays past 0.2 and 0.8, so the bumps reach about 0.12 either way.
     if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12) {
         n = cumulusNoise(q, region);
@@ -277,7 +284,7 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         float bumps = 0.0;
         for (int k = 0; k < CUMULUS_BILLOW_OCTAVES; k++) {
             float octave = k == 0 ? n.y : (k == 1 ? n.z : n.w);
-            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * feature)));
+            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * grain)));
             size *= 0.5;
             amount *= 0.5;
         }
@@ -303,8 +310,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // Wear: the edges torn into scraps and wisps, mostly at the base (ragged undersides), little at the head, where
     // the billows grown above keep it round. It rises through the cloud with the boiling. Each octave gives way when
     // the reads spread past half its size.
-    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
-            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
+    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / grain))
+            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / grain));
     float wear = w * 0.43 * detail * mix(1.0, 0.3, h);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }

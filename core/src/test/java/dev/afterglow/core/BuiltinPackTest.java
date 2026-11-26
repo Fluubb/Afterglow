@@ -1143,4 +1143,34 @@ class BuiltinPackTest {
         assertFalse(BuiltinPack.isBuiltin("afterglow-default"));
         assertFalse(BuiltinPack.isBuiltin(""));
     }
+    @Test
+    void cumulusIsMassive() throws Exception {
+        // Wide, deep bodies (outline unit 144 blocks at Cumulus Size 1) with finer detail (80): the GLSL and the
+        // native march's Slang copy (src/main/passes/cloudmarch) the same.
+        Path passes = PACK.resolve("../../../../../passes/cloudmarch").normalize();
+        for (String[] f : new String[][] {
+                {PACK.resolve("shaders/lib/clouds/cumulus.glsl").toString(), PACK.resolve("shaders/lib/clouds/mountain.glsl").toString(), ""},
+                {passes.resolve("cumulus.slang").toString(), passes.resolve("mountain.slang").toString(), "frame."}}) {
+            String cumulus = java.nio.file.Files.readString(Path.of(f[0]));
+            String mountain = java.nio.file.Files.readString(Path.of(f[1]));
+            String u = f[2];
+            assertEquals(1, count(cumulus, "144.0 * " + u + "agCumulus.x"), f[0] + ": body");
+            assertEquals(1, count(cumulus, "80.0 * " + u + "agCumulus.x"), f[0] + ": grain");
+            assertEquals(2, count(cumulus, "56.0 * " + u + "agClouds.w"), f[0] + ": puff depth in both tops");
+            assertEquals(2, count(cumulus, "190.0 * " + u + "agCumulus.z"), f[0] + ": tower height in both tops");
+            assertEquals(1, count(cumulus, "2250.0 * " + u + "agCumulus.x"), f[0] + ": top variation");
+            assertTrue(cumulus.contains("p.xz / 4096.0") && cumulus.contains("warp * 60.0"), f[0] + ": warp");
+            assertFalse(cumulus.contains("cumulusFeature"), f[0]);
+            assertTrue(mountain.contains("32.0 * " + u + "agCumulus.x"), f[1] + ": mountain streaks unchanged");
+            assertFalse(mountain.contains("cumulusFeature"), f[1]);
+        }
+    }
+
+    private static int count(String s, String part) {
+        int n = 0;
+        for (int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + 1)) {
+            n++;
+        }
+        return n;
+    }
 }

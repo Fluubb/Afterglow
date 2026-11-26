@@ -23,10 +23,16 @@ int cumulusBillowOctaves()
     return QUALITY <= 2 ? 0 : 3;
 }
 
-// cumulus.glsl cumulusFeature()
-float cumulusFeature()
+// cumulus.glsl cumulusBody()
+float cumulusBody()
 {
-    return 96.0 * frame.agCumulus.x;
+    return 144.0 * frame.agCumulus.x;
+}
+
+// cumulus.glsl cumulusGrain()
+float cumulusGrain()
+{
+    return 80.0 * frame.agCumulus.x;
 }
 
 // cumulus.glsl cumulusTime()
@@ -76,15 +82,15 @@ float cumulusTowers(float2 xz)
 // cumulus.glsl cumulusTop()
 float cumulusTop(float towers, float2 xz)
 {
-    float top = lerp(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength), towers);
-    float vary = noise2d.SampleLevel((xz + cloudWind()) / (1500.0 * frame.agCumulus.x), 0.0).g;
+    float top = lerp(56.0 * frame.agClouds.w, 190.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength), towers);
+    float vary = noise2d.SampleLevel((xz + cloudWind()) / (2250.0 * frame.agCumulus.x), 0.0).g;
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
 
 // cumulus.glsl cumulusLayerTop()
 float cumulusLayerTop()
 {
-    return cloudAltitude() + 1.15 * max(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength));
+    return cloudAltitude() + 1.15 * max(56.0 * frame.agClouds.w, 190.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength));
 }
 
 // cumulus.glsl cumulusHeightIn()
@@ -202,25 +208,26 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
     float cover = clamp(0.36 + (frame.agAirMix.y - 1.0) * 0.2 + 0.25 * frame.rainStrength + 0.15 * frame.thunderStrength
         + 0.12 * towers + 0.3 * field.y + 0.1 * building - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
     float threshold = 1.0 - cover + dome;
-    float feature = cumulusFeature();
+    float body = cumulusBody();
+    float grain = cumulusGrain();
     float3 p = worldPos + float3(cloudWind().x, 0.0, cloudWind().y);
-    float2 warp = noise2d.SampleLevel(p.xz / 2048.0 + cumulusTime() * 0.0004, 0.0).rg - 0.5;
-    p.xz += warp * 30.0;
-    float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
-    float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
+    float2 warp = noise2d.SampleLevel(p.xz / 4096.0 + cumulusTime() * 0.0004, 0.0).rg - 0.5;
+    p.xz += warp * 60.0;
+    float puffFade = smoothstep(0.25, 0.5, stepSize / body);
+    float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * body));
     float2 region = cumulusRegion(field.z);
-    float billows = lerp(cumulusBase(p / feature, region), 0.5, puffFade);
+    float billows = lerp(cumulusBase(p / body, region), 0.5, puffFade);
     float base = billows;
     if (towers > 0.001)
     {
-        float column = lerp(cumulusBase(p * float3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
+        float column = lerp(cumulusBase(p * float3(1.0, 2.0, 1.0) / (4.0 * body), region), 0.5, towerFade);
         base = lerp(billows, 0.6 * column + 0.4 * billows, towers);
     }
     float keep = 1.0 - lerp(puffFade, towerFade, towers);
     float spread = lerp(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
     float4 n = float4(0.5);
     bool read = false;
-    float3 q = (p + float3(0.0, 0.6, 0.0) * cumulusTime()) / feature;
+    float3 q = (p + float3(0.0, 0.6, 0.0) * cumulusTime()) / grain;
     if (cumulusBillowOctaves() > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12)
     {
         n = cumulusNoise(q, region);
@@ -231,7 +238,7 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
         for (int k = 0; k < cumulusBillowOctaves(); k++)
         {
             float octave = k == 0 ? n.y : (k == 1 ? n.z : n.w);
-            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * feature)));
+            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * grain)));
             size *= 0.5;
             amount *= 0.5;
         }
@@ -252,8 +259,8 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
     {
         n = cumulusNoise(q, region);
     }
-    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
-            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
+    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / grain))
+            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / grain));
     float wear = w * 0.43 * detail * lerp(1.0, 0.3, h);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }

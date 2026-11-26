@@ -84,7 +84,7 @@ float mountainStreaks(vec3 worldPos) {
     vec2 along = vec2(cos(a), sin(a));
     vec2 xz = worldPos.xz + cloudWind();
     vec3 c = vec3(dot(xz, along) * 0.25, (y + 0.3 * cumulusTime()) * 2.5, dot(xz, vec2(-along.y, along.x)))
-        / (cumulusFeature() / 3.0);
+        / (32.0 * agCumulus.x);
     return smoothstep(0.46, 0.64, cumulusBaseAt(c));
 }
 
