@@ -55,11 +55,26 @@ float cumulusTime() {
     return cloudTime() * agCumulus.w * (1.0 + rainStrength + 2.0 * thunderStrength);
 }
 
+// noisetex at uv, filtered by hand in float from its four nearest texels, repeating. A filtered read of an 8-bit
+// texture may come back rounded to 8 bits (llvmpipe's do): the slow field (cumulusField) is then terraced in steps
+// of 1/255, and cumulusRegion's blend magnifies a step of z up to some fifty times, into a wall of changed billows
+// standing the full height of the clouds (seen as vertical streaks in their light).
+vec4 cumulusFieldNoise(vec2 uv) {
+    vec2 size = vec2(textureSize(noisetex, 0));
+    vec2 t = uv * size - 0.5;
+    vec2 f = floor(t);
+    vec2 w = t - f;
+    ivec2 a = ivec2(mod(f, size));
+    ivec2 b = ivec2(mod(f + 1.0, size));
+    return mix(mix(texelFetch(noisetex, a, 0), texelFetch(noisetex, ivec2(b.x, a.y), 0), w.x),
+               mix(texelFetch(noisetex, ivec2(a.x, b.y), 0), texelFetch(noisetex, b, 0), w.x), w.y);
+}
+
 // The slow noise the whole cloud field follows at a point (wind included): x how much it grows towers, y a broad
 // swing in how cloudy the sky is, so the clouds gather in some parts of the sky and thin in others, z which region of
 // the noise volume the shapes there are read from (cumulusRegion).
 vec3 cumulusField(vec2 xz) {
-    vec4 n = texture2D(noisetex, (xz + cloudWind()) / (32000.0 * agCumulus.x));
+    vec4 n = cumulusFieldNoise((xz + cloudWind()) / (32000.0 * agCumulus.x));
     // Tower Amount (agCumulus.y) moves where the towers start: 0 none, 1 about a third of the world, 2 nearly all.
     float t = 1.0 - 0.45 * agCumulus.y;
     return vec3(smoothstep(t - 0.12, t + 0.12, n.r), n.g - 0.5, n.b);

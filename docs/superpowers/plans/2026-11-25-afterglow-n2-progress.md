@@ -109,6 +109,23 @@ session's branch, not on `main`.
      (`cloud_noise_img`) varies alike along all three axes (mean step 4.3–4.5 on r). Pixel statistics over a
      streaky patch were swamped by a cloud edge in it: not settled whether the streaks are columns or noise that
      reads as columns. The straight end of the bank was not looked for in the harness yet. Cause **not found**.
+   - **Streaks: found and fixed (2026-11-26).** With the march's dither held at 0.5 the noise goes and flat-sided
+     columns stay. Two neighbouring pixels traced read by read: one catches a thin sunlit skin in front of a tower,
+     the other strides past it and lights its first read deep inside (optical depth 5.4 against 0.03). Not noise:
+     the streaks stay after 48 frames. A vertical slice of the cloud at z 20.5 (x 330 to 650, y 150 to 330) shows the
+     optical depth toward the sun in flat bands 4 to 8 blocks wide, the same at every height, from the near light
+     reads, all jumping where their read point crosses one plane (x about 458.3): a wall in the density. Along a line
+     across it every input of `cumulusBody` is smooth but `cumulusRegion`'s blend weight, which jumps 0.43 to 0.61:
+     the field's z had moved by one 8-bit step. llvmpipe returns a filtered read of the 8-bit `noisetex` rounded to
+     8 bits, so the slow field is terraced, and `smoothstep(0.75, 1, fract(8 z))` magnifies a step up to some fifty
+     times. Ruled out on the way: the restart after backing into a cloud (`0.5 + 0.5 jitter`; at most a small part),
+     the noise volume's wrap (layer 128 equals layer 0), `cumulusTop`'s vary. **Fix:** `cumulusFieldNoise` reads the
+     field's four texels and blends them in float, in `cumulus.glsl` and `cumulus.slang`. In the harness the streaks
+     are gone on both sides, alike (`./gradlew check`: 835 tests, 0 failures). On a GPU the filter keeps more bits,
+     so the walls were likely fainter there: not seen either way. In the game on llvmpipe the far spot drew another
+     sky after the change (three more texel reads change the births' timing), so whether the straight end of the
+     bank went with the streaks is **not known**; that sky showed columns hanging under a near giant, which look
+     like the flat base's lowest eighth (shapes read at one height): not looked into.
    - From y 300 at noon and y 400 in the afternoon, looking down: pale haze below the clouds, no sea seen: past the
      loaded land the ground is the far surface, haze with at most 6 % ground tone (as the GLSL version's "the far
      surface reads as fog").

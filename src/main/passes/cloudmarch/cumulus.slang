@@ -36,10 +36,25 @@ float cumulusTime()
     return cloudTime() * frame.agCumulus.w * (1.0 + frame.rainStrength + 2.0 * frame.thunderStrength);
 }
 
+// cumulus.glsl cumulusFieldNoise(): noisetex filtered by hand in float, repeating.
+float4 cumulusFieldNoise(float2 uv)
+{
+    uint width, height;
+    noise2d.GetDimensions(width, height);
+    float2 size = float2(float(width), float(height));
+    float2 t = uv * size - 0.5;
+    float2 f = floor(t);
+    float2 w = t - f;
+    int2 a = int2(glslMod(f, size));
+    int2 b = int2(glslMod(f + 1.0, size));
+    return lerp(lerp(noise2d.Load(int3(a, 0)), noise2d.Load(int3(b.x, a.y, 0)), w.x),
+                lerp(noise2d.Load(int3(a.x, b.y, 0)), noise2d.Load(int3(b, 0)), w.x), w.y);
+}
+
 // cumulus.glsl cumulusField()
 float3 cumulusField(float2 xz)
 {
-    float4 n = noise2d.SampleLevel((xz + cloudWind()) / (32000.0 * frame.agCumulus.x), 0.0);
+    float4 n = cumulusFieldNoise((xz + cloudWind()) / (32000.0 * frame.agCumulus.x));
     float t = 1.0 - 0.45 * frame.agCumulus.y;
     return float3(smoothstep(t - 0.12, t + 0.12, n.r), n.g - 0.5, n.b);
 }
