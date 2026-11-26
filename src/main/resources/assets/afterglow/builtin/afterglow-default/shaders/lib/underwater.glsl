@@ -306,7 +306,10 @@ float shaftOnSurface(vec3 world) {
 // The water's surface seen from below at viewPos (view space) with wave normal up (view space, pointing out of the
 // water). Inside the window (about 49 degrees from straight up) the whole world above shows, squeezed toward the
 // window's rim and dimming there; outside it the surface is a mirror of the water below (total internal reflection).
-// above is the picture without the water (colortex5), and haze the colour of the water between.
+// above is the picture without the water (colortex5), and haze the colour of the water between. The underwater style
+// and the Surface From Below controls set how clearly the world shows (agUnderWindow.x), how bright the mirror is (y)
+// and how soft the window's rim is (z): with a soft rim the window fades in from it, and a hazy glow of the sky lies
+// across the rim on both sides. With z at 0 (glass) the rim is the hard edge it always was.
 vec3 surfaceFromBelow(vec3 viewPos, vec3 up, sampler2D above, vec3 haze) {
     vec3 v = normalize(viewPos);
     vec3 r = refract(v, -up, WATER_IOR);
@@ -325,12 +328,25 @@ vec3 surfaceFromBelow(vec3 viewPos, vec3 up, sampler2D above, vec3 haze) {
             mirrored = mix(mirrored, mix(texture2D(above, muv).rgb, haze, 0.55), edge);
         }
     }
+    mirrored *= agUnderWindow.y;
+    // The glow across a soft rim: strongest at the critical angle (cosine 0.661 from the normal for water), gone a
+    // little way either side, so it joins the mirror and the window without a seam.
+    float soft = agUnderWindow.z;
+    float glow = 0.0;
+    vec3 rimSky = vec3(0.0);
+    if (soft > 0.0) {
+        glow = 0.5 * soft * (1.0 - smoothstep(0.0, 0.3 * soft, abs(dot(v, up) - 0.661)));
+        rimSky = mix(reflectedSky(normalize(v + up * 0.3), 1.0), haze * 2.0, 0.5);
+    }
     if (dot(r, r) == 0.0) {
-        return mirrored;
+        return mix(mirrored, rimSky, glow);
     }
     // Schlick's transmission for the way out, from the angle on the air side.
     float cosOut = max(dot(r, up), 0.0);
     float through = 1.0 - (0.02 + 0.98 * pow(1.0 - cosOut, 5.0));
+    if (soft > 0.0) {
+        through *= smoothstep(0.0, soft * 0.35, cosOut);
+    }
     vec3 world = reflectedSky(r, 1.0);
     vec4 c = gbufferProjection * vec4(viewPos + r * 48.0, 1.0);
     vec2 uv = c.xy / c.w * 0.5 + 0.5;
@@ -346,7 +362,7 @@ vec3 surfaceFromBelow(vec3 viewPos, vec3 up, sampler2D above, vec3 haze) {
         }
     }
     // Seen through the water above the eye, softened toward its colour.
-    world = mix(world, haze * 2.0, 0.3);
-    return mix(mirrored, world, through);
+    world = mix(world, haze * 2.0, clamp(0.3 / agUnderWindow.x, 0.0, 0.9));
+    return mix(mix(mirrored, world, through), rimSky, glow);
 }
 #endif

@@ -156,4 +156,12 @@ class UnderwaterStylesTest {
         assertTrue(function(water, "vec3 underwaterColor(").contains("agUnderTint"),
             "the water's underside takes the same tint as the haze");
     }
+
+    @Test
+    void theWindowReadsItsControls() throws Exception {
+        String window = function(composite3Source(Map.of()), "vec3 surfaceFromBelow(");
+        for (String control : List.of("agUnderWindow.x", "agUnderWindow.y", "agUnderWindow.z")) {
+            assertTrue(window.contains(control), "the window reads " + control);
+        }
+    }
 }
