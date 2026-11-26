@@ -18,7 +18,7 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
   work: images, buffers, compute), `sodium/` (optional Sodium hooks).
 - `src/main/resources/assets/afterglow/builtin/afterglow-default/` — the built-in pack "Afterglow Default".
   `world-1/` and `world1/` hold small wrappers defining `NETHER` / `END` around the programs in `program/`.
-  Underwater look is in `lib/underwater.glsl`.
+  Underwater look is in `lib/underwater.glsl` (styles: see "Underwater styles" below).
 - `testpacks/` — packs that exercise one feature each (see below).
 - `tools/cloud-noise/make_cloud_noise.py` — generates the built-in pack's `noisetex` (`--check` validates it).
 - `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds (`build.js`, `render.js`).
@@ -215,6 +215,19 @@ Unattended screenshots:
 When a pack asks for colortex0 in a non-8-bit format (Complementary and BSL use RG11B10_FLOAT), the level from sky to
 hand is drawn into a texture of that format; game pipelines drawn there are rebuilt for it on first use. `final`
 writes the game's target; without `final` the result is copied. No measured frame-time cost with BSL at 854x480.
+
+### Underwater styles (built-in pack)
+- Underwater Style (`UNDERWATER_STYLE`: 3 Match Surface, default, follows `WATER_STYLE`; 1 Glass, 2 Vivid, 0 Pillow)
+  resolves in `shaders.properties` to `agUnderLook`, `agUnderShafts`, `agUnderMedium`, `agUnderWindow`, `agUnderTint`;
+  the table of each style's values is there. The finer controls (shaft size/edges/reach/speed, glimmer, mote
+  size/shape/trails, absorption, haze, depth darkening, window clarity/mirror/edge, underwater colour) scale those
+  values or, for the two edge softnesses, shift them. All are mood options (live), so no shader reads them as macros.
+- Glass at the controls' defaults is all ones and zeros, the look from before the styles (`glassAtDefaultsIsTodaysLook`).
+  Soft shaft edges feather inward so a shaft never reaches past its 3-block patch; soft window rims add a sky glow
+  centred on the critical angle, so the window and mirror still join without a seam.
+- **Status:** covered by unit tests only (`UnderwaterStylesTest`: uniform values per style, compiling in every
+  dimension and without shadows, which controls the shaders read). Not seen in the game or on llvmpipe; the style
+  values are untuned guesses.
 
 ### `shaders.properties` support
 - `blend`, `alphaTest` (seen in-game for water only; opaque/shadow unit-tested), `clouds=off`, `sun=false`,
