@@ -28,7 +28,7 @@ abstract class VideoSettingsScreenMixin extends OptionsSubScreen {
             return;
         }
         Screen self = this;
-        list.addBig(Button.builder(Component.literal("Shader Packs..."),
+        list.addBig(Button.builder(Component.translatable("afterglow.button.shaderPacks"),
             button -> Minecraft.getInstance().gui.setScreen(AfterglowMod.packs().packScreen(self))).build());
     }
 }

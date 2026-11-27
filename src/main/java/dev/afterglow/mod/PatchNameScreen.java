@@ -3,6 +3,7 @@ package dev.afterglow.mod;
 import dev.afterglow.core.Patch;
 import java.util.Collection;
 import java.util.function.Consumer;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -47,7 +48,7 @@ final class PatchNameScreen extends Screen {
         int x = (width - PANEL_WIDTH) / 2;
         int y = (height - PANEL_HEIGHT) / 2;
         String value = name != null ? name.getValue() : initial;
-        name = addRenderableWidget(new EditBox(font, x + 10, y + 24, PANEL_WIDTH - 20, 18, Component.literal("Patch name")));
+        name = addRenderableWidget(new EditBox(font, x + 10, y + 24, PANEL_WIDTH - 20, 18, Component.translatable("afterglow.patchName.name")));
         name.setMaxLength(Patch.MAX_NAME_LENGTH);
         name.setValue(value);
         // All of it selected, so typing replaces the suggestion.
@@ -128,10 +129,10 @@ final class PatchNameScreen extends Screen {
         String note;
         int colour;
         if (cleaned().isEmpty()) {
-            note = "Give the patch a name";
+            note = I18n.get("afterglow.patchName.empty");
             colour = 0xFF8A8A8A;
         } else if (clash != null) {
-            note = renaming != null ? "Another patch has this name" : "Replaces the patch \"" + clash + "\"";
+            note = renaming != null ? I18n.get("afterglow.patchName.taken") : I18n.get("afterglow.patchName.replaces", clash);
             colour = renaming != null ? PackList.PROBLEM : 0xFFFFD27A;
         } else {
             note = "";

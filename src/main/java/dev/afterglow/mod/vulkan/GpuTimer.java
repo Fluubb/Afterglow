@@ -28,6 +28,8 @@ public final class GpuTimer implements AutoCloseable {
     private final double nanosPerTick;
     private final List<List<String>> labels = new ArrayList<>();
     private final Map<String, double[]> totals = new LinkedHashMap<>();
+    /** The last line logged, for the F3 screen; null before the first. */
+    private static volatile String lastReport;
     private int frame = -1;
     private long frames;
 
@@ -117,8 +119,13 @@ public final class GpuTimer implements AutoCloseable {
             StringBuilder line = new StringBuilder("GPU pass times (avg us):");
             totals.forEach((label, t) -> line.append(' ').append(label).append('=').append((long) (t[0] / t[1] / 1000)));
             AfterglowMod.LOGGER.info(line.toString());
+            lastReport = line.toString();
             totals.clear();
         }
+    }
+
+    public static String lastReport() {
+        return lastReport;
     }
 
     @Override

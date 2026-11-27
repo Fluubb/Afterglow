@@ -2,6 +2,7 @@ package dev.afterglow.mod;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -48,6 +49,15 @@ final class PackPreview {
     /** Where something may go under the name and the lines about the pack, the same whichever pack is shown. */
     int belowText() {
         return textTop() + 38;
+    }
+
+    /** Where the buttons for a problem (Copy Error, Open Log) go, under Pack Settings; the problem is under them. */
+    int problemButtons() {
+        return belowText() + 26;
+    }
+
+    private int problemText() {
+        return problemButtons() + 22;
     }
 
     /**
@@ -104,7 +114,7 @@ final class PackPreview {
         if (dark > 0) {
             graphics.fill(x, top, x + width, top + imageHeight, Motion.fade(0xB0000000, dark * in));
             if (current != null) {
-                graphics.centeredText(font, Component.literal("Shaders are off"), x + width / 2, top + imageHeight / 2 - 4,
+                graphics.centeredText(font, Component.translatable("afterglow.preview.off"), x + width / 2, top + imageHeight / 2 - 4,
                     Motion.fade(0xFFD0D0D0, dark * in));
             }
         }
@@ -114,8 +124,8 @@ final class PackPreview {
         int textY = textTop() + slide + Math.round((1 - t) * 4);
         float textIn = in * Math.max(0.15f, t);
         if (empty) {
-            graphics.text(font, "No shader packs yet", x, textY, Motion.fade(0xFFFFFFFF, in));
-            graphics.text(font, "Drop one on this window, or add it to the folder", x, textY + 12, Motion.fade(0xFF8A8A8A, in));
+            graphics.text(font, I18n.get("afterglow.preview.empty"), x, textY, Motion.fade(0xFFFFFFFF, in));
+            graphics.text(font, I18n.get("afterglow.preview.empty.hint"), x, textY + 12, Motion.fade(0xFF8A8A8A, in));
             return;
         }
         if (current == null) {
@@ -149,16 +159,16 @@ final class PackPreview {
             graphics.text(font, byline, x, lineY, Motion.fade(0xFFB4B4B4, textIn));
             lineY += 12;
         }
-        String meta = current.missing ? "Not in the shaderpacks folder" : current.meta;
+        String meta = current.missing ? I18n.get("afterglow.preview.missing") : current.meta;
         graphics.text(font, meta, x, lineY, Motion.fade(current.missing ? PackList.PROBLEM : 0xFF707070, textIn));
         if (inUse && !current.missing) {
-            String state = problem != null ? "Not running" : "In use";
+            String state = problem != null ? I18n.get("afterglow.preview.notRunning") : I18n.get("afterglow.preview.inUse");
             int colour = problem != null ? PackList.PROBLEM : PackList.ACCENT;
             int stateX = x + font.width(meta) + 8;
             graphics.fill(stateX, lineY + 3, stateX + 3, lineY + 6, Motion.fade(colour, textIn));
             graphics.text(font, state, stateX + 6, lineY, Motion.fade(colour, textIn));
         }
-        drawProblem(graphics, problem, belowText() + 28, textIn, mouseX, mouseY);
+        drawProblem(graphics, problem, problemText(), textIn, mouseX, mouseY);
     }
 
     /** Under the buttons: why the pack in use is not running, wrapped to the pane; returns where the next line goes. */
@@ -181,13 +191,13 @@ final class PackPreview {
     private void drawPatch(GuiGraphicsExtractor graphics, PatchView patch, int textY, float textIn, boolean inUse, boolean modified,
             String problem, int mouseX, int mouseY) {
         graphics.text(font, fit(patch.name(), width), x, textY, Motion.fade(0xFFFFFFFF, textIn));
-        graphics.text(font, fit("Patch of " + current.shownName, width), x, textY + 12, Motion.fade(0xFFB4B4B4, textIn));
-        String count = patch.count() == 0 ? "Every option at its default"
-            : "Sets " + patch.count() + (patch.count() == 1 ? " option" : " options");
+        graphics.text(font, fit(I18n.get("afterglow.preview.patchOf", current.shownName), width), x, textY + 12, Motion.fade(0xFFB4B4B4, textIn));
+        String count = patch.count() == 0 ? I18n.get("afterglow.preview.allDefault")
+            : I18n.get(patch.count() == 1 ? "afterglow.preview.setsOne" : "afterglow.preview.sets", patch.count());
         int lineY = textY + 24;
         graphics.text(font, count, x, lineY, Motion.fade(0xFF707070, textIn));
         if (inUse) {
-            String state = problem != null ? "Not running" : modified ? "Modified" : "In use";
+            String state = problem != null ? I18n.get("afterglow.preview.notRunning") : modified ? I18n.get("afterglow.preview.modified") : I18n.get("afterglow.preview.inUse");
             int colour = problem != null ? PackList.PROBLEM : PackList.ACCENT;
             int stateX = x + font.width(count) + 8;
             if (modified && problem == null) {
@@ -197,13 +207,12 @@ final class PackPreview {
             }
             graphics.text(font, state, stateX + 6, lineY, Motion.fade(colour, textIn));
             if (modified && mouseX >= stateX && mouseX < stateX + 6 + font.width(state) && mouseY >= lineY - 1 && mouseY < lineY + 9) {
-                graphics.setTooltipForNextFrame(font.split(Component.literal("The options have changed since this patch was applied. "
-                    + "Update Patch keeps them in it; Apply puts the patch's back."), 240), mouseX, mouseY);
+                graphics.setTooltipForNextFrame(font.split(Component.translatable("afterglow.preview.modified.tip"), 240), mouseX, mouseY);
             }
         }
-        int py = drawProblem(graphics, problem, belowText() + 26, textIn, mouseX, mouseY);
+        int py = drawProblem(graphics, problem, problem == null ? problemButtons() : problemText(), textIn, mouseX, mouseY);
         if (patch.unreadable()) {
-            graphics.text(font, fit("The pack's options could not be read", width), x, py, Motion.fade(0xFFFFD27A, textIn));
+            graphics.text(font, fit(I18n.get("afterglow.preview.unreadable"), width), x, py, Motion.fade(0xFFFFD27A, textIn));
             return;
         }
         // What the patch changes, as many lines as there is room for above the foot; all of them on the count.
@@ -214,7 +223,7 @@ final class PackPreview {
                 tip.add(Component.literal(change).getVisualOrderText());
             }
             if (changes.size() > 24) {
-                tip.add(Component.literal("and " + (changes.size() - 24) + " more").withStyle(ChatFormatting.GRAY).getVisualOrderText());
+                tip.add(Component.translatable("afterglow.preview.andMore", changes.size() - 24).withStyle(ChatFormatting.GRAY).getVisualOrderText());
             }
             graphics.setTooltipForNextFrame(tip, mouseX, mouseY);
         }
@@ -227,7 +236,7 @@ final class PackPreview {
             py += 10;
         }
         if (shown < changes.size() && forChanges > 0) {
-            graphics.text(font, fit(shown == 0 ? "Point at the count to see what it sets" : "and " + (changes.size() - shown) + " more",
+            graphics.text(font, fit(shown == 0 ? I18n.get("afterglow.preview.pointAtCount") : I18n.get("afterglow.preview.andMore", changes.size() - shown),
                 width), x, py, Motion.fade(0xFF707070, textIn));
             py += 10;
         }

@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # GitHub Actions used by the workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  # Gradle libraries only: Minecraft, Fabric Loader, Loom and Sodium are pinned to the game version on purpose
+  # and updated by hand together with it.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "com.mojang:minecraft"
+      - dependency-name: "net.fabricmc:*"
+      - dependency-name: "net.fabricmc.fabric-loom"
+      - dependency-name: "maven.modrinth:*"

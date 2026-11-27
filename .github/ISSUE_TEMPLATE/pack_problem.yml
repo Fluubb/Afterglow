@@ -1,0 +1,57 @@
+name: Shader pack problem
+description: A published shader pack fails to load, loses parts of itself, or looks different than on Iris/OptiFine.
+labels: [pack-compat]
+body:
+  - type: input
+    id: pack
+    attributes:
+      label: Pack name and exact version
+      description: And where you downloaded it (Modrinth, CurseForge, GitHub…).
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: The red reason from the shader pack screen (the **Copy error** button copies it), or what looks wrong. Screenshots comparing with Iris on OpenGL are very helpful.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Pack options you changed
+      description: Profile, and any options you changed from the defaults (Save Patch… then Ctrl+C copies them as text).
+  - type: input
+    id: afterglow
+    attributes:
+      label: Afterglow version
+    validations:
+      required: true
+  - type: dropdown
+    id: api
+    attributes:
+      label: Graphics API
+      options: [Vulkan, OpenGL, Not sure]
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card, driver version and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: survey
+    attributes:
+      label: Pack survey (optional, for developers)
+      description: |
+        If you can build Afterglow: `AFTERGLOW_SURVEY_PACK=/path/to/Pack.zip ./gradlew :core:test --tests '*PackSurvey*' --rerun`
+        and paste `core/build/pack-survey.txt`.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag `logs/latest.log` into this box or paste a link from mclo.gs.
+    validations:
+      required: true

@@ -1,0 +1,71 @@
+name: Bug report
+description: Something looks wrong, crashes, or doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Graphics bugs depend a lot on your setup, so please fill in everything you can.
+        If a specific shader pack fails to load or looks wrong, the **Shader pack problem** form asks for a few more things.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. Screenshots help a lot (with and without shaders if you can — F10 toggles them).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. Load a world in…
+        2. Look at…
+  - type: input
+    id: afterglow
+    attributes:
+      label: Afterglow version
+      description: Shown in the mod list, or the jar's file name.
+    validations:
+      required: true
+  - type: dropdown
+    id: api
+    attributes:
+      label: Graphics API
+      description: Options > Video Settings > Graphics API. The F3 screen also shows it.
+      options: [Vulkan, OpenGL, Not sure]
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver version
+      placeholder: e.g. NVIDIA RTX 3060, driver 580.12 / AMD RX 7800 XT, Mesa 25.2
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. Windows 11, macOS 15, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: pack
+    attributes:
+      label: Shader pack and version
+      placeholder: e.g. Afterglow Default, Complementary Reimagined r5.9.3
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods
+      description: Especially Sodium, Iris and anything else that changes rendering.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drag `logs/latest.log` (and a crash report from `crash-reports/` if the game crashed) into this box,
+        or paste a link from mclo.gs. If a pack failed, the **Copy error** button on the shader pack screen copies the reason.
+    validations:
+      required: true

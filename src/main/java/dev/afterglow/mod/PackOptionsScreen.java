@@ -42,7 +42,7 @@ final class PackOptionsScreen extends Screen {
     private final FlatWidgets.CommentPanel panel = new FlatWidgets.CommentPanel();
 
     PackOptionsScreen(Screen parent, OptionEdits edits, boolean applies) {
-        super(Component.literal((applies ? "Options of " : "All options of ") + edits.shownName));
+        super(Component.translatable(applies ? "afterglow.options.title" : "afterglow.options.allTitle", edits.shownName));
         this.parent = parent;
         this.edits = edits;
         this.applies = applies;
@@ -55,7 +55,7 @@ final class PackOptionsScreen extends Screen {
         header.defaultCellSetting().alignHorizontallyCenter();
         heading = header.addChild(new StringWidget(title, font));
         search = header.addChild(new EditBox(font, 0, 0, 200, 15, Component.empty()));
-        search.setHint(Component.literal("Search..."));
+        search.setHint(Component.translatable("afterglow.options.search"));
         search.setResponder(text -> {
             if (list != null) {
                 list.show(text);
@@ -65,11 +65,11 @@ final class PackOptionsScreen extends Screen {
         list = layout.addToContents(new OptionList(minecraft));
         list.show("");
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
-        buttons.addChild(FlatWidgets.button(Component.literal("Reset All"), button -> {
+        buttons.addChild(FlatWidgets.button(Component.translatable("afterglow.options.resetAll"), button -> {
             edits.resetAll();
             list.show(search.getValue());
         }, 110));
-        apply = buttons.addChild(FlatWidgets.accentButton(Component.literal("Apply"), button -> {
+        apply = buttons.addChild(FlatWidgets.accentButton(Component.translatable("afterglow.screen.apply"), button -> {
             edits.apply();
             list.show(search.getValue());
         }, 110));
@@ -105,7 +105,7 @@ final class PackOptionsScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         boolean pending = edits.pending();
         apply.active = pending;
-        heading.setMessage(pending ? title.copy().append(Component.literal(" (not applied)").withColor(OptionEdits.CHANGED)) : title);
+        heading.setMessage(pending ? title.copy().append(Component.translatable("afterglow.options.notApplied").withColor(OptionEdits.CHANGED)) : title);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         panel.draw(graphics, font, width, height - FOOTER_HEIGHT);
     }

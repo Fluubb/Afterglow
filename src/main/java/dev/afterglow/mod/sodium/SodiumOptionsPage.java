@@ -22,7 +22,7 @@ public final class SodiumOptionsPage implements ConfigEntryPoint {
         builder.registerOwnModOptions()
             .setNonTintedIcon(Identifier.fromNamespaceAndPath("afterglow", "textures/gui/logo.png"))
             .addPage(builder.createExternalPage()
-            .setName(Component.literal("Shader Packs..."))
+            .setName(Component.translatable("afterglow.button.shaderPacks"))
             .setScreenConsumer(parent -> Minecraft.getInstance().gui.setScreen(AfterglowMod.packs().packScreen(parent))));
     }
 }
