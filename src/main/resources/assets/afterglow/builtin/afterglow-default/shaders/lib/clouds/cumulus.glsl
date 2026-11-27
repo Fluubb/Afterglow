@@ -583,6 +583,22 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // cellular noise seldom strays past 0.2 and 0.8, so all three together reach about 1.05 times that either way.
     float puff = 0.15 * max(agWisps.y, 0.0) * (1.0 + 0.6 * giant);
     float puffReach = 1.05 * puff;
+    // Clutter on a giant (Giant Merge, agWisps.w): where its large shapes (the mass, the lobes, the columns) put the
+    // point right at the edge, the small ones (the billows, the bumps on them, the wear) decide alone whether it is
+    // cloud, and their reach there is many times the edge's width: the side breaks into speckle, scraps a few blocks
+    // across with sky between. How much: how near the edge the large shapes put the point, against the bumps' reach
+    // (1 on it, 0 a reach and more away), times how far the bumps outreach the edge's width (they are busy from twice
+    // it), while the reads are close enough to see the bumps at all. There the bumps are calmed, the edge widened and
+    // the wear eased, and fibres drawn along the wind are laid across it instead (below), so the scraps merge into
+    // wisps streaming off the giant.
+    float clutter = 0.0;
+    if (giant > 0.001 && agWisps.w > 0.0 && detail > 0.0) {
+        float near = 1.0 - smoothstep(0.2, 1.0, abs(base - threshold) / (spread + puffReach));
+        float busy = smoothstep(1.0, 3.0, puff * (1.0 - smoothstep(0.25, 0.5, shapeStep / (0.5 * feature))) / spread);
+        clutter = clamp(agWisps.w * giant * near * busy, 0.0, 1.0);
+        spread *= 1.0 + clutter;
+        puff *= 1.0 - 0.6 * clutter;
+    }
     if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + puffReach) {
         n = cumulusNoise(q, region);
         read = true;
@@ -608,7 +624,10 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // The billows half a billow upwind (on the side the clouds come from), read once for the fray and the wear.
     vec3 upwind = vec3(normalize(cloudWind() + vec2(1e-4, 0.0)), 0.0).xzy * 0.5;
     float upwindBillows = -1.0;
-    if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade) {
+    // The merge's fibres where a giant is cluttered (above), as strong as Wisps 1's on a torn edge.
+    float merge = clutter * fibreFade;
+    float fray0 = max(wisps * fibreFade, merge);
+    if (fray0 > 0.0 && abs(base - threshold) < spread + 0.075 * fray0) {
         upwindBillows = cumulusBase(p / feature + upwind, region);
         // Ragged bases (more in rain; not a giant's, which stands on a flat shelf), the sheared tops of storm towers,
         // the downwind side (where the billows upwind are denser than here), and puffs dying where a cluster thins or
@@ -618,7 +637,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
                               smoothstep(0.7, 0.95, h) * towers * thunderStrength),
                           max(clamp((mix(upwindBillows, 0.5, puffFade) - billows) * 8.0, 0.0, 1.0),
                               1.0 - smoothstep(-0.06, 0.03, cluster.y)));
-        float fray = wisps * fibreFade * min(where, 1.0);
+        float fray = max(wisps * fibreFade * min(where, 1.0), merge);
         base += (cumulusFibre(q, region) - 0.5) * 0.15 * fray;
     }
     float density = smoothstep(threshold - spread, threshold + spread, base);
@@ -667,7 +686,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
         upwindBillows = cumulusBase(p / feature + upwind, region);
     }
     float trailing = clamp((upwindBillows - billows) * 5.0, -0.5, 1.0);
-    wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)), 0.0, 0.85);
+    wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)) * (1.0 - 0.5 * clutter), 0.0, 0.85);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 

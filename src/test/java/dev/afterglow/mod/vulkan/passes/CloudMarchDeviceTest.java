@@ -724,6 +724,13 @@ class CloudMarchDeviceTest {
                 new CloudView("giant-near-base-fog0", 640, 360, 6f, 20f, 66f, 3, 9000, near, giantsClear, 8),
                 // The giant three cells ahead from above the near towers' tops, level with its lower part.
                 new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8),
+                // The same giants with Giant Merge off: their cluttered edges left as the small shapes draw them.
+                new CloudView("giant-near-base-fog0-merge0", 640, 360, 6f, 20f, 66f, 3, 9000, near,
+                    Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0", "GIANT_MERGE", "0.0"), 8),
+                new CloudView("giant-side-fog0-merge0", 640, 360, -1f, 20f, 450f, 3, 9000, far,
+                    Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0", "GIANT_MERGE", "0.0"), 8),
+                new CloudView("giants-ground-fog0-merge0", 640, 360, 2f, 70f, 66f, 3, 9000, far,
+                    Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0", "GIANT_MERGE", "0.0"), 8),
                 new CloudView("puffs-ground", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0"), 8),
                 new CloudView("puffs-above", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0"), 8),
                 new CloudView("puffs-ground-variety0", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "SIZE_VARIETY", "0.0"), 8),

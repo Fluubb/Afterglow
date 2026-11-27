@@ -479,6 +479,15 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
     float puff = 0.15 * max(frame.agWisps.y, 0.0) * (1.0 + 0.6 * giant);
     float puffReach = 1.05 * puff;
+    float clutter = 0.0;
+    if (giant > 0.001 && frame.agWisps.w > 0.0 && detail > 0.0)
+    {
+        float near = 1.0 - smoothstep(0.2, 1.0, abs(base - threshold) / (spread + puffReach));
+        float busy = smoothstep(1.0, 3.0, puff * (1.0 - smoothstep(0.25, 0.5, shapeStep / (0.5 * feature))) / spread);
+        clutter = clamp(frame.agWisps.w * giant * near * busy, 0.0, 1.0);
+        spread *= 1.0 + clutter;
+        puff *= 1.0 - 0.6 * clutter;
+    }
     if (cumulusBillowOctaves() > 0 && detail > 0.0 && abs(base - threshold) < spread + puffReach)
     {
         n = cumulusNoise(q, region);
@@ -498,14 +507,16 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float fibreFade = 1.0 - smoothstep(0.25, 0.5, shapeStep / feature);
     float3 upwind = float3(normalize(cloudWind() + float2(1e-4, 0.0)), 0.0).xzy * 0.5;
     float upwindBillows = -1.0;
-    if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade)
+    float merge = clutter * fibreFade;
+    float fray0 = max(wisps * fibreFade, merge);
+    if (fray0 > 0.0 && abs(base - threshold) < spread + 0.075 * fray0)
     {
         upwindBillows = cumulusBase(p / feature + upwind, region);
         float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + frame.rainStrength) * (1.0 - giant),
                               smoothstep(0.7, 0.95, h) * towers * frame.thunderStrength),
                           max(clamp((lerp(upwindBillows, 0.5, puffFade) - billows) * 8.0, 0.0, 1.0),
                               1.0 - smoothstep(-0.06, 0.03, cluster.y)));
-        float fray = wisps * fibreFade * min(where, 1.0);
+        float fray = max(wisps * fibreFade * min(where, 1.0), merge);
         base += (cumulusFibre(q, region) - 0.5) * 0.15 * fray;
     }
     float density = smoothstep(threshold - spread, threshold + spread, base);
@@ -546,7 +557,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
         upwindBillows = cumulusBase(p / feature + upwind, region);
     }
     float trailing = clamp((upwindBillows - billows) * 5.0, -0.5, 1.0);
-    wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)), 0.0, 0.85);
+    wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)) * (1.0 - 0.5 * clutter), 0.0, 0.85);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 

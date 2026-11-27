@@ -409,8 +409,15 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   1.4, grey sheet/overcast 0.6, …): the billows-on-billows reach 0.15·puff (was a fixed 0.12), read where the edge is
   within 1.05 times that (was 0.12, so a giant's bumps were cut off near the edge's window). High quality and up only.
   The shelves' fade still uses the usual size.
-  - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` at the defaults (variety 1, puffiness 1);
-    `wispsFadeWithStepSize` runs at Size Variety 0. Not seen in the game, not on a GPU; values untuned guesses.
+  Giant Merge `GIANT_MERGE` 0–2 (mood, `agWisps.w`): on a giant, `clutter = merge·giant·near·busy`, where near = how
+  close the large shapes (and billows) put the point to the edge against the bumps' reach (`1 − smoothstep(0.2, 1,
+  |base − threshold| / (spread + puffReach))`) and busy = how far the bumps outreach the edge's width
+  (`smoothstep(1, 3, puff·fade / spread)`, fade = the first bump octave's). There the spread is widened by
+  ×(1+clutter), the bumps cut by ×(1 − 0.6·clutter), the wear by ×(1 − 0.5·clutter), and the wisps' fibres laid across
+  with fray `clutter·fibreFade` (so the light's reads carry them too, unlike Wisps). At 0 every value is as before.
+  - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` at the defaults (variety 1, puffiness 1, merge 1);
+    `wispsFadeWithStepSize` runs at Size Variety 0. Looked at in `rendersViews` pictures on llvmpipe (merge 0 against
+    1). Not seen in the game, not on a GPU; values untuned guesses.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
