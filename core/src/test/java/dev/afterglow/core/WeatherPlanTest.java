@@ -99,4 +99,207 @@ class WeatherPlanTest {
         Files.writeString(file, out.toString());
         System.out.println("wrote " + file.toAbsolutePath());
     }
+
+    /** The pack's custom uniforms with these options, and extra lines after the pack's own (probes of its variables). */
+    static CustomUniforms probe(Map<String, String> options, String extra) throws Exception {
+        PackOptions packOptions = BuiltinPackTest.options();
+        Map<String, String> macros = new LinkedHashMap<>(BuiltinPackTest.macros());
+        macros.putAll(packOptions.macroValues(options));
+        String properties = Preprocessor.process(BuiltinPackTest.properties(), new MacroTable(macros), "shaders.properties").text();
+        CustomUniforms uniforms = CustomUniforms.parse(properties + "\n" + extra + "\n", macros, List.of());
+        assertEquals(List.of(), uniforms.warnings());
+        return uniforms;
+    }
+
+    /** The day plan's own variables: x the arrival tick, y how long the change takes, z the regime's day, w progress. */
+    static final String PLAN_PROBE = "uniform.vec4.wxProbe=vec4(wxArrive, wxLength, wxR, wxProgress)";
+
+    /** The pool at absolute dayTime with this rain, a single frame. */
+    static float[] at(CustomUniforms u, long dayTime, float rain) {
+        return u.evaluate(state(dayTime, rain, 0.05f, null, GameValues.NONE));
+    }
+
+    static float[] weather(CustomUniforms u, long dayTime) {
+        return UnderwaterStylesTest.read(u, at(u, dayTime, 0f), "agWeather");
+    }
+
+    /** F(day) as the pool reports it: agWeather.y at day * 24000 + 20000 (every arrival is done by then). */
+    static int typeOf(CustomUniforms u, long day) {
+        return Math.round(weather(u, day * 24000 + 20000)[1]);
+    }
+
+    static int[] types(CustomUniforms u, int days) {
+        int[] types = new int[days];
+        for (int d = 0; d < days; d++) {
+            types[d] = typeOf(u, d);
+        }
+        return types;
+    }
+
+    static CustomUniforms plan(String... options) throws Exception {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (int i = 0; i < options.length; i += 2) {
+            map.put(options[i], options[i + 1]);
+        }
+        return probe(map, PLAN_PROBE);
+    }
+
+    @Test
+    void worldDayAndWorldTimeAreReadable() {
+        CustomUniforms u = CustomUniforms.parse("uniform.vec2.t=vec2(worldDay, worldTime)\n", Map.of());
+        float[] pool = u.evaluate(state(365L * 24000 + 12345, 0f, 0.05f, null, GameValues.NONE));
+        assertEquals(365f, pool[0]);
+        assertEquals(12345f, pool[1]);
+    }
+
+    @Test
+    void theSameDayAndSeedGiveTheSameType() throws Exception {
+        int[] first = types(plan(), 200);
+        int[] again = types(plan(), 200);
+        assertArrayEquals(first, again);
+        for (int t : first) {
+            assertTrue(t >= 1 && t <= 8, "type " + t);
+        }
+    }
+
+    @Test
+    void yesterdayIsWhatTodayWas() throws Exception {
+        CustomUniforms u = plan();
+        for (long d = 0; d < 2000; d++) {
+            assertEquals(typeOf(u, d), Math.round(weather(u, (d + 1) * 24000 + 20000)[0]), "day " + d);
+        }
+    }
+
+    @Test
+    void clearAndFairAreTheMostCommon() throws Exception {
+        int[] types = types(plan(), 20000);
+        int[] count = new int[9];
+        for (int t : types) {
+            count[t]++;
+        }
+        for (int t = 3; t <= 8; t++) {
+            assertTrue(count[t] < count[1] && count[t] < count[2], "type " + t + " " + java.util.Arrays.toString(count));
+        }
+        assertTrue(count[1] + count[2] >= 0.40 * types.length, java.util.Arrays.toString(count));
+        assertTrue(count[6] + count[7] + count[8] <= 0.25 * types.length, java.util.Arrays.toString(count));
+        for (int t = 1; t <= 8; t++) {
+            assertTrue(count[t] >= 0.03 * types.length, "type " + t + " " + java.util.Arrays.toString(count));
+        }
+    }
+
+    @Test
+    void noTypeLastsMoreThanThreeDays() throws Exception {
+        for (int seed = 0; seed < 16; seed++) {
+            int[] types = types(plan("WEATHER_SEED", String.valueOf(seed)), 20000);
+            int run = 1;
+            for (int d = 1; d < types.length; d++) {
+                run = types[d] == types[d - 1] ? run + 1 : 1;
+                assertTrue(run <= 3, "seed " + seed + " day " + d);
+            }
+        }
+    }
+
+    @Test
+    void stormsClearIntoFreshDays() throws Exception {
+        int[] types = types(plan(), 20000);
+        int storms = 0;
+        int fresh = 0;
+        for (int d = 0; d + 1 < types.length; d++) {
+            if (types[d] >= 6) {
+                storms++;
+                fresh += types[d + 1] <= 3 ? 1 : 0;
+            }
+        }
+        assertTrue(fresh >= 0.5 * storms, fresh + " of " + storms);
+    }
+
+    @Test
+    void seedsGiveDifferentRuns() throws Exception {
+        int[] a = types(plan("WEATHER_SEED", "0"), 1000);
+        int[] b = types(plan("WEATHER_SEED", "1"), 1000);
+        int same = 0;
+        for (int d = 0; d < a.length; d++) {
+            same += a[d] == b[d] ? 1 : 0;
+        }
+        assertTrue(same < 400, same + " of 1000 days alike");
+    }
+
+    @Test
+    void noFixedHourShowsTheSwitch() throws Exception {
+        CustomUniforms u = plan();
+        int[] bins = new int[24];
+        float lowest = Float.MAX_VALUE;
+        float highest = -Float.MAX_VALUE;
+        for (long d = 0; d < 2000; d++) {
+            float arrive = UnderwaterStylesTest.read(u, at(u, d * 24000 + 12000, 0f), "wxProbe")[0];
+            lowest = Math.min(lowest, arrive);
+            highest = Math.max(highest, arrive);
+            bins[(int) Math.floorMod((long) Math.floor(arrive / 1000.0), 24L)]++;
+        }
+        assertTrue(highest - lowest >= 8000, lowest + " to " + highest);
+        for (int b : bins) {
+            assertTrue(b <= 0.2 * 2000, java.util.Arrays.toString(bins));
+        }
+    }
+
+    @Test
+    void theBlendIsContinuous() throws Exception {
+        CustomUniforms u = plan();
+        float[] before = weather(u, 0);
+        for (long t = 10; t <= 60L * 24000; t += 10) {
+            float[] now = weather(u, t);
+            // What the sky shows: the old type's values eased toward the new type's. With the type numbers as
+            // stand-in values, it moves at most as fast as the quickest change allows (and the blend may start over
+            // between two days of the same type, which shows nothing).
+            float shownBefore = before[0] + (before[1] - before[0]) * before[2];
+            float shownNow = now[0] + (now[1] - now[0]) * now[2];
+            assertTrue(Math.abs(shownNow - shownBefore) <= 7f * 15f / 1000f, "the sky steps at " + t);
+            assertTrue(Math.abs(now[2] - before[2]) <= 15f / 1000f || now[0] != before[0] || now[1] != before[1]
+                || now[0] == now[1], "blend steps at " + t);
+            if (now[0] != before[0] || now[1] != before[1]) {
+                assertEquals(1f, before[2], "a new change starts only once the last is done, at " + t);
+                assertTrue(now[2] <= 0.001f, "a new change starts from its beginning, at " + t);
+                assertEquals(before[1], now[0], "the sky before is the old one now, at " + t);
+            }
+            before = now;
+        }
+    }
+
+    @Test
+    void slowSpeedNeverOverlapsTheNextArrival() throws Exception {
+        CustomUniforms u = plan("WEATHER_SPEED", "0.5");
+        for (long d = 0; d < 2000; d++) {
+            float[] p = UnderwaterStylesTest.read(u, at(u, d * 24000 + 12000, 0f), "wxProbe");
+            assertTrue(p[1] >= 2000 && p[1] <= 8000, "length " + p[1]);
+            assertTrue(p[0] + p[1] < 23000, "day " + d + " ends at " + (p[0] + p[1]));
+        }
+    }
+
+    @Test
+    void lockPinsTheType() throws Exception {
+        for (int k = 1; k <= 8; k++) {
+            CustomUniforms u = plan("WEATHER_LOCK", String.valueOf(k));
+            for (long t : new long[] {0, 5000, 23999, 24000 * 7 + 3000}) {
+                float[] w = weather(u, t);
+                assertEquals(k, w[0]);
+                assertEquals(k, w[1]);
+                assertEquals(1f, w[2]);
+            }
+        }
+    }
+
+    @Test
+    void theDayPlanHoldsOnHugeDaysAndAfterJumps() throws Exception {
+        CustomUniforms u = plan();
+        for (long day : new long[] {2000000, 100000000}) {
+            int type = typeOf(u, day);
+            assertTrue(type >= 1 && type <= 8, "day " + day + " type " + type);
+            assertEquals(type, typeOf(plan(), day));
+            float[] jumped = weather(u, day * 24000 + 3000 + 1000000);
+            for (float v : jumped) {
+                assertTrue(Float.isFinite(v));
+            }
+            assertTrue(jumped[2] >= 0f && jumped[2] <= 1f);
+        }
+    }
 }
