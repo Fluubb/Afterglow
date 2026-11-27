@@ -184,8 +184,10 @@ final class PackScreen extends Screen implements PackList.Host {
         preview.place(previewX, top, right - previewX, bottom - top);
         settings.setPosition(previewX, preview.belowText());
         savePatch.setPosition(previewX + settings.getWidth() + 4, preview.belowText());
-        copyError.setPosition(previewX, preview.problemButtons());
-        openLog.setPosition(previewX + copyError.getWidth() + 4, preview.problemButtons());
+        // At the left of the foot, where the version is shown otherwise: the pane is never wide enough beside Pack
+        // Settings, and a small window has no room under the problem.
+        copyError.setPosition(left, height - FOOTER + 6);
+        openLog.setPosition(left + copyError.getWidth() + 4, height - FOOTER + 6);
         toggle.setPosition(right - toggle.getWidth(), 7);
         if (hide != null) {
             hide.setPosition(toggle.getX() - hide.getWidth() - 4, 7);
@@ -322,6 +324,7 @@ final class PackScreen extends Screen implements PackList.Host {
 
         // The foot: a notice for a moment when there is one, fading out, and otherwise the version, faintly.
         int footY = height - FOOTER + 12;
+        boolean footTaken = copyError.visible;
         if (noticeTicks > 0 && notice != null) {
             float fade = Math.min(1, (noticeTicks - delta) / 20f);
             int colour = overUndo(mouseX, mouseY) ? 0xFFFFFFFF : 0xFFE0E0E0;
@@ -333,7 +336,7 @@ final class PackScreen extends Screen implements PackList.Host {
                     graphics.fill(x, footY + 9, x + font.width(undoLabel()), footY + 10, Motion.fade(PackList.ACCENT, fade));
                 }
             }
-        } else {
+        } else if (!footTaken) {
             graphics.text(font, version, left, footY, Motion.fade(0xFF5A5A5A, in));
         }
         if (menu != null) {
@@ -453,8 +456,10 @@ final class PackScreen extends Screen implements PackList.Host {
 
     private void showProblemButtons(String problem) {
         if (copyError != null) {
-            copyError.visible = problem != null && !hidden;
-            openLog.visible = problem != null && !hidden;
+            // They step aside while a notice is shown in the foot ("Copied the error…"), and come back after.
+            boolean show = problem != null && !hidden && !(noticeTicks > 0 && notice != null);
+            copyError.visible = show;
+            openLog.visible = show;
         }
     }
 

@@ -499,19 +499,31 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   Read from Iris 1.11.7's bytecode, not tried with Iris in the game.
 - **Hints**: once per install, in the first world (not with `screenshotAfter`/`packScreen`, not while Iris runs packs):
   a toast with the menu key; on OpenGL a toast and a chat line that Vulkan runs more.
-- **Copy Error / Open Log** on the pack screen under the red problem (text moved down 22 px): copies
-  "Afterglow VERSION, Vulkan (GPU, driver …)", the pack and the problem; opens `logs/latest.log`.
+- **Copy Error / Open Log** at the left of the pack screen's foot (in place of the version) while there is a problem;
+  they step aside while a notice shows there. Copies "Afterglow VERSION, Vulkan (GPU, driver …)", the pack and the
+  problem; opens `logs/latest.log`. The red problem text under Pack Settings now gets only the lines that fit above
+  the foot (none at 854x480, GUI scale 2, where it used to run under the foot's buttons), and hovering "Not running"
+  shows all of it.
 - **F3**: `AfterglowDebugEntry` registered as `afterglow:afterglow` (`DebugScreenEntriesMixin`, `<clinit>` RETURN) and
   `IN_OVERLAY` by default (`DebugScreenEntryListMixin`, as Iris does on OpenGL). Lines from `PackManager.debugLines`;
   nothing while Iris runs packs.
-- **Safe start** (`core/CrashGuard`): `config/afterglow/crash-guard.txt` is written before each load and removed after
-  300 frames with the pack (or when nothing runs) or on `Minecraft.stop` (optional hook). Two sessions in a row that
-  end with it present: the next start sets `enabled` false in memory only, says so in chat, clears the file.
+- **Safe start** (`core/CrashGuard`): `config/afterglow/crash-guard.txt` is written before each load (and the
+  fallback's) and removed after 300 frames with the pack, or 10 frames and 30 s (or when nothing runs), or on `Minecraft.stop` (optional hook). Two sessions in a row that
+  end with it present: the next start sets `enabled` false in memory only, does not even read or compile the pack
+  until shaders are turned on (key, screen or Iris's file), says so in chat, clears the file.
   Java failures while loading were already caught; this is for driver crashes.
+- **Translations** (`Translations`, `ClientLanguageMixin`): without Fabric API the game never reads a mod's
+  `assets/*/lang`, so Afterglow's lang files are added from the jar to the table `ClientLanguage.loadFrom` builds
+  (at its `Map.copyOf`), under anything a resource pack defines. Optional.
 - **Mod Menu**: `compat/ModMenuEntry` ("modmenu" entrypoint): the pack screen; Iris's `ShaderPackScreen` (reflection)
   while Iris runs packs.
-- **Status:** compiled; `CrashGuardTest` unit tests. Nothing of this section seen in the game, with or without Iris or
-  Mod Menu: the key registration, the F3 mixins and the toasts are unverified at run time.
+- **Status:** `CrashGuardTest` unit tests. Seen on a software Vulkan device only (llvmpipe, Mesa 25.2.8, 854x480,
+  Xvfb, `runClient` without Iris, Sodium or Mod Menu, 2026-11-27): the three keys under "Afterglow" in Key Binds
+  (F8/F9/F10, saved in options.txt), F8 on the title screen and in the world, the welcome toast once the loading
+  screen closed, the F3 lines, translated screens, Copy Error (clipboard text checked) and the foot's layout with
+  `afterglow-broken`, a safe start from a hand-written guard file (no pack read; F3 "safe start"; F10 loaded it),
+  the guard settling by the 30 s rule, and two sessions killed while the fallback was loading tripping it. Not seen:
+  anything with Iris installed (OpenGL or Vulkan), Mod Menu, the OpenGL toast, Open Log, a real driver crash, a GPU.
 - `config/afterglow-options.txt` lists a loaded pack's options. Unknown names/values are reported in chat.
 - Patches: `config/afterglow/patches/<pack>/` as `NAME=value` files. Applying writes options where the pack's
   options are kept anyway (Iris's `shaderpacks/<pack>.txt` when Iris is installed).

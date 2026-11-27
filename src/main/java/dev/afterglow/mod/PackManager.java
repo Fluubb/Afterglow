@@ -88,6 +88,8 @@ public final class PackManager {
     private boolean hintsShown;
     /** Started with shaders off by CrashGuard: no pack is loaded at all until shaders are turned on again. */
     private boolean safeStart;
+    /** When the pack in use started loading (System.nanoTime), for settling the crash guard. */
+    private long loadStarted;
     private Throwable frameFailureCause;
 
     PackManager(Path gameDir) {
@@ -320,7 +322,8 @@ public final class PackManager {
                 AfterglowMod.LOGGER.warn("The hand hook has not run in 600 frames; if the hand has been on screen, the game is drawing it and the pack cannot tell it from the world");
             }
         }
-        if (runner == null || framesWithPack >= 300) {
+        // Settled once the pack has drawn for a while: 300 frames, or on a slow device 10 frames and 30 seconds.
+        if (runner == null || framesWithPack >= 300 || framesWithPack >= 10 && System.nanoTime() - loadStarted > 30_000_000_000L) {
             settleCrashGuard();
         }
         if (runner != null && on() && depthCaptured) {
@@ -870,6 +873,7 @@ public final class PackManager {
         boolean customImages = supported && !imagesRefused;
         packUsesImages = false;
         packWantsBuffers = false;
+        loadStarted = System.nanoTime();
         try {
             crashGuard.loading(packName);
         } catch (IOException e) {
@@ -1188,6 +1192,12 @@ public final class PackManager {
 
     /** Runs the built-in pack in place of the chosen one that failed for reason; if it fails too, no pack runs. */
     private void runFallback(String dimension, String reason) {
+        loadStarted = System.nanoTime();
+        try {
+            crashGuard.loading(dev.afterglow.core.BuiltinPack.NAME);
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not write config/afterglow/crash-guard.txt", e);
+        }
         try {
             loadPack(dev.afterglow.core.BuiltinPack.NAME, java.util.Map.of(), dimension, dev.afterglow.mod.vulkan.VulkanExtras.supported());
             fallback = true;
@@ -1244,7 +1254,9 @@ public final class PackManager {
      * Afterglow. With Iris running packs (OpenGL) Iris has the keys and the screen, so neither is shown.
      */
     private void showHints(Minecraft mc) {
-        if (hintsShown || mc.player == null || standingBy || AutoScreenshot.ENABLED || !SCREEN_TEST.isEmpty()) {
+        // In the world itself: not under the loading screen (where a toast would run out unseen) or a menu.
+        if (hintsShown || mc.player == null || mc.gui.screen() != null || standingBy || AutoScreenshot.ENABLED
+                || !SCREEN_TEST.isEmpty()) {
             return;
         }
         hintsShown = true;

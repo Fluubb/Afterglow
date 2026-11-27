@@ -51,14 +51,6 @@ final class PackPreview {
         return textTop() + 38;
     }
 
-    /** Where the buttons for a problem (Copy Error, Open Log) go, under Pack Settings; the problem is under them. */
-    int problemButtons() {
-        return belowText() + 26;
-    }
-
-    private int problemText() {
-        return problemButtons() + 22;
-    }
 
     /**
      * What a patch is, as the preview shows it: its name, how many options it sets, a line for each ("Shadows: High
@@ -167,8 +159,9 @@ final class PackPreview {
             int stateX = x + font.width(meta) + 8;
             graphics.fill(stateX, lineY + 3, stateX + 3, lineY + 6, Motion.fade(colour, textIn));
             graphics.text(font, state, stateX + 6, lineY, Motion.fade(colour, textIn));
+            problemTip(problem, stateX, lineY, font.width(state) + 6, graphics, mouseX, mouseY);
         }
-        drawProblem(graphics, problem, problemText(), textIn, mouseX, mouseY);
+        drawProblem(graphics, problem, belowText() + 28, textIn, mouseX, mouseY);
     }
 
     /** Under the buttons: why the pack in use is not running, wrapped to the pane; returns where the next line goes. */
@@ -177,7 +170,8 @@ final class PackPreview {
             return py;
         }
         List<FormattedCharSequence> lines = font.split(Component.literal(problem), width);
-        int shown = Math.min(lines.size(), 4);
+        // As many lines as fit above the foot (none in a small window: "Not running" shows it all on hover).
+        int shown = Math.clamp((bottom - py) / 10, 0, Math.min(lines.size(), 4));
         for (int i = 0; i < shown; i++) {
             graphics.text(font, lines.get(i), x, py + i * 10, Motion.fade(PackList.PROBLEM, textIn));
         }
@@ -185,6 +179,13 @@ final class PackPreview {
             graphics.setTooltipForNextFrame(font.split(Component.literal(problem), 300), mouseX, mouseY);
         }
         return py + shown * 10 + 6;
+    }
+
+    /** The whole problem as a tooltip while the pointer is on "Not running". */
+    private void problemTip(String problem, int tx, int ty, int tw, GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        if (problem != null && mouseX >= tx && mouseX < tx + tw && mouseY >= ty - 1 && mouseY < ty + 9) {
+            graphics.setTooltipForNextFrame(font.split(Component.literal(problem), 300), mouseX, mouseY);
+        }
     }
 
     /** A patch: its name, its pack, how many options it sets, and under the buttons what it changes. */
@@ -206,11 +207,12 @@ final class PackPreview {
                 graphics.fill(stateX, lineY + 3, stateX + 3, lineY + 6, Motion.fade(colour, textIn));
             }
             graphics.text(font, state, stateX + 6, lineY, Motion.fade(colour, textIn));
-            if (modified && mouseX >= stateX && mouseX < stateX + 6 + font.width(state) && mouseY >= lineY - 1 && mouseY < lineY + 9) {
+            problemTip(problem, stateX, lineY, font.width(state) + 6, graphics, mouseX, mouseY);
+            if (modified && problem == null && mouseX >= stateX && mouseX < stateX + 6 + font.width(state) && mouseY >= lineY - 1 && mouseY < lineY + 9) {
                 graphics.setTooltipForNextFrame(font.split(Component.translatable("afterglow.preview.modified.tip"), 240), mouseX, mouseY);
             }
         }
-        int py = drawProblem(graphics, problem, problem == null ? problemButtons() : problemText(), textIn, mouseX, mouseY);
+        int py = drawProblem(graphics, problem, belowText() + 26, textIn, mouseX, mouseY);
         if (patch.unreadable()) {
             graphics.text(font, fit(I18n.get("afterglow.preview.unreadable"), width), x, py, Motion.fade(0xFFFFD27A, textIn));
             return;
