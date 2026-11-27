@@ -266,8 +266,7 @@ vec4 cumulusNoise(vec3 c, vec2 region) {
 }
 
 // The heading of the Wind Direction option in the world's xz plane: agClouds.z in degrees from east toward south, the
-// way cloudWind() grows. The field is read at worldPos + cloudWind(), so the shapes travel the other way, and what
-// lies along this heading now reaches a point later: Wind Direction names where the wind blows from.
+// way the clouds travel (cloudWind() grows the other way). Only its line matters to the fibres, not which way along.
 vec2 cumulusWindAxes() {
     float a = radians(agClouds.z);
     return vec2(cos(a), sin(a));

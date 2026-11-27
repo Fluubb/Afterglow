@@ -25,11 +25,13 @@ float cloudTime() {
     return afterglowWorldSeconds;
 }
 
-// How far the wind has carried the clouds, in blocks: toward the Wind Direction option (agClouds.z, degrees from east
-// toward south) at the Cloud Speed option (agClouds.y) times about two blocks a second.
+// Where the clouds' patterns are read, as an offset from a world point (xz), in blocks: back against the way the wind
+// has carried them, so they travel toward the Wind Direction option (agClouds.z, degrees from east toward south), as
+// the water's waves and the mist's patches do, at the Cloud Speed option (agClouds.y) times about two blocks a second.
+// Normalised, it points upwind: the way the clouds come from.
 vec2 cloudWind() {
     float a = radians(agClouds.z);
-    return vec2(cos(a), sin(a)) * 2.1 * agClouds.y * cloudTime();
+    return -vec2(cos(a), sin(a)) * 2.1 * agClouds.y * cloudTime();
 }
 
 // Where a ray from the eye (at height eyeY, going up by dirY per block) meets the shell at a height: the nearer hit

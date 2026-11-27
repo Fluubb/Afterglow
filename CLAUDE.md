@@ -338,6 +338,12 @@ writes the game's target; without `final` the result is copied. No measured fram
   `Context.textures`.
 - Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
   screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
+- **Wind:** Wind Direction (`agClouds.z`, degrees from east toward south) is where the wind carries things: the
+  clouds (every style: `cloudWind()` is the offset their patterns are read at, minus the way they have been carried,
+  so normalised it points upwind; `clusterVelocity()` the way they move), the water's waves and the mist's patches all
+  travel toward it. Until 2026-11-27 the clouds went the other way (the sign of `cloudWind()`), against the label and
+  the water. Pinned by `everythingTheWindCarriesTravelsTowardWindDirection` (sources) and on llvmpipe in
+  `CloudMarchDeviceTest.wispsFadeWithStepSize` (the old sign fails it). Not seen in the game.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and
@@ -361,8 +367,7 @@ writes the game's target; without `final` the result is copied. No measured fram
     the light's reads and far reads at Wisps 2 equal the Cumulus from before, bit for bit. Mutations of the fray reach,
     the lone mask and the giant-base gate each fail cases. The Wisps branch's tuning was by eye on its 2D-noise preview
     at its scale; not re-tuned here. Not seen in the game, not on a GPU; GPU time not measured (the fray adds up to two
-    reads per edge step). Open from that branch: Wind Direction's label (`lang/en_us.lang`: "where the wind carries
-    the clouds", 0 = East) disagrees with the shaders, where the clouds drift the other way (Blocky too).
+    reads per edge step).
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
