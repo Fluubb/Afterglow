@@ -386,8 +386,8 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   sheared storm tops (towers×thunder), downwind side (the upwind read the trailing wear already makes, read once for
   both) and a thinning cluster (`cluster.y` below about 0); fair-weather heads are not frayed. Lone wisps in clear air
   under a sparse mask (`noisetex.b` at `/(72·billow)`, amount 0.05), spared the wear; not where the march leaps
-  through air too clear for cloud (`cumulusEmpty`). Wisps fade as reads spread from 0.25 to 0.5 billow (24–48 blocks
-  at Cumulus Size 1). Ported from the Wisps branch onto the giants with Giants' scale (billow 96, puffs 40, towers
+  through air too clear for cloud (`cumulusEmpty`). Wisps fade as reads spread from 0.25 to 0.5 billow (20–40 blocks
+  at Cumulus Size 1, times the band's size). Ported from the Wisps branch onto the giants with Giants' scale (billow 96, puffs 40, towers
   150); that branch's larger bodies (144), finer grain (80), deeper puffs (56), taller towers (190) and wider warp
   were left out, as the giants were tuned at today's scale.
   - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` (5 wisps cases: none, thunder, rain, Full Ultra,
@@ -399,6 +399,25 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     the lone mask and the giant-base gate each fail cases. The Wisps branch's tuning was by eye on its 2D-noise preview
     at its scale; not re-tuned here. Not seen in the game, not on a GPU; GPU time not measured (the fray adds up to two
     reads per edge step).
+- **Cumulus size and puffiness** (`lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a billow is 80 blocks at
+  Cumulus Size 1 (was 96), and the wear is 0.5 (was 0.43). Size Variety `SIZE_VARIETY` 0–2 (mood, `agWisps.z`): each of
+  the field's eight bands (`cumulusRegion`) reads the noise volume at its own size, `2^(variety·0.5·(2·fract(k·0.618 +
+  0.31) − 1))` (0.71–1.41 at 1, 0.5–2 at 2, all 1 at 0), blended across band borders with their reads; every shape fade
+  in `cumulusBody` measures the step against that size (`shapeStep`). Sizes are fixed in the world, not in time: a
+  scale that changed with the weather would slide the shapes by |position + cloudWind()| times the change. Cloud
+  Puffiness `CLOUD_PUFFINESS` 0–2 (mood, `agWisps.y` = option × `wxPuff`, the weather type's scale: fair 1.3, building
+  1.4, grey sheet/overcast 0.6, …): the billows-on-billows reach 0.15·puff (was a fixed 0.12), read where the edge is
+  within 1.05 times that (was 0.12, so a giant's bumps were cut off near the edge's window). High quality and up only.
+  The shelves' fade still uses the usual size.
+  Giant Merge `GIANT_MERGE` 0–2 (mood, `agWisps.w`): on a giant, `clutter = merge·giant·near·busy`, where near = how
+  close the large shapes (and billows) put the point to the edge against the bumps' reach (`1 − smoothstep(0.2, 1,
+  |base − threshold| / (spread + puffReach))`) and busy = how far the bumps outreach the edge's width
+  (`smoothstep(1, 3, puff·fade / spread)`, fade = the first bump octave's). There the spread is widened by
+  ×(1+clutter), the bumps cut by ×(1 − 0.6·clutter), the wear by ×(1 − 0.5·clutter), and the wisps' fibres laid across
+  with fray `clutter·fibreFade` (so the light's reads carry them too, unlike Wisps). At 0 every value is as before.
+  - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` at the defaults (variety 1, puffiness 1, merge 1);
+    `wispsFadeWithStepSize` runs at Size Variety 0. Looked at in `rendersViews` pictures on llvmpipe (merge 0 against
+    1). Not seen in the game, not on a GPU; values untuned guesses.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
