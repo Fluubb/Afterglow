@@ -45,9 +45,9 @@ const int CUMULUS_BILLOW_OCTAVES = 3;
 #endif
 
 // The width of a puff's billows, in blocks (the noise's largest cell), scaled by Cumulus Size (agCumulus.x); the
-// towers' are four times as wide.
+// towers' are four times as wide. Each band of the sky reads it at a size of its own about this (cumulusRegionSize).
 float cumulusFeature() {
-    return 96.0 * agCumulus.x;
+    return 80.0 * agCumulus.x;
 }
 
 // Time for the shapes' boiling: game seconds sped up by Turbulence (agCumulus.w), and more in rain and thunder.
@@ -181,11 +181,26 @@ vec2 cumulusRegion(float fieldZ) {
     return vec2(k, smoothstep(0.75, 1.0, r - k));
 }
 
-// The volume coordinate c (in billow cells) as band k reads it: turned by the golden angle per band and shifted.
+// Size Variety (agWisps.z): how large band k's shapes are against the usual (cumulusFeature), from about 0.7 to 1.4
+// times at Size Variety 1 (0.5 to 2 at 2; all 1 at 0), each band its own, so one stretch of sky carries small, busy
+// clouds and the next broad, smooth ones. The sizes are fixed in the world (a size that changed with time would slide
+// the shapes far from the world's origin), and the bands' border blends one size into the next with their reads.
+float cumulusRegionSize(float k) {
+    return exp2(agWisps.z * 0.5 * (2.0 * fract(k * 0.618034 + 0.31) - 1.0));
+}
+
+// The size the shapes at a region (cumulusRegion) are read at, blended across its border as the reads are.
+float cumulusRegionScale(vec2 region) {
+    return mix(cumulusRegionSize(region.x), cumulusRegionSize(region.x + 1.0), region.y);
+}
+
+// The volume coordinate c (in billow cells) as band k reads it: at the band's size, turned by the golden angle per
+// band and shifted.
 vec3 cumulusRegionRead(vec3 c, float k) {
     float a = k * 2.39996;
     float s = sin(a);
     float co = cos(a);
+    c /= cumulusRegionSize(k);
     return vec3(co * c.x - s * c.z, c.y, s * c.x + co * c.z) + fract(k * vec3(0.618034, 0.414214, 0.732051)) * 8.0;
 }
 
@@ -515,13 +530,17 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // shape on the shelf's outline stood straight down the whole eighth (some 375 blocks on the largest giants) and
     // the giants' lower sides showed as columns.
     vec3 pb = vec3(p.x, worldPos.y, p.z);
-    float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
-    float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
+    // The band of the sky the shapes here are read from (cumulusRegion), and the size it reads them at (Size Variety):
+    // every shape's fade below measures the reads' spacing against that size, so a band of small shapes gives way to
+    // its average sooner than one of large ones and neither sparkles.
+    vec2 region = cumulusRegion(field.z);
+    float shapeStep = stepSize / cumulusRegionScale(region);
+    float puffFade = smoothstep(0.25, 0.5, shapeStep / feature);
+    float towerFade = smoothstep(0.25, 0.5, shapeStep / (4.0 * feature));
     // The billows change over the cloud's height two and a half times faster than across it, so the shapes swell and
     // pull in as they rise instead of standing as one outline drawn upward.
     // Puff-sized billows everywhere; where towers grow, a column four times as wide carries them, so a tower's sides
     // bulge with billows of their own instead of rising as smooth walls.
-    vec2 region = cumulusRegion(field.z);
     float billows = mix(cumulusBase(pb / feature, region), 0.5, puffFade);
 #ifdef CUMULUS_SHELVES
     cumulusShelfBillows = billows;
@@ -529,7 +548,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     float base = billows;
     // A giant's body is a column sixteen billows wide, carrying the tower-sized columns as its lobes and the billows
     // on those.
-    float giantFade = smoothstep(0.25, 0.5, stepSize / (16.0 * feature));
+    float giantFade = smoothstep(0.25, 0.5, shapeStep / (16.0 * feature));
     if (towers > 0.001) {
         float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
         float body = 0.6 * column + 0.4 * billows;
@@ -538,7 +557,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
             // Lobes between the body and the towers on it, eight billows wide, so a giant's side is built of masses
             // of every size and not a wall with small bumps.
             float lobes = mix(cumulusBase(p * vec3(1.0, 1.6, 1.0) / (8.0 * feature) + 3.7, region), 0.5,
-                              smoothstep(0.25, 0.5, stepSize / (8.0 * feature)));
+                              smoothstep(0.25, 0.5, shapeStep / (8.0 * feature)));
             body = mix(body, 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows, giant);
         }
         base = mix(billows, body, towers);
@@ -560,18 +579,21 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     bool read = false;
     // (A giant's small shapes rise through it at under half the pace: seen from far off, a big cloud barely stirs.)
     vec3 q = (pb + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
-    // The cellular noise seldom strays past 0.2 and 0.8, so the bumps reach about 0.12 either way.
-    if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12) {
+    // Cloud Puffiness (agWisps.y) sets how far the bumps reach: 0.15 of the billows' range at 1, more on a giant. The
+    // cellular noise seldom strays past 0.2 and 0.8, so all three together reach about 1.05 times that either way.
+    float puff = 0.15 * max(agWisps.y, 0.0) * (1.0 + 0.6 * giant);
+    float puffReach = 1.05 * puff;
+    if (CUMULUS_BILLOW_OCTAVES > 0 && detail > 0.0 && abs(base - threshold) < spread + puffReach) {
         n = cumulusNoise(q, region);
         read = true;
         float size = 0.5;
-        // On a giant the small billows stand out more against its mass: the more small shapes on a big one, the
-        // bigger it reads.
-        float amount = 0.12 * (1.0 + 0.6 * giant);
+        // (On a giant the small billows stand out more against its mass: the more small shapes on a big one, the
+        // bigger it reads.)
+        float amount = puff;
         float bumps = 0.0;
         for (int k = 0; k < CUMULUS_BILLOW_OCTAVES; k++) {
             float octave = k == 0 ? n.y : (k == 1 ? n.z : n.w);
-            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * feature)));
+            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, shapeStep / (size * feature)));
             size *= 0.5;
             amount *= 0.5;
         }
@@ -579,9 +601,10 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     }
     // Wisps (only for reads with detail): frayed edges where clouds tear, the fibres moving the edge in and out as the
     // bumps do, so the frayed edge stays as soft as any other. They give way as the reads spread from a quarter to half
-    // a billow apart (24 to 48 blocks at Cumulus Size 1), so a far horizon does not sparkle with them. They reach 0.075
-    // of the billows' range either way at most, so they are read only where the edge is within that.
-    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / feature);
+    // a billow apart (20 to 40 blocks at Cumulus Size 1, times the band's own size), so a far horizon does not sparkle
+    // with them. They reach 0.075 of the billows' range either way at most, so they are read only where the edge is
+    // within that.
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, shapeStep / feature);
     // The billows half a billow upwind (on the side the clouds come from), read once for the fray and the wear.
     vec3 upwind = vec3(normalize(cloudWind() + vec2(1e-4, 0.0)), 0.0).xzy * 0.5;
     float upwindBillows = -1.0;
@@ -634,10 +657,10 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // Wear: the edges torn into scraps and wisps, mostly at the base (ragged undersides), little at the head, where
     // the billows grown above keep it round. It rises through the cloud with the boiling. Each octave gives way when
     // the reads spread past half its size.
-    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
-            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
+    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, shapeStep / feature))
+            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, shapeStep / feature));
     // (A giant's base is worn little: it is a flat shelf, not a ragged underside.)
-    float wear = w * 0.43 * detail * mix(mix(1.0, 0.3, h), 0.35, giant);
+    float wear = w * 0.5 * detail * mix(mix(1.0, 0.3, h), 0.35, giant);
     // The side the wind blows toward wears most: there the cloud trails off in scraps, while the side it comes from
     // stays firm. Where more cloud lies upwind of a point than at it, the point is on that trailing side.
     if (upwindBillows < 0.0) {

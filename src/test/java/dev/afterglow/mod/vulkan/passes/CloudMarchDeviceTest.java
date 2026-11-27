@@ -372,6 +372,8 @@ class CloudMarchDeviceTest {
                  true)) {
             float[] custom = run.pack.customUniforms().evaluate(run.state);
             custom[run.pack.customUniforms().slots().get("agWisps") * 4] = wisps;
+            // One shape size everywhere (Size Variety 0): the fades are pinned in billows of the usual size.
+            custom[run.pack.customUniforms().slots().get("agWisps") * 4 + 2] = 0f;
             CloudFrame.write(block.mapped(), run.state, run.view.width(), run.view.height(), custom,
                 run.pack.customUniforms().slots());
             block.flush();

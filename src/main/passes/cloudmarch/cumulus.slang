@@ -27,7 +27,7 @@ int cumulusBillowOctaves()
 // cumulus.glsl cumulusFeature()
 float cumulusFeature()
 {
-    return 96.0 * frame.agCumulus.x;
+    return 80.0 * frame.agCumulus.x;
 }
 
 // cumulus.glsl cumulusTime()
@@ -165,12 +165,25 @@ float2 cumulusRegion(float fieldZ)
     return float2(k, smoothstep(0.75, 1.0, r - k));
 }
 
+// cumulus.glsl cumulusRegionSize()
+float cumulusRegionSize(float k)
+{
+    return exp2(frame.agWisps.z * 0.5 * (2.0 * frac(k * 0.618034 + 0.31) - 1.0));
+}
+
+// cumulus.glsl cumulusRegionScale()
+float cumulusRegionScale(float2 region)
+{
+    return lerp(cumulusRegionSize(region.x), cumulusRegionSize(region.x + 1.0), region.y);
+}
+
 // cumulus.glsl cumulusRegionRead()
 float3 cumulusRegionRead(float3 c, float k)
 {
     float a = k * 2.39996;
     float s = sin(a);
     float co = cos(a);
+    c /= cumulusRegionSize(k);
     return float3(co * c.x - s * c.z, c.y, s * c.x + co * c.z) + frac(k * float3(0.618034, 0.414214, 0.732051)) * 8.0;
 }
 
@@ -434,16 +447,17 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     p.xz += warp * 30.0;
     // The billows and the bumps on them at their own height, as the GLSL's.
     float3 pb = float3(p.x, worldPos.y, p.z);
-    float puffFade = smoothstep(0.25, 0.5, stepSize / feature);
-    float towerFade = smoothstep(0.25, 0.5, stepSize / (4.0 * feature));
     float2 region = cumulusRegion(field.z);
+    float shapeStep = stepSize / cumulusRegionScale(region);
+    float puffFade = smoothstep(0.25, 0.5, shapeStep / feature);
+    float towerFade = smoothstep(0.25, 0.5, shapeStep / (4.0 * feature));
     float billows = lerp(cumulusBase(pb / feature, region), 0.5, puffFade);
     if (cumulusGiants())
     {
         cumulusShelfBillows = billows;
     }
     float base = billows;
-    float giantFade = smoothstep(0.25, 0.5, stepSize / (16.0 * feature));
+    float giantFade = smoothstep(0.25, 0.5, shapeStep / (16.0 * feature));
     if (towers > 0.001)
     {
         float column = lerp(cumulusBase(p * float3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
@@ -452,7 +466,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
         {
             float mass = lerp(cumulusBase(p * float3(1.0, 1.3, 1.0) / (16.0 * feature), region), 0.5, giantFade);
             float lobes = lerp(cumulusBase(p * float3(1.0, 1.6, 1.0) / (8.0 * feature) + 3.7, region), 0.5,
-                               smoothstep(0.25, 0.5, stepSize / (8.0 * feature)));
+                               smoothstep(0.25, 0.5, shapeStep / (8.0 * feature)));
             body = lerp(body, 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows, giant);
         }
         base = lerp(billows, body, towers);
@@ -463,23 +477,25 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float4 n = float4(0.5);
     bool read = false;
     float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
-    if (cumulusBillowOctaves() > 0 && detail > 0.0 && abs(base - threshold) < spread + 0.12)
+    float puff = 0.15 * max(frame.agWisps.y, 0.0) * (1.0 + 0.6 * giant);
+    float puffReach = 1.05 * puff;
+    if (cumulusBillowOctaves() > 0 && detail > 0.0 && abs(base - threshold) < spread + puffReach)
     {
         n = cumulusNoise(q, region);
         read = true;
         float size = 0.5;
-        float amount = 0.12 * (1.0 + 0.6 * giant);
+        float amount = puff;
         float bumps = 0.0;
         for (int k = 0; k < cumulusBillowOctaves(); k++)
         {
             float octave = k == 0 ? n.y : (k == 1 ? n.z : n.w);
-            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, stepSize / (size * feature)));
+            bumps += (octave - 0.5) * 2.0 * amount * (1.0 - smoothstep(0.25, 0.5, shapeStep / (size * feature)));
             size *= 0.5;
             amount *= 0.5;
         }
         base += bumps * detail;
     }
-    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / feature);
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, shapeStep / feature);
     float3 upwind = float3(normalize(cloudWind() + float2(1e-4, 0.0)), 0.0).xzy * 0.5;
     float upwindBillows = -1.0;
     if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade)
@@ -522,9 +538,9 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     {
         n = cumulusNoise(q, region);
     }
-    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
-            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
-    float wear = w * 0.43 * detail * lerp(lerp(1.0, 0.3, h), 0.35, giant);
+    float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, shapeStep / feature))
+            + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, shapeStep / feature));
+    float wear = w * 0.5 * detail * lerp(lerp(1.0, 0.3, h), 0.35, giant);
     if (upwindBillows < 0.0)
     {
         upwindBillows = cumulusBase(p / feature + upwind, region);
