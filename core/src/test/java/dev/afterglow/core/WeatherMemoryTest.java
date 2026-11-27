@@ -15,7 +15,8 @@ class WeatherMemoryTest {
     static final GameValues DESERT = new GameValues(0f, 0f, 0f, 0, Integer.parseInt(BuiltinPackTest.macros().get("BIOME_DESERT")), 2.0f, 0, 0, 0);
 
     static final String MEMORY_PROBE = "uniform.vec4.wxMemoryProbe=vec4(wxMoistTarget, wxWarmTarget, wxDustTarget, wxNightTarget)\n"
-        + "uniform.float.wxAfterRainProbe=wxAfterRain";
+        + "uniform.float.wxAfterRainProbe=wxAfterRain\n"
+        + "uniform.vec2.wxCoverProbe=vec2(wxCoverAll, wxWisps)";
 
     /** A run of frames: the uniforms, the frame before, and the pool after the last. */
     static final class Run {
@@ -165,5 +166,43 @@ class WeatherMemoryTest {
         run.go(600, 1f, 1f, true);
         assertArrayEquals(weather, java.util.Arrays.copyOf(run.read("agWeather"), 3), "types and blend");
         assertTrue(run.read("agAirMemory")[0] > moist + 0.3f);
+    }
+
+    @Test
+    void rainOverClearClosesTheSkyWithinAMinute() throws Exception {
+        for (String variety : List.of("1", "2")) {
+            Run run = new Run(memory(Map.of("WEATHER_LOCK", "1", "WEATHER_VARIETY", variety)), PLAINS, 6000).go(5, 1f, 0f, true);
+            assertTrue(run.read("agAirMix")[1] < 0.6f, "a clear day " + run.read("agAirMix")[1]);
+            run.go(60, 0.5f, 1f, true);
+            assertTrue(run.read("agAirMix")[1] >= 1.3f, "variety " + variety + ": " + run.read("agAirMix")[1]);
+        }
+    }
+
+    @Test
+    void rainOverOvercastChangesLittle() throws Exception {
+        Run run = new Run(memory(Map.of("WEATHER_LOCK", "7", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(5, 1f, 0f, true);
+        float before = run.read("agAirMix")[1];
+        run.go(120, 0.5f, 1f, true);
+        assertEquals(before, run.read("agAirMix")[1], 0.1f);
+    }
+
+    @Test
+    void theSkyBreaksOverMinutesAfterRain() throws Exception {
+        Run run = new Run(memory(Map.of("WEATHER_LOCK", "1", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(5, 1f, 0f, true);
+        float wispsBefore = run.read("agWisps")[0];
+        run.go(600, 1f, 1f, true).go(30, 0.5f, 0f, true);
+        assertTrue(run.read("agAirMix")[1] >= 1.1f, "30 s after the rain " + run.read("agAirMix")[1]);
+        run.go(90, 0.5f, 0f, true);
+        assertTrue(run.read("agWisps")[0] > 1.2f * wispsBefore, "the breaking edges fray " + run.read("agWisps")[0]);
+        run.go(480, 1f, 0f, true);
+        float[] lean = run.read("wxCoverProbe");
+        assertEquals(lean[0], run.read("agAirMix")[1], 0.02f, "ten minutes after, only the after-rain lean is left");
+        assertEquals(lean[1], run.read("agWisps")[0], 0.02f);
+    }
+
+    @Test
+    void memoryReloadDuringRainDoesNotShowClear() throws Exception {
+        Run run = new Run(memory(Map.of("WEATHER_LOCK", "1", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(0.05, 1f);
+        assertTrue(run.read("agAirMix")[1] >= 1.3f, "first frame " + run.read("agAirMix")[1]);
     }
 }
