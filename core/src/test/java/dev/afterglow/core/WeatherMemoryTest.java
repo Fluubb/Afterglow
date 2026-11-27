@@ -115,4 +115,55 @@ class WeatherMemoryTest {
         assertEquals(53, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
+
+    @Test
+    void afterRainTheAirIsClearer() throws Exception {
+        Run run = new Run(memory(Map.of("WEATHER_LOCK", "2", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(5, 1f, 0f, true);
+        float fogBefore = run.read("agFogDensity")[0];
+        float shaftsBefore = run.read("agAirMix")[0];
+        run.go(600, 1f, 1f, true).go(300, 1f, 0f, true);
+        assertTrue(run.read("agFogDensity")[0] < 0.8f * fogBefore, run.read("agFogDensity")[0] + " against " + fogBefore);
+        assertTrue(run.read("agAirMix")[0] > 1.2f * shaftsBefore, run.read("agAirMix")[0] + " against " + shaftsBefore);
+    }
+
+    @Test
+    void aClearCalmNightBringsDawnMist() throws Exception {
+        // The same clear dawn, after a clear night and after an overcast one that cleared at 05:00.
+        List<String> live = List.of("WEATHER_LOCK", "WEATHER_VARIETY");
+        Run clear = new Run(UnderwaterStylesTest.uniforms(Map.of(), live), PLAINS, 18000, 1, 2).go(275, 0f);
+        Run cloudy = new Run(UnderwaterStylesTest.uniforms(Map.of(), live), PLAINS, 18000, 7, 2).go(250, 0f);
+        cloudy.live = new double[] {1, 2};
+        cloudy.go(25, 0f);
+        assertEquals(clear.state.worldTime(), cloudy.state.worldTime());
+        assertTrue(clear.read("agTwilight2")[0] >= 1.3f * cloudy.read("agTwilight2")[0],
+            clear.read("agTwilight2")[0] + " against " + cloudy.read("agTwilight2")[0]);
+    }
+
+    @Test
+    void varietyOffIgnoresTheMemory() throws Exception {
+        for (GameValues game : List.of(PLAINS, DESERT)) {
+            Run run = new Run(memory(Map.of("WEATHER_VARIETY", "0")), game, 4000).go(600, 1f).go(300, 0f);
+            assertArrayEquals(new float[] {1, 1, 1, 1}, run.read("agAirMix"), "shafts, coverage");
+            assertEquals(0.25f, run.read("agFogDensity")[0]);
+            assertEquals(1f, run.read("agTwilight2")[0]);
+            assertEquals(0.5f, run.read("agTwilight2")[2]);
+            assertEquals(1f, run.read("agCumulus")[1]);
+            assertEquals(1f, run.read("agCloudMix")[0]);
+            assertEquals(1f, run.read("agCloudMix")[1]);
+            assertEquals(1f, run.read("agWisps")[0]);
+            assertEquals(1f, run.read("agWeather")[3]);
+        }
+    }
+
+    @Test
+    void frozenTimeHoldsTheTypeButNotTheRain() throws Exception {
+        Run run = new Run(memory(Map.of("WEATHER_VARIETY", "2")), PLAINS, 5L * 24000 + 5000).go(2, 1f, 0f, true);
+        float[] weather = java.util.Arrays.copyOf(run.read("agWeather"), 3);
+        float moist = run.read("agAirMemory")[0];
+        run.go(1800, 1f, 0f, true);
+        assertArrayEquals(weather, java.util.Arrays.copyOf(run.read("agWeather"), 3), "types and blend");
+        run.go(600, 1f, 1f, true);
+        assertArrayEquals(weather, java.util.Arrays.copyOf(run.read("agWeather"), 3), "types and blend");
+        assertTrue(run.read("agAirMemory")[0] > moist + 0.3f);
+    }
 }

@@ -315,15 +315,15 @@ class WeatherPlanTest {
         {1.3f, 0.8f, 1.0f, 1.0f, 1.5f, 0.8f, 0.7f},
     };
 
-    /** The scales the weather put on today's values, read back from the uniforms at the options' defaults. */
+    /** The type table's own values (before the air's memory adds to them), read through probes of its variables. */
+    static final String TABLE_PROBE = "uniform.vec4.wxTableA=vec4(wxCover, wxTowers, wxNear, wxFar)\n"
+        + "uniform.vec4.wxTableB=vec4(wxWisps, wxHaze, wxMist, wxClearing)";
+
+    /** The table's scales: coverage, towers, near, far, wisps, haze, dawn mist, haze clearing. */
     static float[] scales(CustomUniforms u, float[] pool) {
-        float[] air = UnderwaterStylesTest.read(u, pool, "agAirMix");
-        float[] cumulus = UnderwaterStylesTest.read(u, pool, "agCumulus");
-        float[] mix = UnderwaterStylesTest.read(u, pool, "agCloudMix");
-        float[] wisps = UnderwaterStylesTest.read(u, pool, "agWisps");
-        float[] fog = UnderwaterStylesTest.read(u, pool, "agFogDensity");
-        float[] twilight = UnderwaterStylesTest.read(u, pool, "agTwilight2");
-        return new float[] {air[1], cumulus[1], mix[0], mix[1], wisps[0], fog[0] / 0.25f, twilight[0], twilight[2] / 0.5f};
+        float[] a = UnderwaterStylesTest.read(u, pool, "wxTableA");
+        float[] b = UnderwaterStylesTest.read(u, pool, "wxTableB");
+        return new float[] {a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]};
     }
 
     @Test
@@ -351,7 +351,7 @@ class WeatherPlanTest {
     @Test
     void lockedTypesAreTheTable() throws Exception {
         for (int k = 1; k <= 8; k++) {
-            CustomUniforms u = probe(Map.of("WEATHER_LOCK", String.valueOf(k), "WEATHER_VARIETY", "2"), "");
+            CustomUniforms u = probe(Map.of("WEATHER_LOCK", String.valueOf(k), "WEATHER_VARIETY", "2"), TABLE_PROBE);
             float[] s = scales(u, at(u, 7000, 0f));
             for (int c = 0; c < 7; c++) {
                 assertEquals(TABLE[k - 1][c], s[c], 1e-6f, "type " + k + " column " + c);
@@ -362,7 +362,7 @@ class WeatherPlanTest {
 
     @Test
     void buildingTowersFollowTheHour() throws Exception {
-        CustomUniforms u = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), "");
+        CustomUniforms u = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), TABLE_PROBE);
         assertEquals(1f, scales(u, at(u, 1000, 0f))[1], 1e-6f, "morning");
         assertEquals(1.6f, scales(u, at(u, 9000, 0f))[1], 1e-6f, "afternoon");
         assertEquals(1f, scales(u, at(u, 16000, 0f))[1], 1e-6f, "night");
@@ -370,8 +370,8 @@ class WeatherPlanTest {
 
     @Test
     void mildIsSixTenthsOfFull() throws Exception {
-        CustomUniforms full = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), "");
-        CustomUniforms mild = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "1"), "");
+        CustomUniforms full = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), TABLE_PROBE);
+        CustomUniforms mild = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "1"), TABLE_PROBE);
         float[] f = scales(full, at(full, 7000, 0f));
         float[] m = scales(mild, at(mild, 7000, 0f));
         for (int c = 0; c < 7; c++) {
@@ -381,15 +381,15 @@ class WeatherPlanTest {
 
     @Test
     void domainVarietyIsSeparate() throws Exception {
-        CustomUniforms noClouds = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "CLOUD_VARIETY", "0"), "");
+        CustomUniforms noClouds = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "CLOUD_VARIETY", "0"), TABLE_PROBE);
         float[] a = scales(noClouds, at(noClouds, 7000, 0f));
         assertArrayEquals(new float[] {1, 1, 1, 1, 1}, java.util.Arrays.copyOf(a, 5));
         assertEquals(1.8f, a[5], 1e-6f);
-        CustomUniforms noFog = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "FOG_VARIETY", "0"), "");
+        CustomUniforms noFog = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "FOG_VARIETY", "0"), TABLE_PROBE);
         float[] b = scales(noFog, at(noFog, 7000, 0f));
         assertEquals(0.6f, b[0], 1e-6f);
         assertArrayEquals(new float[] {1, 1, 1}, java.util.Arrays.copyOfRange(b, 5, 8));
-        CustomUniforms strong = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "CLOUD_VARIETY", "2"), "");
+        CustomUniforms strong = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "CLOUD_VARIETY", "2"), TABLE_PROBE);
         assertEquals(1f + 1.4f * (0.6f - 1f), scales(strong, at(strong, 7000, 0f))[0], 1e-6f);
     }
 
