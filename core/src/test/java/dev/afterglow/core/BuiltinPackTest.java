@@ -159,7 +159,8 @@ class BuiltinPackTest {
         assertTrue(page.contains(new PackScreens.Item(PackScreens.Kind.LINK, "CUMULUS_SETTINGS")), "the Cumulus page is reached from it");
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
-            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS")) {
+            "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS", "NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE",
+            "CLEAR_SUN", "NEAR_DISTANCE", "GIANT_SIZE")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -245,7 +246,7 @@ class BuiltinPackTest {
         assertFalse(fromHistory.contains("vec4 behind = cloudsTo("), "not marched again per pixel");
         String deferred1 = compile(Map.of()).deferredPrograms().stream().filter(p -> p.name().equals("deferred1"))
             .findFirst().orElseThrow().fragmentSource();
-        assertTrue(deferred1.contains("mix(color, worldEdgeColor(viewPos / d, open), worldEdgeFade(worldRay))"),
+        assertTrue(deferred1.contains("mix(color, worldEdgeColor(viewPos / d, worldRay / d, open), worldEdgeFade(worldRay))"),
             "the edge of the world fades into the sky as drawn, not the haze's colour");
     }
 
@@ -293,6 +294,83 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cloudMixOptionsAreMoodUniforms() throws Exception {
+        // Near Clouds, Far Clouds, Cloud Day Cycle and Clear Sun move live: they reach the shaders as a uniform.
+        String cumulus = cumulusMarchSource(Map.of());
+        assertTrue(cumulus.contains("agCloudMix"), "the four options as one uniform");
+        assertTrue(cumulus.contains("agCloudMix2"), "how far near reaches and how big the far clouds grow");
+        for (String macro : java.util.List.of("NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE", "CLEAR_SUN", "NEAR_DISTANCE",
+            "GIANT_SIZE")) {
+            assertEquals(1, cumulus.split(macro, -1).length - 1, macro + " is only defined, never used in the code");
+        }
+    }
+
+    /** The compute program that keeps the Cumulus clusters, or null where there is none. */
+    static String clusterPassSource(Map<String, String> options) throws Exception {
+        return compile(options).computePrograms().stream().filter(p -> p.name().equals("shadowcomp3")).findFirst()
+            .map(PackCompiler.ComputeProgram::source).orElse(null);
+    }
+
+    @Test
+    void cumulusKeepsItsClustersWhereImagesAllowIt() throws Exception {
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
+        String pass = clusterPassSource(Map.of("CLOUDS", "4"));
+        assertNotNull(pass, "the pass that keeps the clusters");
+        for (String image : java.util.List.of("cloud_cluster_img", "cloud_cluster_kind_img", "cloud_cluster_now_img")) {
+            assertTrue(pass.contains(image), image + " in the pass");
+            assertTrue(pack.images().images().stream().anyMatch(i -> i.name().equals(image) && !i.clear()),
+                image + " kept, not cleared");
+        }
+    }
+
+    @Test
+    void clustersAreOffWithoutShadowsAndInOtherStyles() throws Exception {
+        assertNull(clusterPassSource(Map.of("CLOUDS", "4", "SHADOWS", "false")), "no shadow pass, no clusters");
+        assertNull(clusterPassSource(Map.of("CLOUDS", "3")), "Blocky keeps none");
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            // The root programs are compiled there too (and never run, with no shadow pass): they must still compile.
+            compile(dimension, Map.of("CLOUDS", "4"));
+        }
+    }
+
+    @Test
+    void cumulusDrawsItsClustersWhereItKeepsThem() throws Exception {
+        String cumulus = cumulusMarchSource(Map.of());
+        assertTrue(cumulus.contains("cloud_cluster_now_sampler"), "the clusters as they are now");
+        assertTrue(cumulus.contains("clusterAt(worldPos.xz, field)"), "the density reads them");
+    }
+
+    @Test
+    void cumulusKeepsTodaysSkyWithoutClusters() throws Exception {
+        // Shadows off: no pass keeps the clusters, so nothing may read their image.
+        PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(pack.images().images().stream().noneMatch(i -> i.name().startsWith("cloud_cluster")), "no images");
+        assertTrue(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("marchClouds("), "still marched");
+    }
+
+    @Test
+    void waterSeesTheSameClusters() throws Exception {
+        String water = compile(Map.of("CLOUDS", "4")).gbufferPrograms().stream()
+            .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
+        assertTrue(water.contains("clusterAt(worldPos.xz, field)"), "reflections show the clouds that are there");
+    }
+
+    @Test
+    void clusterBirthsFollowTheOptionsAndTheDay() throws Exception {
+        String pass = clusterPassSource(Map.of("CLOUDS", "4"));
+        for (String part : java.util.List.of("agCloudMix", "agHumid", "worldTime", "clusterNearShare(", "clusterDayArc(")) {
+            assertTrue(pass.contains(part), part);
+        }
+    }
+
+    @Test
+    void clustersKeepClearOfTheLowSunAndThePlayer() throws Exception {
+        String pass = clusterPassSource(Map.of("CLOUDS", "4"));
+        assertTrue(pass.contains("clusterTimeToNear("), "far clusters end before the wind brings them near");
+        assertTrue(pass.contains("clusterInLowSun("), "none born in front of the low sun");
+    }
+
+    @Test
     void cumulusBakesItsNoiseOnceWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         assertTrue(pack.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp1")), "the bake");
@@ -317,9 +395,9 @@ class BuiltinPackTest {
     @Test
     void theGroundMapIsHeldAndSmoothedByTheNativePass() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2"),
+        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2", "shadowcomp3"),
             pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
-            "shadowcomp3 to 7 are the cloudground pass now");
+            "the old shadowcomp3 to 7 are the cloudground pass now; shadowcomp3 keeps the clusters");
         NativePasses.PassRequest ground = request(pack, "cloudground");
         assertNotNull(ground, pack.nativePasses().warnings().toString());
         assertEquals("cloud_smooth_img", ground.outputImage());
@@ -509,11 +587,58 @@ class BuiltinPackTest {
             assertEquals("cloud_raw_img", march.outputImage(), profile);
             assertEquals(Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
                 "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
-                "smooth", "cloud_smooth_img", "held", "cloud_held_img"), march.inputs(), profile);
+                "smooth", "cloud_smooth_img", "held", "cloud_held_img", "clusters", "cloud_cluster_now_img"), march.inputs(),
+                profile);
             assertNull(pack.passComputePrograms().get("deferred1"), profile + ": deferred1_a and _b are gone");
             assertEquals(java.util.List.of(), pack.nativePasses().warnings(), profile);
             assertTrue(deferred2Source(options).contains("cloudsUpsampled("), profile + ": deferred2 reads the history");
         }
+    }
+
+    @Test
+    void theHighStretchIsGone() throws Exception {
+        // Giants need Cloud Quality 3 or more, which also makes the march adaptive, so a second stretch for the giants'
+        // layer above the low one (only without the adaptive march) could never be compiled. The file is read as
+        // written: a compiled source never holds an #if that cannot be taken.
+        String clouds = java.nio.file.Files.readString(PACK.resolve("shaders/lib/clouds.glsl"));
+        assertFalse(clouds.contains("cumulusLowTop(), cumulusLayerTop()"), "no span for the giants' layer alone");
+        assertFalse(clouds.contains("highFirst"), "one stretch, then none");
+    }
+
+    @Test
+    void cumulusDistanceReachesTheNativeMarch() throws Exception {
+        assertEquals(12000, request(compile(Map.of("CLOUDS", "4")), "cloudmarch").constants().get("DISTANCE"),
+            "the default distance");
+        assertEquals(16000,
+            request(compile(Map.of("CLOUDS", "4", "CUMULUS_DISTANCE", "16000")), "cloudmarch").constants().get("DISTANCE"));
+    }
+
+    @Test
+    void theFarHorizonReachesTheNativeMarch() throws Exception {
+        assertEquals(1, request(compile(Map.of("CLOUDS", "4")), "cloudmarch").constants().get("HORIZON"), "on by default");
+        assertEquals(0, request(compile(Map.of("CLOUDS", "4", "FAR_HORIZON", "false")), "cloudmarch").constants()
+            .get("HORIZON"), "Far Horizon off");
+    }
+
+    @Test
+    void clustersAndHorizonFollowTheirConditions() throws Exception {
+        PackCompiler.CompiledPack cumulus = compile(Map.of("CLOUDS", "4"));
+        assertTrue(cumulus.computePrograms().stream().anyMatch(p -> p.name().equals("shadowcomp3")), "the keeper");
+        for (String image : java.util.List.of("cloud_cluster_img", "cloud_cluster_kind_img", "cloud_cluster_now_img")) {
+            assertTrue(cumulus.images().images().stream().anyMatch(i -> i.name().equals(image)), image);
+        }
+        assertNull(clusterPassSource(Map.of("CLOUDS", "4", "SHADOWS", "false")), "no shadows, no keeper");
+        assertNull(clusterPassSource(Map.of("CLOUDS", "2")), "not for other styles");
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            // The root shadowcomp programs are compiled there too, but shadowcomp runs only after a shadow pass, and
+            // these dimensions have no shadow program: the keeper never runs.
+            assertNull(compile(dimension, Map.of("CLOUDS", "4")).shadowProgram(), dimension);
+        }
+        assertTrue(deferred2Source(Map.of("CLOUDS", "4")).contains("horizonCover("), "the far surface in the overworld");
+        assertFalse(deferred2Source(Map.of("CLOUDS", "4", "FAR_HORIZON", "false")).contains("horizonCover("),
+            "not with Far Horizon off");
+        compile("minecraft:the_nether", Map.of("CLOUDS", "4")).deferredPrograms().forEach(p ->
+            assertFalse(p.fragmentSource().contains("horizonCover("), "no far surface in the Nether: " + p.name()));
     }
 
     @Test
@@ -639,10 +764,156 @@ class BuiltinPackTest {
         assertTrue(deferred2Source(Map.of()).contains("b.x >= 0.0 ? b.x : t.x"), "no clear band just below level");
     }
 
+    /** The source of every program the pack compiles to. */
+    static java.util.List<String> allSources(PackCompiler.CompiledPack pack) {
+        java.util.List<String> sources = new java.util.ArrayList<>();
+        for (java.util.List<PackCompiler.CompiledProgram> programs : java.util.List.of(pack.deferredPrograms(), pack.programs(),
+            pack.preparePrograms(), pack.beginFragmentPrograms(), pack.shadowcompFragmentPrograms())) {
+            programs.forEach(p -> { sources.add(p.vertexSource()); sources.add(p.fragmentSource()); });
+        }
+        pack.gbufferPrograms().forEach(p -> { sources.add(p.vertexSource()); sources.add(p.fragmentSource()); });
+        if (pack.shadowProgram() != null) {
+            sources.add(pack.shadowProgram().vertexSource());
+            sources.add(pack.shadowProgram().fragmentSource());
+        }
+        java.util.List<PackCompiler.ComputeProgram> compute = new java.util.ArrayList<>(pack.computePrograms());
+        compute.addAll(pack.beginPrograms());
+        compute.addAll(pack.setupPrograms());
+        pack.passComputePrograms().values().forEach(compute::addAll);
+        compute.forEach(p -> sources.add(p.source()));
+        sources.removeIf(java.util.Objects::isNull);
+        return sources;
+    }
+
+    static String packFile(String file) throws Exception {
+        return java.nio.file.Files.readString(PACK.resolve("shaders/" + file));
+    }
+
+    static String constant(String source, String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("const float " + name + " = ([0-9.]+);").matcher(source);
+        assertTrue(m.find(), name);
+        return m.group(1);
+    }
+
+    @Test
+    void theFarHorizonIsOnByDefaultAndCompilesOff() throws Exception {
+        PackOptions.Option option = options().options().stream().filter(o -> o.name().equals("FAR_HORIZON")).findFirst()
+            .orElseThrow(() -> new AssertionError("no Far Horizon option"));
+        assertTrue(option.toggle(), "a switch");
+        assertEquals("true", option.defaultValue(), "on by default");
+        assertTrue(deferred2Source(Map.of()).contains("horizonColor("), "drawn on the sky, under the clouds");
+        assertTrue(deferred1Source(Map.of()).contains("horizonColor("), "the land's edge fades to it");
+        for (String source : allSources(compile(Map.of("FAR_HORIZON", "false")))) {
+            assertFalse(source.contains("horizonColor"), "nothing of the far surface when it is off");
+        }
+    }
+
+    @Test
+    void theHorizonSharesTheCloudsPlanet() throws Exception {
+        assertEquals(constant(packFile("lib/clouds/common.glsl"), "CLOUD_EARTH_RADIUS"),
+            constant(packFile("lib/horizon.glsl"), "HORIZON_RADIUS"), "one curve for the clouds and the ground under them");
+    }
+
+    @Test
+    void theNetherAndTheEndHaveNoHorizon() throws Exception {
+        // The water's vertex program is one file for every dimension: it carries the overworld's fog functions, the
+        // surface's among them, and calls none of them. No program that colours a pixel may hold the surface.
+        for (String dimension : java.util.List.of("minecraft:the_nether", "minecraft:the_end")) {
+            for (String source : allSources(compile(dimension, Map.of()))) {
+                boolean vertex = source.contains("gl_Position") && !source.contains("gl_FragData");
+                assertFalse(!vertex && source.contains("horizonColor"), dimension);
+            }
+        }
+    }
+
+    @Test
+    void cumulusSinksBehindTheHorizonAndBlockyDoesNot() throws Exception {
+        // From below the layer, Cumulus rays that go down but pass over the far surface's edge reach the layer.
+        String call = "horizonHit(eyeY, dirY, min(";
+        assertTrue(cumulusMarchSource(Map.of()).contains(call), "Cumulus runs down to the horizon");
+        assertFalse(cumulusMarchSource(Map.of("FAR_HORIZON", "false")).contains(call), "not without the horizon");
+        assertFalse(deferred2Source(Map.of("CLOUDS", "3")).contains(call), "Blocky is cut at the level line as before");
+    }
+
+    @Test
+    void theLowAirIsDeeperOnlyWithTheHorizon() throws Exception {
+        // With a horizon for the bases to end on, the air along level rays is thicker; without one it is as it was.
+        String on = cumulusMarchSource(Map.of());
+        String off = cumulusMarchSource(Map.of("FAR_HORIZON", "false"));
+        assertTrue(on.contains("float low = 1.0 + 5.0 * exp(") && !on.contains("float low = 1.0 + 2.0 * exp("), "deeper low air");
+        assertTrue(off.contains("float low = 1.0 + 2.0 * exp(") && !off.contains("float low = 1.0 + 5.0 * exp("), "today's low air");
+        assertTrue(on.contains("air = horizonColor(viewDir, dir, air)"), "a base meets the surface in its colour");
+        assertTrue(on.contains("d * 0.0003 * agFogDensity"), "the rate along climbing rays is not raised");
+    }
+
+    /** A function's whole text in a compiled source, from the start of its signature. */
+    static String functionBody(String source, String signature) {
+        int from = source.indexOf(signature);
+        assertTrue(from >= 0, signature);
+        return source.substring(from, source.indexOf("\n}\n", from));
+    }
+
+    @Test
+    void shelvesComeOnlyWithGiants() throws Exception {
+        String medium = cumulusMarchSource(Map.of("CLOUD_QUALITY", "2"));
+        assertFalse(medium.contains("cumulusShelf(") || medium.contains("cumulusShelfAt("), "no giants at Medium");
+        for (String quality : java.util.List.of("3", "4")) {
+            String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertTrue(march.contains("float cumulusShelf("), "shelves at Cloud Quality " + quality);
+            assertTrue(functionBody(march, "bool cumulusEmpty(").contains("cumulusShelfAt("),
+                "the march does not leap through a shelf");
+        }
+    }
+
+    @Test
+    void shelvesReadNoMoreNoise() throws Exception {
+        // A shelf is cut from the cluster map and the billows the cloud there has already read.
+        String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", "3"));
+        for (String function : java.util.List.of("float cumulusShelf(", "float cumulusShelfAt(")) {
+            String body = functionBody(march, function);
+            for (String read : java.util.List.of("texture2D(", "texture(", "noisetex", "cumulusBase", "cumulusNoise", "cumulusField(")) {
+                assertFalse(body.contains(read), function + " reads " + read);
+            }
+        }
+    }
+
+    @Test
+    void deepShadeComesOnlyWithGiants() throws Exception {
+        String medium = cumulusMarchSource(Map.of("CLOUD_QUALITY", "2"));
+        assertFalse(medium.contains("cumulusMassToSun("), "no giants at Medium");
+        assertTrue(medium.contains("cloudSkyLight() * mix(0.35, 1.0, v)"), "today's sky light under the clouds");
+        for (String quality : java.util.List.of("3", "4")) {
+            String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertTrue(functionBody(march, "float cloudDepthToSun(")
+                .contains("cumulusMassToSun(worldPos, toSun, last) * CLOUD_LIGHT_FAR_WEIGHT * 0.5"),
+                "a bank shades the bank behind it at Cloud Quality " + quality);
+            assertTrue(functionBody(march, "vec3 cloudLightThrough(").contains("mix(mix(0.35, 0.18, "),
+                "a giant is darker below at Cloud Quality " + quality);
+        }
+        assertFalse(deferred2Source(Map.of("CLOUDS", "3")).contains("cumulusMassToSun("), "Blocky is lit as before");
+    }
+
+    @Test
+    void deepShadeAddsNoDensityReads() throws Exception {
+        // The cloud between a point and the sun beyond the reads' reach comes from the cluster map alone.
+        String body = functionBody(cumulusMarchSource(Map.of("CLOUD_QUALITY", "3")), "float cumulusMassToSun(");
+        for (String read : java.util.List.of("CLOUD_DENSITY", "cumulusDensity", "cumulusBody", "noisetex", "cumulusField(",
+            "cumulusTop(")) {
+            assertFalse(body.contains(read), "reads " + read);
+        }
+        assertTrue(body.contains("clusterAt("), "from the cluster map");
+    }
+
     @Test
     void theMarchStepsFinelyNearTheEye() throws Exception {
         // Steps grow with distance, so the cloud round the eye keeps its shape when flying inside the layer.
         assertTrue(deferred2Source(Map.of()).contains("marchDistance("), "steps spaced by distance");
+    }
+
+    @Test
+    void theBlockyCellsMoveWithTheWind() throws Exception {
+        // The solid shapes have no wear of their own any more; the cells they are built of drift with the wind.
+        assertTrue(deferred2Source(Map.of()).contains("(worldPos.xz + cloudWind()) / BLOCKY_CELL"), "cells drift with the wind");
     }
 
     @Test

@@ -5,6 +5,8 @@
 // Runs only where Cumulus has its noise volume (see shaders.properties).
 // Copied line for line into Afterglow's native cloudmarch pass (march in src/main/passes/cloudmarch/cloudmarch.slang).
 #define CLOUD_MARCHER
+// The values lib/clouds/cumulus.glsl marks precise, as the native pass's copy does.
+#define CUMULUS_PRECISE precise
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 

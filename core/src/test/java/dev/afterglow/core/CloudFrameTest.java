@@ -73,6 +73,29 @@ class CloudFrameTest {
     }
 
     @Test
+    void theClusterOptionsReachTheBlock() {
+        // Near/Far Clouds, Cloud Day Cycle, Clear Sun; Near Distance and Giant Size; the camera biome's dampness.
+        String[] names = {"agCloudMix", "agCloudMix2", "agHumid"};
+        float[] custom = new float[CustomUniforms.SLOTS * 4];
+        Map<String, Integer> slots = new java.util.HashMap<>();
+        for (int n = 0; n < names.length; n++) {
+            for (int c = 0; c < 4; c++) {
+                custom[(20 + n) * 4 + c] = 1f + n * 4 + c;
+            }
+            slots.put(names[n], 20 + n);
+        }
+        ByteBuffer out = buffer(CloudFrame.SIZE);
+        CloudFrame.write(out, UniformLayoutTest.sample(), 640, 360, custom, slots);
+        for (int n = 0; n < names.length; n++) {
+            Integer at = CloudFrame.OFFSETS.get(names[n]);
+            assertNotNull(at, names[n]);
+            for (int c = 0; c < 4; c++) {
+                assertEquals(1f + n * 4 + c, out.getFloat(at + c * 4), names[n] + " component " + c);
+            }
+        }
+    }
+
+    @Test
     void aMissingCustomUniformIsZero() {
         ByteBuffer out = buffer(CloudFrame.SIZE);
         for (int i = 0; i < CloudFrame.SIZE; i++) {

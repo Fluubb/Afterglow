@@ -195,15 +195,6 @@ float worldEdgeFade(vec3 worldRay) {
 }
 
 #if !defined NETHER && !defined END
-// What the edge of the loaded world fades into in direction viewDir (view space): the sky as gbuffers_skybasic draws
-// it there, sun included, so the last land melts into the sky beside it rather than into the haze's colour (darker
-// than the sky in rain, brighter in the golden hour), which would leave its outline. deferred2 then lays the clouds
-// that lie behind it over it (worldEdgeBackdrop). Near black where the air is closed in, as the haze is.
-vec3 worldEdgeColor(vec3 viewDir, float open) {
-    vec3 sky = skyColor(viewDir) * agSkyStrength + sunDiscColor() * sunShape(viewDir);
-    return mix(vec3(0.0006, 0.0007, 0.0009), sky, open);
-}
-
 // How far the haze over land leans toward the clouds behind it (deferred2's cloudsBehindLand): 0 not at all, 1 by
 // the haze's own share again.
 const float CLOUD_BACKDROP_HAZE = 1.0;
@@ -226,17 +217,40 @@ float fogAmount(vec3 viewPos) {
     return fogAmountWorld(viewPos, mat3(gbufferModelViewInverse) * viewPos, length(viewPos));
 }
 
+#ifdef HORIZON
+#include "/lib/horizon.glsl"
+#endif
+
+#if !defined NETHER && !defined END
+// What the edge of the loaded world fades into in direction viewDir (view space; worldDir the same in world space):
+// what is drawn behind it there, so the last land melts into what lies beside it rather than into the haze's colour
+// (darker than the sky in rain, brighter in the golden hour), which would leave its outline. That is the sky as
+// gbuffers_skybasic draws it, sun included, and with the Far Horizon, below that surface's edge, the far surface over
+// it as deferred2 lays it on the sky (lib/horizon.glsl; not from under water, as there). deferred2 then lays the
+// clouds that lie behind the land over it (cloudsBehindLand). Near black where the air is closed in, as the haze is.
+vec3 worldEdgeColor(vec3 viewDir, vec3 worldDir, float open) {
+    vec3 behind = skyColor(viewDir) * agSkyStrength + sunDiscColor() * sunShape(viewDir);
+#ifdef HORIZON
+    float cover = horizonCover(worldDir) * float(isEyeInWater == 0);
+    if (cover > 0.0) {
+        behind = mix(behind, horizonColor(viewDir, worldDir, hazeColorTo(viewDir)), cover);
+    }
+#endif
+    return mix(vec3(0.0006, 0.0007, 0.0009), behind, open);
+}
+#endif
+
 // skyLight (0 to 1) is the surface's own sky light, which says whether the air near it is open to the sky; the
 // two-argument form goes by the eye's alone.
 vec3 applyFog(vec3 color, vec3 viewPos, float skyLight) {
     float d = length(viewPos);
     vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
 #if !defined NETHER && !defined END
-    // The haze and the mist in the air in front, then the fade at the edge of the loaded world into the sky behind.
+    // The haze and the mist in the air in front, then the fade at the edge of the loaded world into what lies behind.
     float open = fogOpen(skyLight);
     color = mix(color, hazeColorTo(viewPos / d, open), clamp(hazeAmountWorld(viewPos, worldRay, d), 0.0, 1.0));
     color = applyDawnMistWorld(color, viewPos, worldRay, d, airSunlight());
-    return mix(color, worldEdgeColor(viewPos / d, open), worldEdgeFade(worldRay));
+    return mix(color, worldEdgeColor(viewPos / d, worldRay / d, open), worldEdgeFade(worldRay));
 #else
     float amount = fogAmountWorld(viewPos, worldRay, d);
     vec3 fog = hazeColorTo(viewPos / d, fogOpen(skyLight));

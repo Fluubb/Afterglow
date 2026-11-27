@@ -99,7 +99,8 @@ class CloudMarchDeviceTest {
         }
 
         static Map<String, Integer> constants(CloudCases.Case c) {
-            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", 4000);
+            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", c.distance(),
+                "HORIZON", c.horizon() ? 1 : 0);
         }
 
         Port(CloudCases.Run run, boolean march, Map<String, Integer> constants, Set<String> leaveOut) throws Exception {
@@ -114,7 +115,7 @@ class CloudMarchDeviceTest {
             for (String name : own) {
                 images.put(name, blank(run.images.get(name), "port " + name));
             }
-            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img")) {
+            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img", "cloud_cluster_now_img")) {
                 outputs.put(name, run.images.get(name));
             }
             outputs.putAll(images);
@@ -148,7 +149,8 @@ class CloudMarchDeviceTest {
             return new dev.afterglow.core.NativePasses.PassRequest("cloudmarch", "cloud_raw_img", constants,
                 Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
                     "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
-                    "smooth", "cloud_smooth_img", "held", "cloud_held_img"), "deferred1");
+                    "smooth", "cloud_smooth_img", "held", "cloud_held_img", "clusters", "cloud_cluster_now_img"),
+                "deferred1");
         }
 
         /** A zeroed image like another (format and size). */
@@ -188,7 +190,7 @@ class CloudMarchDeviceTest {
             NativePass.Values values = new NativePass.Values(run.state.cameraPosition().x(),
                 run.state.cameraPosition().z(), run.state.frameTime(), Map.of(), run.state, run.custom,
                 run.pack.customUniforms().slots());
-            return new NativePass.Context(commands, null, 0, CloudCases.WIDTH, CloudCases.HEIGHT, values, textures);
+            return new NativePass.Context(commands, null, 0, run.view.width(), run.view.height(), values, textures);
         }
 
         /** Runs the pass for the frame the reference has just run. */
@@ -197,7 +199,7 @@ class CloudMarchDeviceTest {
                 vulkan.run(commands -> host.dispatchBefore("deferred1", context(commands), NativePass.Timer.NONE));
                 return;
             }
-            CloudFrame.write(frameBlock.mapped(), run.state, CloudCases.WIDTH, CloudCases.HEIGHT, run.custom,
+            CloudFrame.write(frameBlock.mapped(), run.state, run.view.width(), run.view.height(), run.custom,
                 run.pack.customUniforms().slots());
             frameBlock.flush();
             boolean even = (frame & 1) == 0;
@@ -352,19 +354,20 @@ class CloudMarchDeviceTest {
         }
     }
 
-    @Test
-    void aMissingImageTurnsThePassOff() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"cloud_histd1_img", "cloud_cluster_now_img"})
+    void aMissingImageTurnsThePassOff(String missing) throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");
         try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c); Port port = new Port(run, true)) {
             run.frames(2, CloudCases.Path.STILL, frame -> port.frame(frame));
             assertTrue(port.host.failures().isEmpty(), port.host.failures().toString());
             // The pack's image goes (as when it can no longer be made): the next frame turns the pass off.
-            port.outputs.remove("cloud_histd1_img");
+            port.outputs.remove(missing);
             run.frames(1, CloudCases.Path.STILL, frame -> port.frame(frame));
             assertEquals(List.of(), port.host.running());
             assertEquals(1, port.host.failures().size(), port.host.failures().toString());
             String failure = port.host.failures().get(0);
-            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains("cloud_histd1_img"), failure);
+            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains(missing), failure);
             for (String name : List.of("cloud_raw_img", "cloud_hist0_img", "cloud_hist1_img")) {
                 float[] texels = vulkan.read(port.images.get(name));
                 for (float t : texels) {
@@ -386,6 +389,27 @@ class CloudMarchDeviceTest {
                 assertEquals(List.of("cloudmarch"), second.host.running());
             }
             assertEquals(made, SpirvPasses.modulesMade(), "a preset change makes pipelines, no shader modules");
+        }
+    }
+
+    @Test
+    void aHorizonChangeMakesNoShaderModule() throws Exception {
+        dev.afterglow.core.PassManifest manifest = dev.afterglow.core.PassManifest.parse(
+            new String(ASSETS.read("cloudmarch/march.json"), java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(manifest.constants().stream().anyMatch(k -> k.name().equals("HORIZON")),
+            "the far surface is a specialisation constant of the march: " + manifest.constants());
+        CloudCases.Case c = CloudCases.find("half-medium-noon");
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            try (Port on = new Port(run, true, Port.constants(c), Set.of())) {
+                assertEquals(List.of("cloudmarch"), on.host.running());
+            }
+            int made = SpirvPasses.modulesMade();
+            Map<String, Integer> off = new java.util.HashMap<>(Port.constants(c));
+            off.put("HORIZON", 0);
+            try (Port second = new Port(run, true, off, Set.of())) {
+                assertEquals(List.of("cloudmarch"), second.host.running());
+            }
+            assertEquals(made, SpirvPasses.modulesMade(), "Far Horizon off makes a pipeline, no shader module");
         }
     }
 
@@ -429,5 +453,94 @@ class CloudMarchDeviceTest {
             assertEquals(List.of("cloudmarch is off: the pack's image cloud_raw_img is not there"), host.takeNewFailures());
             assertEquals(List.of(), host.takeNewFailures(), "told once");
         }
+    }
+
+    /**
+     * Not a check: pictures of the clouds to look at, from the GLSL reference and the native pass side by side, for
+     * finding what a picture in the game shows without the game (whose cluster births change with the frame time).
+     * Runs only with AFTERGLOW_CLOUD_VIEWS set to a folder; writes NAME-glsl.png and NAME-native.png there. Each view
+     * is a frame of sky only, the camera looking along +x, over the case's synthetic cluster field (which moves with
+     * the camera: GIANTS has giants about 3 and 5 cells, some 3,800 and 6,400 blocks, ahead). The picture is the
+     * history after the frames, laid over a plain sky colour and eased into 8 bits; NAME-native-raw.png is the native
+     * pass's last march alone. AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,NAME draws only those views.
+     */
+    @Test
+    void rendersViews() throws Exception {
+        String folder = System.getenv("AFTERGLOW_CLOUD_VIEWS");
+        assumeTrue(folder != null && !folder.isEmpty(), "set AFTERGLOW_CLOUD_VIEWS to a folder to render the views");
+        Path out = Path.of(folder);
+        Files.createDirectories(out);
+        String only = System.getenv("AFTERGLOW_CLOUD_VIEWS_ONLY");
+        for (CloudView v : CloudView.all()) {
+            if (only != null && !only.isEmpty() && !java.util.Arrays.asList(only.split(",")).contains(v.name())) {
+                continue;
+            }
+            CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
+                v.field(), v.cameraY());
+            CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c, view, v.options());
+                 Port port = new Port(run, true)) {
+                int[] last = new int[1];
+                run.frames(v.frames(), CloudCases.Path.STILL, frame -> {
+                    port.frame(frame);
+                    last[0] = frame;
+                });
+                String pair = (last[0] & 1) == 0 ? "0" : "1";
+                writeView(out.resolve(v.name() + "-glsl.png"),
+                    vulkan.read(run.images.get("cloud_hist" + pair + "_img")), view);
+                writeView(out.resolve(v.name() + "-native.png"),
+                    vulkan.read(port.images.get("cloud_hist" + pair + "_img")), view);
+                // And the last frame's march alone, before the history builds on it.
+                writeView(out.resolve(v.name() + "-native-raw.png"), vulkan.read(port.images.get("cloud_raw_img")),
+                    view);
+            }
+        }
+    }
+
+    /**
+     * A view rendersViews draws: frame size, pitch (degrees up), field of view (degrees tall), camera height, quality,
+     * time, field, options, frames.
+     */
+    record CloudView(String name, int width, int height, float pitch, float fov, float cameraY, int quality,
+                     int worldTime, CloudCases.ClusterField field, Map<String, String> options, int frames) {
+        static List<CloudView> all() {
+            Map<String, String> giants = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0");
+            Map<String, String> giantsClear = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0");
+            CloudCases.ClusterField far = CloudCases.ClusterField.GIANTS;
+            CloudCases.ClusterField near = CloudCases.ClusterField.GIANT_NEAR;
+            return List.of(
+                new CloudView("giants-ground", 640, 360, 2f, 70f, 66f, 3, 9000, far, giants, 8),
+                new CloudView("giants-ground-fog0", 640, 360, 2f, 70f, 66f, 3, 9000, far, giantsClear, 8),
+                new CloudView("giants-y400", 640, 360, -2f, 70f, 400f, 3, 9000, far, giants, 8),
+                new CloudView("giants-y400-fog0", 640, 360, -2f, 70f, 400f, 3, 9000, far, giantsClear, 8),
+                // The giant two cells ahead, its lower part (from the base up past the lowest eighth) close up.
+                new CloudView("giant-near-base", 640, 360, 6f, 20f, 66f, 3, 9000, near, giants, 8),
+                new CloudView("giant-near-base-fog0", 640, 360, 6f, 20f, 66f, 3, 9000, near, giantsClear, 8),
+                // The giant three cells ahead from above the near towers' tops, level with its lower part.
+                new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8));
+        }
+    }
+
+    /** Writes an rgba history image (premultiplied colour, cover in alpha) over a plain sky, eased into 8 bits. */
+    static void writeView(Path file, float[] rgba, CloudCases.View view) throws java.io.IOException {
+        int w = view.width();
+        int h = view.height();
+        float[] sky = {0.18f, 0.26f, 0.42f};
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(w, h,
+            java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = (y * w + x) * 4;
+                int rgb = 0;
+                for (int k = 0; k < 3; k++) {
+                    float v = rgba[i + k] + sky[k] * (1f - Math.min(Math.max(rgba[i + 3], 0f), 1f));
+                    float mapped = 1f - (float) Math.exp(-Math.max(v, 0f) * 1.5f);
+                    rgb = rgb << 8 | Math.round(Math.min(mapped, 1f) * 255f);
+                }
+                // Texel row 0 is the bottom: the pack works out a texel's direction with y up.
+                image.setRGB(x, h - 1 - y, rgb);
+            }
+        }
+        javax.imageio.ImageIO.write(image, "png", file.toFile());
     }
 }

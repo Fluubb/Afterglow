@@ -1,12 +1,16 @@
 // The march through the Cumulus layer: copied line for line from the built-in pack's lib/clouds/march.glsl, with the
 // defines lib/clouds.glsl gives it for Cumulus (CLOUD_DENSITY cumulusDensity, CLOUD_HEIGHT_IN cumulusHeightIn,
-// sigma 0.3, light reach 2.2, near clear, far fade at CUMULUS_FAR, lightning, afterglow shading, sun by height, two
-// detailed light reads from High up), and cloudsTo from lib/clouds.glsl. Each function names its original, and those
-// files name this copy. CloudMarchDeviceTest runs the pack's GLSL against it.
+// sigma 0.3, light reach 2.2, near clear, the air (CLOUD_AIR), far fade at CUMULUS_FAR, lightning, afterglow shading,
+// sun by height; from High up two detailed light reads, the adaptive march with cumulusEmpty, and for the giants
+// three far light reads of weight 0.12), and cloudsTo from lib/clouds.glsl. Each function names its original, and
+// those files name this copy. CloudMarchDeviceTest runs the pack's GLSL against it.
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.sky;
+import cloudmarch.fog;
+import cloudmarch.horizon;
 import cloudmarch.clouds;
+import cloudmarch.clusters;
 import cloudmarch.cumulus;
 
 // march.glsl CLOUD_STEPS: steps through the layer, by Cloud Quality.
@@ -32,12 +36,6 @@ static int2 cloudPixel = int2(0);
 
 // march.glsl cloudMarchDistance: how far off the clouds the last march found lie.
 static float cloudMarchDistance = 1e6;
-
-// GLSL's mod (OpFMod), which Slang's fmod is not.
-float glslMod(float x, float y)
-{
-    return spirv_asm { result:$$float = OpFMod $x $y };
-}
 
 // march.glsl cloudDither(ivec2)
 float cloudDither(int2 pixel)
@@ -65,6 +63,19 @@ float cloudDepthToSun(float3 worldPos, float3 toSun)
         tau += cumulusDensity(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
+    // CLOUD_LIGHT_FAR_READS 3, CLOUD_LIGHT_FAR_WEIGHT 0.12 (CUMULUS_GIANTS), and CUMULUS_DEEP_SHADE.
+    if (cumulusGiants())
+    {
+        float mass = 0.0;
+        for (int i = 0; i < 3; i++)
+        {
+            float at = last * 2.2;
+            mass += cumulusDensity(worldPos + toSun * at, 0.0, at - last) * (at - last);
+            last = at;
+        }
+        tau += mass * 0.12;
+        tau += cumulusMassToSun(worldPos, toSun, last) * 0.12 * 0.5;
+    }
     return tau * 0.3 * (1.0 + 0.5 * frame.rainStrength);
 }
 
@@ -82,8 +93,10 @@ float3 cloudLightThrough(float3 viewDir, float3 worldPos, float density, float t
     }
     float powder = 1.0 - exp(-2.0 * density * 6.0);
     float3 sun = cloudSunLightAt(max(worldPos.y - cloudAltitude(), 0.0)) * (1.0 - 0.7 * frame.rainStrength);
+    // CUMULUS_DEEP_SHADE: the underside of a giant sees least of the sky.
+    float skyBelow = cumulusGiants() ? lerp(0.35, 0.18, cumulusGiantHere) : 0.35;
     return sun * energy * lerp(1.0, powder, 0.6 * smoothstep(0.0, 0.6, tau)) * 0.9
-        + cloudSkyLight() * lerp(0.35, 1.0, v) * (1.0 - 0.25 * frame.rainStrength)
+        + cloudSkyLight() * lerp(skyBelow, 1.0, v) * (1.0 - 0.25 * frame.rainStrength)
         + sun * 0.015 * (1.0 - v)
         + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2 * (exp(-tau * 0.6) + 0.12)
         + cloudLightning(worldPos)
@@ -103,22 +116,103 @@ float marchDistance(float start, float len, float u)
     return start + len * lerp(u, u * u, curve);
 }
 
-// march.glsl marchClouds()
-float4 marchClouds(float3 viewDir, float3 dir, float2 span, float sceneDistance)
+// march.glsl cloudAir() (CLOUD_AIR)
+float3 cloudAir(float3 premultiplied, float alpha, float3 viewDir, float3 dir, float d)
 {
-    float end = min(span.y, sceneDistance);
-    if (end <= span.x)
+    float low;
+    if (HORIZON)
     {
-        return float4(0.0);
+        low = 1.0 + 5.0 * exp(-abs(dir.y) * 20.0) * exp(-max(frame.cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+    }
+    else
+    {
+        low = 1.0 + 2.0 * exp(-abs(dir.y) * 20.0) * exp(-max(frame.cameraPosition.y - cloudAltitude(), 0.0) / 600.0);
+    }
+    float3 taken = 1.0 - exp(-d * 0.0003 * frame.agFogDensity.x * (1.0 + 6.0 * frame.rainStrength) * low * float3(0.7, 0.9, 1.25));
+    float3 air = lerp(skyColor(viewDir) * frame.agSkyStrength.x, hazeColorTo(viewDir), frame.rainStrength);
+    if (HORIZON)
+    {
+        if (dir.y < 0.0)
+        {
+            air = horizonColor(viewDir, dir, air);
+        }
+    }
+    return premultiplied * (1.0 - taken) + air * alpha * taken;
+}
+
+// march.glsl marchSpan() with CLOUD_ADAPTIVE and CLOUD_EMPTY cumulusEmpty (High and up)
+void marchSpanAdaptive(float3 viewDir, float3 dir, float3 toSun, float2 span, float end, float jitter, inout float T,
+                       inout float3 color, inout float distSum)
+{
+    end = min(span.y, end);
+    if (span.x < 0.0 || end <= span.x || T < 0.02)
+    {
+        return;
+    }
+    float pixel = 3.0 / (frame.gbufferProjection[1][1] * frame.viewHeight);
+    int budget = 5 * cloudSteps();
+    float t = span.x;
+    float guard = -1.0;
+    float stride = max(6.0, t * pixel);
+    t += stride * jitter;
+    for (int i = 0; i < budget && t < end; i++)
+    {
+        float fine = max(6.0, t * pixel) * (1.0 + 5.0 * smoothstep(0.5, 1.0, float(i) / float(budget)));
+        float3 p = onCurvedSky(frame.cameraPosition + dir * t);
+        if (cumulusEmpty(p))
+        {
+            stride = t < guard ? min(max(stride, fine) * 1.4, 4.0 * fine) : min(max(stride, fine) * 2.0, 600.0);
+            t += stride;
+            continue;
+        }
+        if (stride > 4.5 * fine)
+        {
+            guard = t;
+            t -= stride;
+            stride = 4.0 * fine;
+            t += stride;
+            continue;
+        }
+        float density = cumulusDensity(p, cloudDetail(), fine);
+        if (density <= 0.0)
+        {
+            stride = min(max(stride, fine) * 1.4, 4.0 * fine);
+            t += stride;
+            continue;
+        }
+        if (stride > 1.5 * fine)
+        {
+            t -= stride;
+            stride = fine;
+            t += stride * (0.5 + 0.5 * jitter);
+            continue;
+        }
+        float stepT = exp(-0.3 * (1.0 + 0.5 * frame.rainStrength) * density * stride);
+        float3 S = cloudLightAt(viewDir, p, toSun, density);
+        color += T * S * (1.0 - stepT);
+        distSum += t * T * (1.0 - stepT);
+        T *= stepT;
+        if (T < 0.02)
+        {
+            break;
+        }
+        stride = fine;
+        t += stride;
+    }
+}
+
+// march.glsl marchSpan() without CLOUD_ADAPTIVE (Low and Medium)
+void marchSpanEven(float3 viewDir, float3 dir, float3 toSun, float2 span, float end, float jitter, inout float T,
+                   inout float3 color, inout float distSum)
+{
+    end = min(span.y, end);
+    if (span.x < 0.0 || end <= span.x || T < 0.02)
+    {
+        return;
     }
     int n = int(min(2.0 * float(cloudSteps()), max(float(cloudSteps()), (end - span.x) / 24.0)));
     float len = end - span.x;
     float curve = len / max(span.x + len, 1.0);
-    float jitter = cloudDither();
-    float3 toSun = mul((float3x3)frame.gbufferModelViewInverse, normalize(frame.shadowLightPosition));
-    float T = 1.0;
-    float3 color = float3(0.0);
-    float distSum = 0.0;
     for (int i = 0; i < n; i++)
     {
         float u = (float(i) + jitter) / float(n);
@@ -139,6 +233,32 @@ float4 marchClouds(float3 viewDir, float3 dir, float2 span, float sceneDistance)
             }
         }
     }
+}
+
+// march.glsl marchSpan(): CLOUD_ADAPTIVE from Cloud Quality 3 up.
+void marchSpan(float3 viewDir, float3 dir, float3 toSun, float2 span, float end, float jitter, inout float T,
+               inout float3 color, inout float distSum)
+{
+    if (QUALITY >= 3)
+    {
+        marchSpanAdaptive(viewDir, dir, toSun, span, end, jitter, T, color, distSum);
+    }
+    else
+    {
+        marchSpanEven(viewDir, dir, toSun, span, end, jitter, T, color, distSum);
+    }
+}
+
+// march.glsl marchClouds(viewDir, dir, span, after, sceneDistance)
+float4 marchClouds(float3 viewDir, float3 dir, float2 span, float2 after, float sceneDistance)
+{
+    float jitter = cloudDither();
+    float3 toSun = mul((float3x3)frame.gbufferModelViewInverse, normalize(frame.shadowLightPosition));
+    float T = 1.0;
+    float3 color = float3(0.0);
+    float distSum = 0.0;
+    marchSpan(viewDir, dir, toSun, span, sceneDistance, jitter, T, color, distSum);
+    marchSpan(viewDir, dir, toSun, after, sceneDistance, jitter, T, color, distSum);
     float alpha = 1.0 - T;
     if (alpha <= 0.0)
     {
@@ -153,9 +273,8 @@ float4 marchClouds(float3 viewDir, float3 dir, float2 span, float sceneDistance)
     {
         return float4(0.0);
     }
-    float3 seen = cloudHaze(color * frame.agCloudTint.xyz, alpha, viewDir, d);
+    float3 seen = cloudAir(color * frame.agCloudTint.xyz, alpha, viewDir, dir, d);
     seen = lerp(color * frame.agCloudTint.xyz, seen, smoothstep(150.0, 600.0, d));
-    seen = lerp(seen, skyColor(viewDir) * frame.agSkyStrength.x * alpha, 0.7 * smoothstep(0.35 * cumulusFar(), cumulusFar(), d));
     return float4(seen, alpha);
 }
 
@@ -163,10 +282,20 @@ float4 marchClouds(float3 viewDir, float3 dir, float2 span, float sceneDistance)
 float4 cloudsTo(float3 viewDir, float sceneDistance)
 {
     float3 dir = mul((float3x3)frame.gbufferModelViewInverse, viewDir);
-    float2 span = layerSpan(frame.cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
-    if (span.x < 0.0 || span.x > min(sceneDistance, cumulusFar()))
+    float reach = min(sceneDistance, cumulusFar());
+    float2 span;
+    if (QUALITY >= 3)
+    {
+        span = layerSpan(frame.cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
+    }
+    else
+    {
+        span = layerSpan(frame.cameraPosition.y, dir.y, cloudAltitude(), cumulusLowTop());
+    }
+    if (span.x < 0.0 || span.x > reach)
     {
         return float4(0.0);
     }
-    return marchClouds(viewDir, dir, float2(span.x, min(span.y, cumulusFar())), sceneDistance);
+    span.y = min(span.y, cumulusFar());
+    return marchClouds(viewDir, dir, span, float2(-1.0), sceneDistance);
 }

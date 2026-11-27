@@ -102,6 +102,7 @@ public final class CloudMarchPass implements NativePass {
         long noise = view("noise", 129, 129);
         long smooth = view("smooth", PassCatalog.CLOUD_GROUND_SIZE, PassCatalog.CLOUD_GROUND_SIZE);
         long held = view("held", PassCatalog.CLOUD_GROUND_SIZE, PassCatalog.CLOUD_GROUND_SIZE);
+        long clusters = view("clusters", PassCatalog.CLOUD_CLUSTER_SIZE, PassCatalog.CLOUD_CLUSTER_SIZE);
         Descriptor.Sampled depth = context.textures().sampled("depthtex0");
         Descriptor.Sampled noiseTexture = context.textures().sampled("noisetex");
         if (depth == null || noiseTexture == null) {
@@ -129,6 +130,7 @@ public final class CloudMarchPass implements NativePass {
             "noise3d", new Descriptor.Sampled(noise, sampler),
             "ground", new Descriptor.Sampled(smooth, sampler),
             "held", new Descriptor.Sampled(held, sampler),
+            "clusters", new Descriptor.Sampled(clusters, sampler),
             "raw", new Descriptor.Storage(rawView),
             "rawd", new Descriptor.Storage(rawdView)));
         march.dispatch(commands, width, height);
