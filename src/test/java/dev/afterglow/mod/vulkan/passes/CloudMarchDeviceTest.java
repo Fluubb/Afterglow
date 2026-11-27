@@ -723,7 +723,17 @@ class CloudMarchDeviceTest {
                 new CloudView("giant-near-base", 640, 360, 6f, 20f, 66f, 3, 9000, near, giants, 8),
                 new CloudView("giant-near-base-fog0", 640, 360, 6f, 20f, 66f, 3, 9000, near, giantsClear, 8),
                 // The giant three cells ahead from above the near towers' tops, level with its lower part.
-                new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8));
+                new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8),
+                new CloudView("puffs-ground", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0"), 8),
+                new CloudView("puffs-above", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0"), 8),
+                new CloudView("puffs-ground-variety0", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "SIZE_VARIETY", "0.0"), 8),
+                new CloudView("puffs-above-variety0", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "SIZE_VARIETY", "0.0"), 8),
+                new CloudView("puffs-ground-variety2", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "SIZE_VARIETY", "2.0"), 8),
+                new CloudView("puffs-above-variety2", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "SIZE_VARIETY", "2.0"), 8),
+                new CloudView("puffs-ground-puff0", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "0.0"), 8),
+                new CloudView("puffs-above-puff0", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "0.0"), 8),
+                new CloudView("puffs-ground-puff2", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8),
+                new CloudView("puffs-above-puff2", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8));
         }
     }
 
