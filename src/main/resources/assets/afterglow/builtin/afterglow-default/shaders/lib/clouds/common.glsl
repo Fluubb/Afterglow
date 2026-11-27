@@ -71,16 +71,25 @@ float cloudDepth() {
 
 // Where a ray from the eye (at height eyeY, going up by dirY per block) is inside the layer between the shells at
 // heights bottom and top: from x to y along it, (-1, -1) for nowhere. From below, rays going down never reach it
-// (they would meet it only on the far side of the world). The far end stops at 16000 blocks, where the haze has
-// taken everything.
+// (they would meet it only on the far side of the world), but for Cumulus where there is a far surface
+// (lib/horizon.glsl, which lib/fog.glsl includes): there a ray that goes down yet passes over the surface's edge
+// carries on to the layer beyond, where the curve brings it down, so far clouds run on down to the horizon and
+// stand behind it; one that meets the surface meets it before any cloud, and has none. The far end stops at 16000
+// blocks, where the haze has taken everything.
 vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
     vec2 b = shellHits(eyeY, dirY, bottom);
     vec2 t = shellHits(eyeY, dirY, top);
     vec2 span;
     if (eyeY < bottom) {
+#if defined HORIZON && CLOUDS == 4
+        if (b.x < 0.0 || (dirY <= 0.0 && horizonHit(eyeY, dirY, min(HORIZON_SEA, eyeY - 4.0)) >= 0.0)) {
+            return vec2(-1.0);
+        }
+#else
         if (dirY <= 0.0 || b.x < 0.0) {
             return vec2(-1.0);
         }
+#endif
         span = vec2(b.x, t.x);
     } else if (eyeY > top) {
         if (t.x < 0.0) {
@@ -103,7 +112,8 @@ vec2 layerSpan(float eyeY, float dirY, float bottom, float top) {
 // above is how many blocks over the cloud base the light lands: the higher, the more of the sun is still above the
 // horizon there, so the heads of tall clouds keep the sunset's light longest (alpenglow).
 vec3 cloudSunLightAt(float above) {
-    float h = sunHeight() + above * 0.00025;
+    // (No higher than 600 blocks' worth: a giant's head thousands of blocks up is not in full daylight at dusk.)
+    float h = sunHeight() + min(above, 600.0) * 0.00025;
     vec3 sunLight = vec3(1.0, 0.88, 0.72) * agSunTint * agSunStrength * 2.6 * pow(sunTransmittance(h + 0.04), vec3(0.8));
     sunLight *= mix(vec3(1.0), vec3(1.12, 0.9, 0.95), goldenHour());
     return sunLight * smoothstep(-0.05, 0.02, h) + vec3(0.05, 0.06, 0.09) * agMoonStrength * smoothstep(0.04, 0.16, -sunHeight());

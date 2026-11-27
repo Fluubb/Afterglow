@@ -21,6 +21,7 @@ class CloudFrameTest {
     void offsetsMatchTheGeneratedBlock() throws Exception {
         for (String name : new String[] {"passes/cloudmarch/march.json", "passes/cloudmarch/history.json"}) {
             PassManifest manifest = fixture(name);
+            assertTrue(CloudFrame.OFFSETS.containsKey("agWisps"));
             assertEquals(CloudFrame.OFFSETS.size(), manifest.frame().size(), name);
             int end = 0;
             for (PassManifest.Member member : manifest.frame()) {
@@ -70,6 +71,29 @@ class CloudFrameTest {
         assertEquals(1f, out.getFloat(at + 4));
         assertEquals(2f, out.getFloat(at + 8));
         assertEquals(3f, out.getFloat(at + 12));
+    }
+
+    @Test
+    void theClusterOptionsReachTheBlock() {
+        // Near/Far Clouds, Cloud Day Cycle, Clear Sun; Near Distance and Giant Size; the camera biome's dampness.
+        String[] names = {"agCloudMix", "agCloudMix2", "agHumid"};
+        float[] custom = new float[CustomUniforms.SLOTS * 4];
+        Map<String, Integer> slots = new java.util.HashMap<>();
+        for (int n = 0; n < names.length; n++) {
+            for (int c = 0; c < 4; c++) {
+                custom[(20 + n) * 4 + c] = 1f + n * 4 + c;
+            }
+            slots.put(names[n], 20 + n);
+        }
+        ByteBuffer out = buffer(CloudFrame.SIZE);
+        CloudFrame.write(out, UniformLayoutTest.sample(), 640, 360, custom, slots);
+        for (int n = 0; n < names.length; n++) {
+            Integer at = CloudFrame.OFFSETS.get(names[n]);
+            assertNotNull(at, names[n]);
+            for (int c = 0; c < 4; c++) {
+                assertEquals(1f + n * 4 + c, out.getFloat(at + c * 4), names[n] + " component " + c);
+            }
+        }
     }
 
     @Test

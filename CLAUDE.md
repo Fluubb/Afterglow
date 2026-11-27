@@ -67,6 +67,15 @@ Pack survey — everything that stops a pack, without starting the game:
 
 Report: `core/build/pack-survey.txt`. `AFTERGLOW_SURVEY_OPTIONS="NAME=value,..."` applies option overrides.
 
+Cloud views — pictures of the built-in pack's Cumulus from the GLSL reference and the native march side by side,
+without the game (whose cluster births change with the frame time, so builds cannot be compared there):
+
+    AFTERGLOW_CLOUD_VIEWS=/abs/folder ./gradlew test --tests '*CloudMarchDeviceTest.rendersViews*'
+
+Writes `NAME-glsl.png`, `NAME-native.png` (the history) and `NAME-native-raw.png` (one frame's march) for each view
+in `CloudMarchDeviceTest.CloudView.all()`: frames of sky only, over the synthetic cluster field (which moves with the
+camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those.
+
 ## Conventions
 
 - **Be honest about verification.** The project distinguishes "seen in the game", "seen on a software Vulkan
@@ -163,6 +172,10 @@ Unattended screenshots:
   the main pass.
 - `shadowcomp.fsh` (+ numbered) writes `shadowcolor0/1` (`DRAWBUFFERS:0`, `1`, `01`) and may read what it writes
   (sees the previous contents). Not run without a shadow program.
+- The built-in pack's `shadowcomp3.csh` keeps its Cumulus clusters (`lib/clouds/clusters.glsl`: 64x64 cells round
+  the camera, each with a birth and a life) in `cloud_cluster_img` / `_kind_img` and writes `cloud_cluster_now_img`,
+  which the cloud march and the GLSL clouds read. Only with images and the shadow pass (it runs after the shadow
+  pass); unit-tested only.
 - `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
   (images are recreated empty then — Iris runs them once only).
 - Compute: `shadowcomp*.csh` after shadow pass (then Afterglow's own `SHADOW`-stage native passes), `begin*.csh` at frame start, `deferredN_a..z.csh` /
@@ -200,12 +213,13 @@ Unattended screenshots:
   `GLINT`, `EMISSIVE`, `DISSOLVE`, `APPLY_TEXTURE_MATRIX`). They then get tone-mapped as if lit by the pack.
 - A new program kind that would write a colour buffer an older program of the same stage reads is left to the game,
   with a warning.
-- Far land (built-in pack): the edge of the loaded world fades into the sky as `gbuffers_skybasic` draws it
-  (`worldEdgeColor`), not the haze's colour; `deferred2` lays the clouds behind land over that share and leans the
-  haze over land toward them by its share squared (`cloudsBehindLand`, `CLOUD_BACKDROP_HAZE` in `lib/fog.glsl`), so
-  far hills don't stand as cut-outs against the clouds. Only with the eye below the clouds and every cloud on the ray
-  beyond the land. Compiled in every cloud style; the Cumulus march's part runs on llvmpipe in
-  `CloudMarchDeviceTest`. Not seen in the game; GPU cost not measured.
+- Far land (built-in pack): the edge of the loaded world fades into the sky as `gbuffers_skybasic` draws it, and with
+  Far Horizon into the far surface below that surface's edge (`worldEdgeColor`), not the haze's colour; `deferred2`
+  lays the clouds behind land over that share and leans the haze over land toward them by its share squared
+  (`cloudsBehindLand`, `CLOUD_BACKDROP_HAZE` in `lib/fog.glsl`), so far hills don't stand as cut-outs against the
+  clouds. Only with the eye below the clouds and every cloud on the ray beyond the land. Compiled in every cloud
+  style; the Cumulus march's part runs on llvmpipe in `CloudMarchDeviceTest`. Not seen in the game; GPU cost not
+  measured. The fade into the far surface is covered by unit tests of the compiled sources only.
 - While a pack has any translucent program, the game is forced onto classic transparency (setting left alone), so
   translucents blend in draw order.
 
@@ -288,18 +302,21 @@ writes the game's target; without `final` the result is copied. No measured fram
   - `afterglow.pass.cloudmarch=<on>`, `.before=<program>` (the built-in pack: `deferred1`), `.output=` and `.rawd=` (the
     march: 2D rgba16f / r32f, screen-relative at the Cloud Resolution scale 0.25/0.5/1.0), `.hist0=`, `.hist1=`,
     `.histd0=`, `.histd1=` (the history pairs, the same shapes, not cleared), `.noise=` (3D rgba8 129³, not cleared),
-    `.smooth=` (2D r32f 128 128), `.held=` (2D rgba32f 128 128, not cleared), `.resolution=` 1/2/3, `.quality=` 1–4,
-    `.distance=` 1000–8000 (specialisation constants). The built-in pack's Cumulus march and history (were its
-    `deferred1_a`/`deferred1_b`): one pixel of each block marched per frame into the raw images, then built up into
-    hist{frameCounter & 1} from the other pair. A block of land the built-in pack shows the clouds behind (see "Far
-    land" under Geometry and vertex data; `cloudMarchPastLand` in `lib/clouds/temporal.glsl`) is marched on past the
-    land, and the history keeps those clouds' distances beyond it. Overworld only. Its own frame block (`CloudFrame`:
-    everything the GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0`
-    and `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D
-    noise, marched per pixel (`settings.glsl`): when core refuses the request, and when the device cannot make the pass
-    at load (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses` — and says so in
-    chat; this reload is not exercised by any test). A pass that fails while running clears the march and history (no
-    Cumulus) until a reload, and says so in chat.
+    `.smooth=` (2D r32f 128 128), `.held=` (2D rgba32f 128 128, not cleared), `.clusters=` (2D rgba16f 64 64: the
+    Cumulus clusters as they are now, which the pack's `shadowcomp3` writes each frame), `.resolution=` 1/2/3,
+    `.quality=` 1–4, `.distance=` 1000–8000, 12000, 16000 (out of range: 12000), `.horizon=` (`true` or an option:
+    the far surface; the built-in pack's `FAR_HORIZON`; missing: off) (specialisation constants). From quality 3 the
+    march is adaptive and draws the giants, their shelves and deep shade. The built-in pack's Cumulus march and history
+    (were its `deferred1_a`/`deferred1_b`): one pixel of each block marched per frame into the raw images, then built up
+    into hist{frameCounter & 1} from the other pair. A block of land the built-in pack shows the clouds behind (see
+    "Far land" under Geometry and vertex data; `cloudMarchPastLand` in `lib/clouds/temporal.glsl`) is marched on past
+    the land, and the history keeps those clouds' distances beyond it. Overworld only. Its own frame block
+    (`CloudFrame`: everything the GLSL read, custom uniforms whole) is updated in the command buffer each frame; it
+    reads `depthtex0` and `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus
+    falls back to the 2D noise, marched per pixel (`settings.glsl`): when core refuses the request, and when the device
+    cannot make the pass at load (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses`
+    — and says so in chat; this reload is not exercised by any test). A pass that fails while running clears the march
+    and history (no Cumulus) until a reload, and says so in chat.
   - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
     (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
     stays empty.
@@ -321,6 +338,31 @@ writes the game's target; without `final` the result is copied. No measured fram
   `Context.textures`.
 - Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
   screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
+- **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
+  (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
+  the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and
+  `cumulusLightDensity` (march.glsl's `CLOUD_LIGHT_DENSITY`, defaulting to `CLOUD_DENSITY` for Blocky) passes 0, so
+  the light's reads toward the sun carry no wisps. Fibre = the noise volume's wear channel at the billows' cell,
+  stretched ×1/3 along Wind Direction, ×1.5 across. The fray moves the edge, not the density: before the smoothstep,
+  `base += (fibre − 0.5)·0.15·fray`, read only where `|base − threshold| < spread + 0.075·wisps·fade`. `fray =
+  wisps·fade·where`, where = the largest of ragged base (×(1+rain), not under a giant: its base is a flat shelf),
+  sheared storm tops (towers×thunder), downwind side (the upwind read the trailing wear already makes, read once for
+  both) and a thinning cluster (`cluster.y` below about 0); fair-weather heads are not frayed. Lone wisps in clear air
+  under a sparse mask (`noisetex.b` at `/(72·billow)`, amount 0.05), spared the wear; not where the march leaps
+  through air too clear for cloud (`cumulusEmpty`). Wisps fade as reads spread from 0.25 to 0.5 billow (24–48 blocks
+  at Cumulus Size 1). Ported from the Wisps branch onto the giants with Giants' scale (billow 96, puffs 40, towers
+  150); that branch's larger bodies (144), finer grain (80), deeper puffs (56), taller towers (190) and wider warp
+  were left out, as the giants were tuned at today's scale.
+  - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` (5 wisps cases: none, thunder, rain, Full Ultra,
+    giants) within the 0.1 % `DriverTolerance`; density fixture (`src/passfixtures/wisps.slang`, Slang only): Wisps 2 =
+    Wisps 0 at reads a billow apart or more, reads without detail and the light's reads carry no wisps, at Wisps 1
+    ≥10 % of edge points and of points at 0.6–0.95 move by >0.02, lone wisps appear, wisps still show at 0.4 billow,
+    no step on rows under half a block apart, the upwind sign pinned. Checked once when ported, not kept: Wisps 0,
+    the light's reads and far reads at Wisps 2 equal the Cumulus from before, bit for bit. Mutations of the fray reach,
+    the lone mask and the giant-base gate each fail cases. The Wisps branch's tuning was by eye on its 2D-noise preview
+    at its scale; not re-tuned here. Not seen in the game, not on a GPU; GPU time not measured (the fray adds up to two
+    reads per edge step). Open from that branch: Wind Direction's label (`lang/en_us.lang`: "where the wind carries
+    the clouds", 0 = East) disagrees with the shaders, where the clouds drift the other way (Blocky too).
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
@@ -334,6 +376,25 @@ writes the game's target; without `final` the result is copied. No measured fram
   after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a GPU,
   or built on Windows/macOS; GPU time against the old GLSL not measured
   (`docs/superpowers/plans/2026-11-23-afterglow-n1-cloud-march-progress.md`).
+  Since the clusters, giants, shelves, deep shade, the air and the far surface were ported (N2): both sides read a
+  synthetic cluster field (`CloudCases.ClusterField`; the keeper is not under test there), at Cumulus Distance 12000,
+  with cases for no far surface, giants at High and Ultra, 16000 blocks, a camera at y 300 and inside a giant, and a
+  field replaced mid-run. On Mesa 25.2.8 the test passes: 31 of 32 cases are the same to the bit over all eight
+  frames, and `half-medium-noon-no-mountain` has one texel within 0.1 % at frame 3: two light terms a float step
+  apart (Mesa evaluates the sky light's `mix` and the sunlight's chain of multiplies differently in the two modules),
+  which the blue's rounding to 16 bits shows; left to `DriverTolerance`. Mutations of the shelf reach, the far light
+  weight and the horizon's sea level each fail several cases. Also passes on Mesa 26.0.8 (CI), within
+  `DriverTolerance`.
+  The Cumulus warp's coordinate (`cumulusBody`, the shelves' billows) is `precise` on both sides: Mesa regrouped the
+  GLSL's `cumulusTime() * 0.0004` (constant first), one float step off, and llvmpipe's 8-bit filter weight turned
+  that into a 0.33 % distance (`half-medium-thunder`). In `cumulus.glsl` it is the macro `CUMULUS_PRECISE`, empty
+  unless the program defines it (the fragment programs are GLSL 3.30; Afterglow's preprocessor has no `__VERSION__`):
+  only the test's reference `deferred1_a` does.
+  `cumulusField` reads `noisetex` by hand (`cumulusFieldNoise`: four texel reads blended in float), on both sides:
+  llvmpipe returns a filtered read of an 8-bit texture rounded to 8 bits, and `cumulusRegion`'s blend magnified each
+  1/255 step of the field into a vertical wall in the billows, seen as vertical streaks in the light of towers and
+  giants (found with `rendersViews`; gone there on both sides; not re-checked in the game, where the sky came out
+  different).
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
   Windows/macOS. GPU time against the old GLSL programs not measured

@@ -99,7 +99,8 @@ class CloudMarchDeviceTest {
         }
 
         static Map<String, Integer> constants(CloudCases.Case c) {
-            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", 4000);
+            return Map.of("RESOLUTION", c.resolution(), "QUALITY", c.quality(), "DISTANCE", c.distance(),
+                "HORIZON", c.horizon() ? 1 : 0);
         }
 
         Port(CloudCases.Run run, boolean march, Map<String, Integer> constants, Set<String> leaveOut) throws Exception {
@@ -114,7 +115,7 @@ class CloudMarchDeviceTest {
             for (String name : own) {
                 images.put(name, blank(run.images.get(name), "port " + name));
             }
-            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img")) {
+            for (String name : List.of("cloud_noise_img", "cloud_smooth_img", "cloud_held_img", "cloud_cluster_now_img")) {
                 outputs.put(name, run.images.get(name));
             }
             outputs.putAll(images);
@@ -148,7 +149,8 @@ class CloudMarchDeviceTest {
             return new dev.afterglow.core.NativePasses.PassRequest("cloudmarch", "cloud_raw_img", constants,
                 Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img", "hist1", "cloud_hist1_img",
                     "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img", "noise", "cloud_noise_img",
-                    "smooth", "cloud_smooth_img", "held", "cloud_held_img"), "deferred1");
+                    "smooth", "cloud_smooth_img", "held", "cloud_held_img", "clusters", "cloud_cluster_now_img"),
+                "deferred1");
         }
 
         /** A zeroed image like another (format and size). */
@@ -188,7 +190,7 @@ class CloudMarchDeviceTest {
             NativePass.Values values = new NativePass.Values(run.state.cameraPosition().x(),
                 run.state.cameraPosition().z(), run.state.frameTime(), Map.of(), run.state, run.custom,
                 run.pack.customUniforms().slots());
-            return new NativePass.Context(commands, null, 0, CloudCases.WIDTH, CloudCases.HEIGHT, values, textures);
+            return new NativePass.Context(commands, null, 0, run.view.width(), run.view.height(), values, textures);
         }
 
         /** Runs the pass for the frame the reference has just run. */
@@ -197,7 +199,7 @@ class CloudMarchDeviceTest {
                 vulkan.run(commands -> host.dispatchBefore("deferred1", context(commands), NativePass.Timer.NONE));
                 return;
             }
-            CloudFrame.write(frameBlock.mapped(), run.state, CloudCases.WIDTH, CloudCases.HEIGHT, run.custom,
+            CloudFrame.write(frameBlock.mapped(), run.state, run.view.width(), run.view.height(), run.custom,
                 run.pack.customUniforms().slots());
             frameBlock.flush();
             boolean even = (frame & 1) == 0;
@@ -330,6 +332,191 @@ class CloudMarchDeviceTest {
         return CloudCases.all().stream().map(CloudCases.Case::name);
     }
 
+    static final Path FIXTURES = Path.of(System.getProperty("afterglow.passfixtures", "build/passfixtures"));
+    /** The wisps fixture (src/passfixtures/wisps.slang): the native march's cumulusDensity at a grid of points. */
+    static final PassAssets DENSITY = path -> {
+        if (path.equals("index.json")) {
+            return "{\"wisps.density\": [\"\"]}".getBytes();
+        }
+        Path file = FIXTURES.resolve(path);
+        return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
+    };
+    static final int GRID_WIDTH = 128;
+    static final int GRID_HEIGHT = 64;
+
+    /**
+     * cumulusDensity at the fixture's grid for a case's frame with Wisps set to wisps, the reads billows billows plus
+     * blocks blocks apart.
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, float wisps, float billows, float blocks, float detail)
+            throws Exception {
+        return densities(run, out, wisps, billows, blocks, detail, 0f, false, 1f, false);
+    }
+
+    /**
+     * As above, with the wind of later seconds on (the field as it will be then), or, with upwind, the field as it is
+     * now read as far upwind as that wind carries it; with the grid's points zoom times as far apart across the sky (1:
+     * the usual grid); and with light, the density the light's reads toward the sun see (cumulusLightDensity).
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, float wisps, float billows, float blocks, float detail,
+                             float later, boolean upwind, float zoom, boolean light) throws Exception {
+        try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), DENSITY, List.of(), null, null);
+             PassPipeline pipeline = host.pipeline("wisps", "density", Map.of("QUALITY", run.c.quality()), "");
+             PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
+                 true)) {
+            float[] custom = run.pack.customUniforms().evaluate(run.state);
+            custom[run.pack.customUniforms().slots().get("agWisps") * 4] = wisps;
+            CloudFrame.write(block.mapped(), run.state, run.view.width(), run.view.height(), custom,
+                run.pack.customUniforms().slots());
+            block.flush();
+            long linear = host.linearSampler();
+            ByteBuffer push = ByteBuffer.allocateDirect(28).order(ByteOrder.nativeOrder()).putFloat(billows)
+                .putFloat(blocks).putFloat(detail).putFloat(later).putFloat(upwind ? 1f : 0f).putFloat(zoom)
+                .putFloat(light ? 1f : 0f).flip();
+            vulkan.run(commands -> {
+                pipeline.bind(commands, block.buffer(), Map.of(
+                    "densities", new Descriptor.Storage(out.view()),
+                    "noise2d", new Descriptor.Sampled(run.noise.view(), vulkan.repeatSampler()),
+                    "noise3d", new Descriptor.Sampled(run.images.get("cloud_noise_img").view(), linear),
+                    "ground", new Descriptor.Sampled(run.images.get("cloud_smooth_img").view(), linear),
+                    "held", new Descriptor.Sampled(run.images.get("cloud_held_img").view(), linear),
+                    "clusters", new Descriptor.Sampled(run.images.get("cloud_cluster_now_img").view(), linear)));
+                pipeline.push(commands, push);
+                pipeline.dispatch(commands, GRID_WIDTH, GRID_HEIGHT);
+                SpirvPasses.barrier(commands);
+            });
+        }
+        ByteBuffer bytes = vulkan.download(out, 4);
+        float[] values = new float[GRID_WIDTH * GRID_HEIGHT];
+        bytes.asFloatBuffer().get(values);
+        return values;
+    }
+
+    /** The largest difference between neighbours along a row of the grid. */
+    static float steepest(float[] densities) {
+        float most = 0f;
+        for (int y = 0; y < GRID_HEIGHT; y++) {
+            for (int x = 1; x < GRID_WIDTH; x++) {
+                most = Math.max(most, Math.abs(densities[y * GRID_WIDTH + x] - densities[y * GRID_WIDTH + x - 1]));
+            }
+        }
+        return most;
+    }
+
+    /** Fails at the first point where the two differ in any bit. */
+    static void assertSameDensities(String what, float[] expected, float[] actual) {
+        for (int i = 0; i < expected.length; i++) {
+            if (Float.floatToRawIntBits(expected[i]) != Float.floatToRawIntBits(actual[i])) {
+                fail(what + ": point " + i + " (" + i % GRID_WIDTH + ", " + i / GRID_WIDTH + ") is " + actual[i]
+                    + ", not " + expected[i]);
+            }
+        }
+    }
+
+    /**
+     * Wisps fade out as the reads spread (fibreFade): at reads a billow apart or more, Wisps 2 gives exactly Wisps 0's
+     * densities, so a far horizon cannot sparkle with them; at 0.4 billows apart they still show. Reads without detail
+     * and the light's reads toward the sun (cumulusLightDensity, with detail or without) carry no wisps at any Wisps.
+     * Close by at Wisps 1 and 2 they change the cloud: edges fray across their whole width, lone wisps appear where
+     * there was no cloud, and the density stays continuous. (That Wisps 0 is the Cumulus from before the wisps, bit
+     * for bit, was checked once against a copy of the earlier cumulus.slang when they were ported; not kept.)
+     */
+    @Test
+    void wispsFadeWithStepSize() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("wisps-density", 2, 4, 1f, 0f, 6000);
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                for (float billows : new float[] {1f, 3f}) {
+                    assertSameDensities("reads " + billows + " billows apart, Wisps 2 against 0",
+                        densities(run, out, 0f, billows, 0f, 1f), densities(run, out, 2f, billows, 0f, 1f));
+                }
+                float[] none = densities(run, out, 0f, 0f, 1f, 1f);
+                assertSameDensities("reads without detail, Wisps 2 against 0",
+                    densities(run, out, 0f, 0f, 1f, 0f), densities(run, out, 2f, 0f, 1f, 0f));
+                for (float detail : new float[] {1f, 0f}) {
+                    assertSameDensities("the light's reads (detail " + detail + ") at Wisps 2 against the march's at 0",
+                        densities(run, out, 0f, 0f, 1f, detail),
+                        densities(run, out, 2f, 0f, 1f, detail, 0f, false, 1f, true));
+                }
+                float[] strong = densities(run, out, 2f, 0f, 1f, 1f);
+                int frayed = 0;
+                int lone = 0;
+                int cloud = 0;
+                for (int i = 0; i < none.length; i++) {
+                    cloud += none[i] > 0f ? 1 : 0;
+                    frayed += none[i] > 0f && strong[i] != none[i] ? 1 : 0;
+                    lone += none[i] == 0f && strong[i] > 0f ? 1 : 0;
+                }
+                assertTrue(cloud > 0, "the grid meets some cloud");
+                assertTrue(frayed > 0, "Wisps 2 frays some edges (" + cloud + " points of cloud)");
+                assertTrue(lone > 0, "Wisps 2 puts lone wisps in some clear air");
+                // At the default Wisps 1 they show: the fray moves a tenth of the edge points (neither clear nor deep
+                // cloud at Wisps 0) by more than 0.02, and some lone wisps survive the clear air.
+                float[] one = densities(run, out, 1f, 0f, 1f, 1f);
+                int edge = 0;
+                int moved = 0;
+                int inner = 0;
+                int innerMoved = 0;
+                int loneAtOne = 0;
+                for (int i = 0; i < none.length; i++) {
+                    if (none[i] > 0.05f && none[i] < 0.95f) {
+                        edge++;
+                        moved += Math.abs(one[i] - none[i]) > 0.02f ? 1 : 0;
+                    }
+                    if (none[i] > 0.6f && none[i] < 0.95f) {
+                        inner++;
+                        innerMoved += Math.abs(one[i] - none[i]) > 0.02f ? 1 : 0;
+                    }
+                    loneAtOne += none[i] == 0f && one[i] > 0.01f ? 1 : 0;
+                }
+                assertTrue(edge > 20, "the grid meets cloud edges (" + edge + " points)");
+                assertTrue(moved >= 0.1 * edge, "Wisps 1 moves " + moved + " of " + edge + " edge points by more than 0.02");
+                assertTrue(loneAtOne > 0, "Wisps 1 leaves some wisps in clear air");
+                // The fray moves the edge itself (the billows' level the outline is drawn at), so its whole width
+                // frays, the denser side too: not only where the density is under some value, with a step in it there.
+                assertTrue(inner > 20, "the grid meets the denser side of edges (" + inner + " points)");
+                assertTrue(innerMoved >= 0.1 * inner, "Wisps 1 moves " + innerMoved + " of " + inner
+                    + " points of density 0.6 to 0.95 by more than 0.02");
+                // The fibres last until the reads are half a billow apart (they are gone by a whole one, above).
+                float[] apart0 = densities(run, out, 0f, 0.4f, 0f, 1f);
+                float[] apart1 = densities(run, out, 1f, 0.4f, 0f, 1f);
+                int apartMoved = 0;
+                for (int i = 0; i < apart0.length; i++) {
+                    apartMoved += apart1[i] != apart0[i] ? 1 : 0;
+                }
+                assertTrue(apartMoved > 0, "Wisps 1 changes the cloud at reads 0.4 billows apart");
+                // The density stays continuous: on rows of points under half a block apart, no neighbours at Wisps 1
+                // or 2 are further apart than the steepest neighbours at Wisps 0, plus 0.1.
+                float zoom = 0.015625f;
+                float steepest = steepest(densities(run, out, 0f, 0f, 1f, 1f, 0f, false, zoom, false));
+                for (float w : new float[] {1f, 2f}) {
+                    float jump = steepest(densities(run, out, w, 0f, 1f, 1f, 0f, false, zoom, false));
+                    assertTrue(jump <= steepest + 0.1f, "Wisps " + w + ": neighbours " + jump + " apart, Wisps 0's at most "
+                        + steepest);
+                }
+                // The upwind read (where the fray's downwind weight and the wear's trailing side look) points the way
+                // the clouds come from: what lies that way now is what a point shows 50 s later (the shapes only drift
+                // with the wind meanwhile).
+                float[] later = densities(run, out, 0f, 0f, 1f, 0f, 50f, false, 1f, false);
+                float[] upwind = densities(run, out, 0f, 0f, 1f, 0f, 50f, true, 1f, false);
+                int seen = 0;
+                int agree = 0;
+                for (int i = 0; i < later.length; i++) {
+                    if (later[i] > 0f || upwind[i] > 0f) {
+                        seen++;
+                        agree += Math.abs(later[i] - upwind[i]) < 0.02f ? 1 : 0;
+                    }
+                }
+                assertTrue(seen > 100, "the grid meets cloud (" + seen + " points)");
+                assertTrue(agree > 0.95 * seen, "the field upwind now is the field here later: " + agree + " of " + seen
+                    + " points agree");
+            }
+        }
+    }
+
     @Test
     void historyRestartsWhenImagesAreRemade() throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");
@@ -352,19 +539,20 @@ class CloudMarchDeviceTest {
         }
     }
 
-    @Test
-    void aMissingImageTurnsThePassOff() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"cloud_histd1_img", "cloud_cluster_now_img"})
+    void aMissingImageTurnsThePassOff(String missing) throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");
         try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c); Port port = new Port(run, true)) {
             run.frames(2, CloudCases.Path.STILL, frame -> port.frame(frame));
             assertTrue(port.host.failures().isEmpty(), port.host.failures().toString());
             // The pack's image goes (as when it can no longer be made): the next frame turns the pass off.
-            port.outputs.remove("cloud_histd1_img");
+            port.outputs.remove(missing);
             run.frames(1, CloudCases.Path.STILL, frame -> port.frame(frame));
             assertEquals(List.of(), port.host.running());
             assertEquals(1, port.host.failures().size(), port.host.failures().toString());
             String failure = port.host.failures().get(0);
-            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains("cloud_histd1_img"), failure);
+            assertTrue(failure.startsWith("cloudmarch is off") && failure.contains(missing), failure);
             for (String name : List.of("cloud_raw_img", "cloud_hist0_img", "cloud_hist1_img")) {
                 float[] texels = vulkan.read(port.images.get(name));
                 for (float t : texels) {
@@ -386,6 +574,27 @@ class CloudMarchDeviceTest {
                 assertEquals(List.of("cloudmarch"), second.host.running());
             }
             assertEquals(made, SpirvPasses.modulesMade(), "a preset change makes pipelines, no shader modules");
+        }
+    }
+
+    @Test
+    void aHorizonChangeMakesNoShaderModule() throws Exception {
+        dev.afterglow.core.PassManifest manifest = dev.afterglow.core.PassManifest.parse(
+            new String(ASSETS.read("cloudmarch/march.json"), java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(manifest.constants().stream().anyMatch(k -> k.name().equals("HORIZON")),
+            "the far surface is a specialisation constant of the march: " + manifest.constants());
+        CloudCases.Case c = CloudCases.find("half-medium-noon");
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            try (Port on = new Port(run, true, Port.constants(c), Set.of())) {
+                assertEquals(List.of("cloudmarch"), on.host.running());
+            }
+            int made = SpirvPasses.modulesMade();
+            Map<String, Integer> off = new java.util.HashMap<>(Port.constants(c));
+            off.put("HORIZON", 0);
+            try (Port second = new Port(run, true, off, Set.of())) {
+                assertEquals(List.of("cloudmarch"), second.host.running());
+            }
+            assertEquals(made, SpirvPasses.modulesMade(), "Far Horizon off makes a pipeline, no shader module");
         }
     }
 
@@ -429,5 +638,94 @@ class CloudMarchDeviceTest {
             assertEquals(List.of("cloudmarch is off: the pack's image cloud_raw_img is not there"), host.takeNewFailures());
             assertEquals(List.of(), host.takeNewFailures(), "told once");
         }
+    }
+
+    /**
+     * Not a check: pictures of the clouds to look at, from the GLSL reference and the native pass side by side, for
+     * finding what a picture in the game shows without the game (whose cluster births change with the frame time).
+     * Runs only with AFTERGLOW_CLOUD_VIEWS set to a folder; writes NAME-glsl.png and NAME-native.png there. Each view
+     * is a frame of sky only, the camera looking along +x, over the case's synthetic cluster field (which moves with
+     * the camera: GIANTS has giants about 3 and 5 cells, some 3,800 and 6,400 blocks, ahead). The picture is the
+     * history after the frames, laid over a plain sky colour and eased into 8 bits; NAME-native-raw.png is the native
+     * pass's last march alone. AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,NAME draws only those views.
+     */
+    @Test
+    void rendersViews() throws Exception {
+        String folder = System.getenv("AFTERGLOW_CLOUD_VIEWS");
+        assumeTrue(folder != null && !folder.isEmpty(), "set AFTERGLOW_CLOUD_VIEWS to a folder to render the views");
+        Path out = Path.of(folder);
+        Files.createDirectories(out);
+        String only = System.getenv("AFTERGLOW_CLOUD_VIEWS_ONLY");
+        for (CloudView v : CloudView.all()) {
+            if (only != null && !only.isEmpty() && !java.util.Arrays.asList(only.split(",")).contains(v.name())) {
+                continue;
+            }
+            CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
+                v.field(), v.cameraY(), 1f, 0f);
+            CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c, view, v.options());
+                 Port port = new Port(run, true)) {
+                int[] last = new int[1];
+                run.frames(v.frames(), CloudCases.Path.STILL, frame -> {
+                    port.frame(frame);
+                    last[0] = frame;
+                });
+                String pair = (last[0] & 1) == 0 ? "0" : "1";
+                writeView(out.resolve(v.name() + "-glsl.png"),
+                    vulkan.read(run.images.get("cloud_hist" + pair + "_img")), view);
+                writeView(out.resolve(v.name() + "-native.png"),
+                    vulkan.read(port.images.get("cloud_hist" + pair + "_img")), view);
+                // And the last frame's march alone, before the history builds on it.
+                writeView(out.resolve(v.name() + "-native-raw.png"), vulkan.read(port.images.get("cloud_raw_img")),
+                    view);
+            }
+        }
+    }
+
+    /**
+     * A view rendersViews draws: frame size, pitch (degrees up), field of view (degrees tall), camera height, quality,
+     * time, field, options, frames.
+     */
+    record CloudView(String name, int width, int height, float pitch, float fov, float cameraY, int quality,
+                     int worldTime, CloudCases.ClusterField field, Map<String, String> options, int frames) {
+        static List<CloudView> all() {
+            Map<String, String> giants = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0");
+            Map<String, String> giantsClear = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0");
+            CloudCases.ClusterField far = CloudCases.ClusterField.GIANTS;
+            CloudCases.ClusterField near = CloudCases.ClusterField.GIANT_NEAR;
+            return List.of(
+                new CloudView("giants-ground", 640, 360, 2f, 70f, 66f, 3, 9000, far, giants, 8),
+                new CloudView("giants-ground-fog0", 640, 360, 2f, 70f, 66f, 3, 9000, far, giantsClear, 8),
+                new CloudView("giants-y400", 640, 360, -2f, 70f, 400f, 3, 9000, far, giants, 8),
+                new CloudView("giants-y400-fog0", 640, 360, -2f, 70f, 400f, 3, 9000, far, giantsClear, 8),
+                // The giant two cells ahead, its lower part (from the base up past the lowest eighth) close up.
+                new CloudView("giant-near-base", 640, 360, 6f, 20f, 66f, 3, 9000, near, giants, 8),
+                new CloudView("giant-near-base-fog0", 640, 360, 6f, 20f, 66f, 3, 9000, near, giantsClear, 8),
+                // The giant three cells ahead from above the near towers' tops, level with its lower part.
+                new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8));
+        }
+    }
+
+    /** Writes an rgba history image (premultiplied colour, cover in alpha) over a plain sky, eased into 8 bits. */
+    static void writeView(Path file, float[] rgba, CloudCases.View view) throws java.io.IOException {
+        int w = view.width();
+        int h = view.height();
+        float[] sky = {0.18f, 0.26f, 0.42f};
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(w, h,
+            java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = (y * w + x) * 4;
+                int rgb = 0;
+                for (int k = 0; k < 3; k++) {
+                    float v = rgba[i + k] + sky[k] * (1f - Math.min(Math.max(rgba[i + 3], 0f), 1f));
+                    float mapped = 1f - (float) Math.exp(-Math.max(v, 0f) * 1.5f);
+                    rgb = rgb << 8 | Math.round(Math.min(mapped, 1f) * 255f);
+                }
+                // Texel row 0 is the bottom: the pack works out a texel's direction with y up.
+                image.setRGB(x, h - 1 - y, rgb);
+            }
+        }
+        javax.imageio.ImageIO.write(image, "png", file.toFile());
     }
 }

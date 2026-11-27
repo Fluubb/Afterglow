@@ -321,13 +321,16 @@ class NativePassesTest {
         afterglow.pass.cloudmarch.noise=cloud_noise_img
         afterglow.pass.cloudmarch.smooth=cloud_smooth_img
         afterglow.pass.cloudmarch.held=cloud_held_img
+        afterglow.pass.cloudmarch.clusters=cloud_cluster_now_img
         afterglow.pass.cloudmarch.resolution=CLOUD_RESOLUTION
         afterglow.pass.cloudmarch.quality=CLOUD_QUALITY
         afterglow.pass.cloudmarch.distance=CUMULUS_DISTANCE
+        afterglow.pass.cloudmarch.horizon=FAR_HORIZON
         """;
     static final Map<String, String> CLOUD_MARCH_INPUTS = Map.of("rawd", "cloud_rawd_img", "hist0", "cloud_hist0_img",
         "hist1", "cloud_hist1_img", "histd0", "cloud_histd0_img", "histd1", "cloud_histd1_img",
-        "noise", "cloud_noise_img", "smooth", "cloud_smooth_img", "held", "cloud_held_img");
+        "noise", "cloud_noise_img", "smooth", "cloud_smooth_img", "held", "cloud_held_img",
+        "clusters", "cloud_cluster_now_img");
 
     /** The built-in pack's cloud images at a scale (0.25, 0.5 or 1.0 of the screen). */
     static String cloudMarchImages(String scale) {
@@ -340,18 +343,20 @@ class NativePassesTest {
             + "image.cloud_histd1_img = cloud_histd1_sampler red r32f float false true " + s + "\n"
             + "image.cloud_noise_img = cloud_noise_sampler rgba rgba8 unsigned_byte false false 129 129 129\n"
             + "image.cloud_smooth_img = cloud_smooth_sampler red r32f float false false 128 128\n"
-            + "image.cloud_held_img = cloud_held_sampler rgba rgba32f float false false 128 128\n";
+            + "image.cloud_held_img = cloud_held_sampler rgba rgba32f float false false 128 128\n"
+            + "image.cloud_cluster_now_img = cloud_cluster_now_sampler rgba rgba16f half_float false false 64 64\n";
     }
 
     static final Map<String, String> CLOUD_MACROS = Map.of("CLOUD_RESOLUTION", "1", "CLOUD_QUALITY", "3",
-        "CUMULUS_DISTANCE", "6000");
+        "CUMULUS_DISTANCE", "6000", "FAR_HORIZON", "");
 
     @Test
     void cloudMarchIsParsedWithItsInputsConstantsAndProgram() throws PackException {
         NativePasses p = NativePasses.parse(CLOUD_MARCH, CLOUD_MACROS)
             .checkedAgainst(ImageDirectives.parse(cloudMarchImages("0.25")));
         assertEquals(List.of(new NativePasses.PassRequest("cloudmarch", "cloud_raw_img",
-            Map.of("RESOLUTION", 1, "QUALITY", 3, "DISTANCE", 6000), CLOUD_MARCH_INPUTS, "deferred1")), p.passes());
+            Map.of("RESOLUTION", 1, "QUALITY", 3, "DISTANCE", 6000, "HORIZON", 1), CLOUD_MARCH_INPUTS, "deferred1")),
+            p.passes());
         assertEquals(List.of(), p.warnings());
         assertEquals(PassCatalog.Stage.BEFORE_PROGRAM, PassCatalog.stage("cloudmarch"));
     }
@@ -360,9 +365,41 @@ class NativePassesTest {
     void cloudMarchConstantsDefaultWhenOutOfRange() {
         NativePasses p = NativePasses.parse(CLOUD_MARCH, Map.of("CLOUD_RESOLUTION", "5", "CLOUD_QUALITY", "7",
             "CUMULUS_DISTANCE", "5000"));
-        assertEquals(Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 4000), p.passes().get(0).constants());
+        assertEquals(Map.of("RESOLUTION", 2, "QUALITY", 2, "DISTANCE", 12000, "HORIZON", 0), p.passes().get(0).constants());
         assertEquals(3, p.warnings().size(), p.warnings().toString());
         assertTrue(p.warnings().get(1).contains("cloudmarch.quality CLOUD_QUALITY is not one of 1 2 3 4; it is 2"), p.warnings().toString());
+    }
+
+    @Test
+    void cloudMarchReadsTheClusters() {
+        NativePasses p = NativePasses.parse(CLOUD_MARCH.replace("afterglow.pass.cloudmarch.clusters=cloud_cluster_now_img\n",
+            ""), CLOUD_MACROS);
+        assertEquals(List.of(), p.passes());
+        assertEquals(List.of("afterglow.pass.cloudmarch.clusters is missing: it names an image the pass reads; "
+            + "the pass is off"), p.warnings());
+    }
+
+    @Test
+    void cloudMarchClustersMustBeTheKeepersShape() throws PackException {
+        NativePasses p = NativePasses.parse(CLOUD_MARCH, CLOUD_MACROS).checkedAgainst(ImageDirectives.parse(
+            cloudMarchImages("0.25").replace("half_float false false 64 64", "half_float false false 32 32")));
+        assertEquals(List.of(), p.passes());
+        assertTrue(p.warnings().stream().anyMatch(w -> w.contains("clusters") && w.contains("must be a 2D rgba16f image of 64 64")),
+            p.warnings().toString());
+    }
+
+    @Test
+    void cloudMarchHorizonFollowsItsOption() {
+        java.util.function.Function<Map<String, String>, Integer> horizon = macros ->
+            NativePasses.parse(CLOUD_MARCH, macros).passes().get(0).constants().get("HORIZON");
+        assertEquals(1, horizon.apply(CLOUD_MACROS), "Far Horizon on");
+        Map<String, String> off = new java.util.HashMap<>(CLOUD_MACROS);
+        off.remove("FAR_HORIZON");
+        assertEquals(0, horizon.apply(off), "Far Horizon off");
+        assertEquals(1, NativePasses.parse(CLOUD_MARCH.replace("horizon=FAR_HORIZON", "horizon=true"), off).passes()
+            .get(0).constants().get("HORIZON"), "true");
+        assertEquals(0, NativePasses.parse(CLOUD_MARCH.replace("afterglow.pass.cloudmarch.horizon=FAR_HORIZON\n", ""),
+            CLOUD_MACROS).passes().get(0).constants().get("HORIZON"), "no line: no far surface");
     }
 
     @Test

@@ -28,6 +28,18 @@ float3 hazeColorFromSky(float3 viewDir, float open, float3 rawSky)
     return fog;
 }
 
+// fog.glsl hazeColorTo(viewDir, open)
+float3 hazeColorTo(float3 viewDir, float open)
+{
+    return hazeColorFromSky(viewDir, open, skyColor(viewDir));
+}
+
+// fog.glsl hazeColorTo(viewDir)
+float3 hazeColorTo(float3 viewDir)
+{
+    return hazeColorTo(viewDir, fogOpen(-1.0));
+}
+
 // fog.glsl HAZE_BASE, HAZE_HEIGHT, HAZE_FLOOR
 static const float HAZE_BASE = 63.0;
 static const float HAZE_HEIGHT = 56.0;
@@ -73,4 +85,10 @@ float backdropHazeLean(float3 viewPos, float3 worldRay, float d, float edge)
 {
     float haze = clamp(hazeAmountWorld(viewPos, worldRay, d), 0.0, 1.0);
     return (1.0 - edge) * haze * haze * CLOUD_BACKDROP_HAZE;
+}
+
+// fog.glsl fogAmountWorld()
+float fogAmountWorld(float3 viewPos, float3 worldRay, float d)
+{
+    return max(hazeAmountWorld(viewPos, worldRay, d), worldEdgeFade(worldRay));
 }

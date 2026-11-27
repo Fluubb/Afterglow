@@ -8,13 +8,16 @@ uniform sampler2D depthtex0;
 #if CLOUDS >= 2
 #include "/lib/clouds.glsl"
 #endif
+#ifdef HORIZON
+#include "/lib/fog.glsl"
+#endif
 varying vec2 texcoord;
 
 #if CLOUDS >= 2
 // The clouds that lie behind land d blocks away in direction viewDir (view space; worldRay the same in world space),
-// seen through the air that hides it. deferred1 faded land at the edge of the loaded world into the bare sky
-// (worldEdgeColor) and hazed far land toward the haze's colour, so far hills stood as cut-outs of sky or grey against
-// the clouds beside them. Here the clouds behind are laid over that sky as far as the edge fade goes, so the last
+// seen through the air that hides it. deferred1 faded land at the edge of the loaded world into the bare sky, or the
+// far surface below its edge (worldEdgeColor), and hazed far land toward the haze's colour, so far hills stood as
+// cut-outs of sky or grey against the clouds beside them. Here the clouds behind are laid over that sky as far as the edge fade goes, so the last
 // land melts into sky and cloud alike; and the haze in front of land with clouds behind leans toward them, more the
 // thicker it is (backdropHazeLean). Only where the eye is below the clouds and every cloud along the ray lies beyond
 // the land. Cumulus from the history has the clouds behind land where its march went on past it
@@ -38,7 +41,7 @@ vec3 cloudsBehindLand(vec3 color, vec3 viewDir, vec3 worldRay, float d) {
         return color;
     }
     float open = fogOpen(texture2D(colortex1, texcoord).a);
-    color += edge * (behind.rgb - behind.a * worldEdgeColor(viewDir, open));
+    color += edge * (behind.rgb - behind.a * worldEdgeColor(viewDir, worldRay / d, open));
     return color + lean * (behind.rgb - behind.a * hazeColorTo(viewDir, open));
 }
 #endif
@@ -48,6 +51,18 @@ vec3 cloudsBehindLand(vec3 color, vec3 viewDir, vec3 worldRay, float d) {
 /* DRAWBUFFERS:05 */
 void main() {
     vec3 color = texture2D(colortex0, texcoord).rgb;
+#ifdef HORIZON
+    // The far surface (lib/horizon.glsl), on the sky below its edge and under the clouds: it hides the sun, the moon
+    // and the stars as land does. Not from under water, where the sky is seen through the water's surface.
+    if (isEyeInWater == 0 && texture2D(depthtex0, texcoord).r >= 1.0) {
+        vec3 skyDir = normalize((gbufferProjectionInverse * vec4(texcoord * 2.0 - 1.0, 1.0, 1.0)).xyz);
+        vec3 skyWorldDir = mat3(gbufferModelViewInverse) * skyDir;
+        float cover = horizonCover(skyWorldDir);
+        if (cover > 0.0) {
+            color = mix(color, horizonColor(skyDir, skyWorldDir, hazeColorTo(skyDir)), cover);
+        }
+    }
+#endif
 #if CLOUDS >= 2
     float depth = texture2D(depthtex0, texcoord).r;
     if (depth >= 1.0) {
