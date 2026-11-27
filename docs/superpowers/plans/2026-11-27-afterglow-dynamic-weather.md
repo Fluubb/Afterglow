@@ -499,3 +499,17 @@ left (≤ 7), checked by the budget test.
     up). The clusters are random per launch, so these are impressions, not comparisons.
   - Not done: Variety Off against `f3ffd10` in pictures (the pinned uniform bits cover it; clusters differ per launch
     anyway), sunset, any change watched over an hour, OpenGL, a GPU, frame time.
+
+### Stage B (2026-11-27)
+
+- **B1–B3** (`0b0cefb`, `352139d`, `d229c52`): covered by unit tests only (`WeatherMemoryTest`, 13 cases; the A1 pin
+  still holds at Variety 0, rain frames included). `CloudMarchDeviceTest`, `CloudGroundDeviceTest`,
+  `NativePassesDeviceTest` still pass on llvmpipe after B3.
+- **Seen on a software Vulkan device only** (as stage A; Blocky, Fair locked, Variety Full, time frozen at noon):
+  rain for about six minutes, then clear, picture 60 s later (`assets/2026-11-27-weather-stage-b-after-rain.jpg`,
+  beside the stage A Fair picture). The log: the pack reloaded (options applied) while it was already raining, so
+  the memory started wet (moisture 1, dust 0, as designed); 40 s after the rain stopped the haze scale was 0.41
+  against Fair's 0.90, moisture 0.983 and falling. In the picture the sky is still closed in (more cloud than the dry
+  Fair picture) and the far land is a little clearer; the difference in the haze is slight to the eye from 150 blocks
+  up. Not looked at: a dawn after a clear calm night against one after a cloudy windy night, the sky breaking over
+  minutes, rain over an overcast day, anything on a GPU or OpenGL.

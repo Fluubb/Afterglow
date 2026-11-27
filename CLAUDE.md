@@ -266,7 +266,14 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   every scale at exactly 1: all pre-existing uniforms keep the bits pinned in `core/src/test/resources/weather/`.
 - New uniforms: `agWeather` (old, new, blend, haze scale; the Nether and End divide the haze scale back out) and
   `agWeatherFront` (the front, `lib/weather.glsl`: the new coverage reaches the upwind horizon first, ±6000 blocks,
-  in the Cumulus keeper's births and Blocky/Soft coverage; the march's copy is untouched). 52 of 64 slots.
+  in the Cumulus keeper's births and Blocky/Soft coverage; the march's copy is untouched).
+- The air's memory (`agAirMemory`: moisture, warmth, dust, night clearness; `smooth()` ids 230–234, real time, so it
+  works on OpenGL; each starts at its target on load, so a reload during rain starts "wet"). It thins the haze just
+  after rain (unless the dawn is calm after a clear night), thickens it with dust above a mild day's 0.35, sets dawn
+  mist from the night, strengthens shafts after rain, leans coverage toward a fair day's after rain, and grows towers
+  on ground a sunny spell warmed. The game's rain closes the sky over ~1 min (coverage 1.4, less where the type's low
+  deck greys it) and breaks it over minutes with wispier edges; not scaled by variety, left out only at Variety 0.
+  53 of 64 slots.
 - **Status:** covered by unit tests only (`WeatherPlanTest`, `WeatherLogTest`), plus device tests still passing on
   llvmpipe. Seen on a software Vulkan device only: see the plan's Progress section for what was looked at.
 
