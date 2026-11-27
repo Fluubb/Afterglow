@@ -57,14 +57,17 @@ void main() {
     vec2 uv = (vec2(cloudPixel) + cloudJitterOffset()) / cloudScreenSize();
     vec3 viewDir = normalize(viewPosition(uv, 1.0));
     float sceneDistance = depth >= 1.0 ? 1e9 : length(viewPosition(uv, depth));
+    // Land whose share deferred2 shows the clouds behind (far, or deep in haze, with every cloud beyond it): marched
+    // on past it, so the history holds those clouds at their own distances, beyond the land.
+    bool pastLand = depth < 1.0 && cloudMarchPastLand(texel, depth, 0.01);
 
-    vec4 clouds = cloudsTo(viewDir, sceneDistance);
+    vec4 clouds = cloudsTo(viewDir, pastLand ? 1e9 : sceneDistance);
     float d = clouds.a > 0.0 ? cloudMarchDistance : 1e6;
     // Land covering the whole block nearer than where the ray meets the cloud layer: the march saw nothing of the
     // clouds here, which deferred1_b must not take for clear sky.
     vec3 dir = mat3(gbufferModelViewInverse) * viewDir;
     vec2 span = layerSpan(cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
-    if (span.x >= 0.0 && sceneDistance < span.x) {
+    if (span.x >= 0.0 && sceneDistance < span.x && !pastLand) {
         d = -1.0;
     }
 #ifdef CLOUD_GROUND
@@ -77,6 +80,10 @@ void main() {
     bool bandMarched;
     float nearDistance = nearDepth >= 1.0 ? 1e9 : length(viewPosition(uv, nearDepth));
     vec4 band = marchMountainClouds(viewDir, dir, nearDistance, bandD, bandMarched);
+    // The band in front of land the march went past: it alone is kept, as over land not marched past.
+    if (pastLand && band.a > 0.0) {
+        d = -1.0;
+    }
     if (band.a <= 0.0 && bandMarched && d < 0.0) {
         // Read for the band and none found this frame: clear here, not covered, so the history keeps building the
         // band up from the frames that find it instead of hiding the texel.

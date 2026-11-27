@@ -187,12 +187,39 @@ float hazeAmount(vec3 viewPos) {
     return hazeAmountWorld(viewPos, mat3(gbufferModelViewInverse) * viewPos, length(viewPos));
 }
 
+// How far into the fade at the edge of the loaded world what lies along worldRay (world space, from the eye) is, 0
+// to 1. The game loads chunks in a cylinder round the player, so the edge is measured across the ground, and a cliff
+// seen far above or below is not faded as if it were further off.
+float worldEdgeFade(vec3 worldRay) {
+    return smoothstep(far * 0.72, far, length(worldRay.xz));
+}
+
+#if !defined NETHER && !defined END
+// What the edge of the loaded world fades into in direction viewDir (view space): the sky as gbuffers_skybasic draws
+// it there, sun included, so the last land melts into the sky beside it rather than into the haze's colour (darker
+// than the sky in rain, brighter in the golden hour), which would leave its outline. deferred2 then lays the clouds
+// that lie behind it over it (worldEdgeBackdrop). Near black where the air is closed in, as the haze is.
+vec3 worldEdgeColor(vec3 viewDir, float open) {
+    vec3 sky = skyColor(viewDir) * agSkyStrength + sunDiscColor() * sunShape(viewDir);
+    return mix(vec3(0.0006, 0.0007, 0.0009), sky, open);
+}
+
+// How far the haze over land leans toward the clouds behind it (deferred2's cloudsBehindLand): 0 not at all, 1 by
+// the haze's own share again.
+const float CLOUD_BACKDROP_HAZE = 1.0;
+
+// How much the haze in front of land at viewPos (worldRay in world space, d blocks away) leans toward the clouds
+// behind it, beside the edge fade (edge, worldEdgeFade): the haze's share squared, so near land keeps its outline and
+// the shapes behind never show through it. Copied line for line into Afterglow's cloudmarch pass (fog.slang).
+float backdropHazeLean(vec3 viewPos, vec3 worldRay, float d, float edge) {
+    float haze = clamp(hazeAmountWorld(viewPos, worldRay, d), 0.0, 1.0);
+    return (1.0 - edge) * haze * haze * CLOUD_BACKDROP_HAZE;
+}
+#endif
+
 // How much of what lies at viewPos the haze covers, 0 to 1 (the mist laid over it later not counted).
 float fogAmountWorld(vec3 viewPos, vec3 worldRay, float d) {
-    float amount = hazeAmountWorld(viewPos, worldRay, d);
-    // The edge of the loaded world: the game loads chunks in a cylinder round the player, so the edge is measured
-    // across the ground, and a cliff seen far above or below is not faded as if it were further off.
-    return max(amount, smoothstep(far * 0.72, far, length(worldRay.xz)));
+    return max(hazeAmountWorld(viewPos, worldRay, d), worldEdgeFade(worldRay));
 }
 
 float fogAmount(vec3 viewPos) {
@@ -204,12 +231,15 @@ float fogAmount(vec3 viewPos) {
 vec3 applyFog(vec3 color, vec3 viewPos, float skyLight) {
     float d = length(viewPos);
     vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
+#if !defined NETHER && !defined END
+    // The haze and the mist in the air in front, then the fade at the edge of the loaded world into the sky behind.
+    float open = fogOpen(skyLight);
+    color = mix(color, hazeColorTo(viewPos / d, open), clamp(hazeAmountWorld(viewPos, worldRay, d), 0.0, 1.0));
+    color = applyDawnMistWorld(color, viewPos, worldRay, d, airSunlight());
+    return mix(color, worldEdgeColor(viewPos / d, open), worldEdgeFade(worldRay));
+#else
     float amount = fogAmountWorld(viewPos, worldRay, d);
     vec3 fog = hazeColorTo(viewPos / d, fogOpen(skyLight));
-#if !defined NETHER && !defined END
-    color = mix(color, fog, clamp(amount, 0.0, 1.0));
-    return applyDawnMistWorld(color, viewPos, worldRay, d, airSunlight());
-#else
     return mix(color, fog, clamp(amount, 0.0, 1.0));
 #endif
 }

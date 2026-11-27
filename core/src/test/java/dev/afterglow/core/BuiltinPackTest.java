@@ -231,6 +231,25 @@ class BuiltinPackTest {
     }
 
     @Test
+    void farLandFadesIntoTheSkyAndTheCloudsBehindIt() throws Exception {
+        String blocky = deferred2Source(Map.of());
+        assertTrue(blocky.contains("cloudsBehindLand(color, viewDir, worldDir * sceneDist, sceneDist)"),
+            "land below the clouds takes the clouds behind it");
+        assertTrue(blocky.contains("vec4 behind = cloudsTo(viewDir, 1e9)"), "marched past the land");
+        assertTrue(deferred2Source(Map.of("CLOUDS", "2")).contains("cloudsBehindLand("), "Soft too");
+        assertTrue(deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudsBehindLand("),
+            "Cumulus marched per pixel too");
+        String fromHistory = deferred2Source(Map.of("CLOUDS", "4"));
+        assertTrue(fromHistory.contains("vec4 behind = cloudsUpsampledBehind(texcoord, d)"),
+            "Cumulus from the history: where its march went on past the land");
+        assertFalse(fromHistory.contains("vec4 behind = cloudsTo("), "not marched again per pixel");
+        String deferred1 = compile(Map.of()).deferredPrograms().stream().filter(p -> p.name().equals("deferred1"))
+            .findFirst().orElseThrow().fragmentSource();
+        assertTrue(deferred1.contains("mix(color, worldEdgeColor(viewPos / d, open), worldEdgeFade(worldRay))"),
+            "the edge of the world fades into the sky as drawn, not the haze's colour");
+    }
+
+    @Test
     void cloudsCoverWaterAndGlassFartherThanThem() throws Exception {
         assertTrue(compositePassSource("composite2", Map.of()).contains("cloudsTo(normalize(translucentPos), length(translucentPos))"),
             "seen from above, the cloud sheet covers the water and glass under it");

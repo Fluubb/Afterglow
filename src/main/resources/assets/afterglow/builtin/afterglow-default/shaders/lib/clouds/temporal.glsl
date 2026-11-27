@@ -79,6 +79,25 @@ bool cloudHasDistance(float d) {
     return d > 0.0 && d < 1e5;
 }
 
+// Whether the march of a low-resolution texel goes on past the land in its block, whose farthest pixel has depth
+// landDepth (below 1), so that deferred2 can lay the clouds behind the land over the share of it the haze and the
+// edge of the loaded world hide (cloudsBehindLand): where the eye is below the clouds, every cloud along the ray
+// through the middle of the block lies beyond its land, and at least threshold of it would show them. The march asks
+// with 0.01, as deferred2 does, and the history with half that, so the two never disagree about a block the march
+// went past: the history holds its clouds' distances beyond the land instead of in front of it.
+bool cloudMarchPastLand(ivec2 lowTexel, float landDepth, float threshold) {
+    vec4 land = gbufferProjectionInverse * vec4(vec3(cloudLowUv(lowTexel), landDepth) * 2.0 - 1.0, 1.0);
+    vec3 viewPos = land.xyz / land.w;
+    float d = length(viewPos);
+    vec3 worldRay = mat3(gbufferModelViewInverse) * viewPos;
+    if (cameraPosition.y >= cloudAltitude() || worldRay.y <= 0.0
+        || shellHits(cameraPosition.y, worldRay.y / d, cloudAltitude()).x < d) {
+        return false;
+    }
+    float edge = worldEdgeFade(worldRay);
+    return edge + backdropHazeLean(viewPos, worldRay, d, edge) >= threshold;
+}
+
 uniform mat4 gbufferPreviousModelView;
 uniform mat4 gbufferPreviousProjection;
 uniform vec3 previousCameraPosition;
@@ -113,6 +132,31 @@ vec4 cloudsUpsampled(vec2 uv, float sceneDistance) {
         ivec2 t = clamp(base + o, ivec2(0), size - 1);
         float d = even ? texelFetch(cloud_histd0_sampler, t, 0).r : texelFetch(cloud_histd1_sampler, t, 0).r;
         if (d < 0.0 || (cloudHasDistance(d) && d > sceneDistance + 2.0)) {
+            continue;
+        }
+        float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        sum += (even ? texelFetch(cloud_hist0_sampler, t, 0) : texelFetch(cloud_hist1_sampler, t, 0)) * w;
+        weights += w;
+    }
+    return weights > 1e-5 ? sum / weights : vec4(0.0);
+}
+
+// The clouds at a screen position (0 to 1) behind land sceneDistance away, from this frame's history, where the march
+// went on past the land (cloudMarchPastLand): the four texels round it blended as cloudsUpsampled does, leaving out any
+// covered and any whose cloud lies in front of the land.
+vec4 cloudsUpsampledBehind(vec2 uv, float sceneDistance) {
+    bool even = cloudHistoryIndex() == 0;
+    ivec2 size = textureSize(cloud_hist0_sampler, 0);
+    vec2 q = cloudLowCoord(uv);
+    ivec2 base = ivec2(floor(q));
+    vec2 f = q - vec2(base);
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    for (int k = 0; k < 4; k++) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 t = clamp(base + o, ivec2(0), size - 1);
+        float d = even ? texelFetch(cloud_histd0_sampler, t, 0).r : texelFetch(cloud_histd1_sampler, t, 0).r;
+        if (d < 0.0 || (cloudHasDistance(d) && d <= sceneDistance)) {
             continue;
         }
         float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
