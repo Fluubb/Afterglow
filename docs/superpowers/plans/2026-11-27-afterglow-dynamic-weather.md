@@ -473,3 +473,29 @@ left (≤ 7), checked by the budget test.
 ## Progress
 
 (Append per task: commit, what was verified and how, in the project's wording.)
+
+### Stage A (2026-11-27)
+
+- **A1–A5** (`6480414`, `d56c089`, `c7058f8`, `e961937`, `24941ad`): covered by unit tests only (`WeatherPlanTest`,
+  `WeatherLogTest`; `:core:test` 800+ tests green). The bit-for-bit test was mutation-checked (Variety 0 → 0.001 fails
+  at `agCumulus.y`). `CloudMarchDeviceTest` (39), `CloudGroundDeviceTest` (2) and `NativePassesDeviceTest` (17) run on
+  llvmpipe (Mesa 25.2.8) after A4: all pass.
+- **Seen on a software Vulkan device only** (llvmpipe, Mesa 25.2.8, 854x480, Xvfb): a new Creative world made through
+  the menus with `xdotool` (`weather`, seed `afterglow`, not in the repository), one launch per picture with
+  `--quickPlaySingleplayer weather`, `screenshotOptions`, and `screenshotCommand` freezing time and standing on glass
+  at 0 150 0, looking north just below level. Time frozen, so nothing here says anything about changes over hours.
+  - The `weatherLog` line prints in the game (`weather day=0 time=7000 old=Clear new=Fair blend=1.000 fog=0.940`: at
+    Mild, Fair's haze 0.9 → 0.94 as designed).
+  - Blocky (the default cloud style), noon, Variety Full, Lock 1–8 and Variety Off
+    (`assets/2026-11-27-weather-stage-a-types.jpg`): **the eight types are not recognisable at a glance.** Clear has
+    somewhat fewer cells, Unsettled and Building somewhat more, Hazy a little more haze; Grey sheet and Low overcast
+    look like Fair. Expected in part (their character is the high sheet and low deck of stages C and D, and Blocky
+    reads only Cloud Coverage of the cloud columns), but Blocky's response to coverage (threshold moves 0.2 per unit)
+    is too weak for the table's range. Not tuned here: tuning was left to the game, and widening Blocky's response
+    changes what Cloud Coverage means for every Blocky user. To decide before stage C.
+  - Cumulus (`CLOUDS=4`), Off / Clear / Hazy at noon, Building at 15:00 (`assets/2026-11-27-weather-stage-a-cumulus.jpg`):
+    Clear is plainly a clear day (a few small far puffs against today's banks and a tower); Building shows a full
+    band; **Hazy looks much like Clear** (coverage 0.6 reads as few clouds and haze 1.8 barely shows from 150 blocks
+    up). The clusters are random per launch, so these are impressions, not comparisons.
+  - Not done: Variety Off against `f3ffd10` in pictures (the pinned uniform bits cover it; clusters differ per launch
+    anyway), sunset, any change watched over an hour, OpenGL, a GPU, frame time.
