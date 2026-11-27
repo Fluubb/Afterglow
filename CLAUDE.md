@@ -335,8 +335,8 @@ writes the game's target; without `final` the result is copied. No measured fram
     Wisps 2 = the massive-only copy, bit for bit; at Wisps 1, ≥10 % of edge points and of points at density 0.6–0.95
     move by >0.02, some clear air gains cloud, wisps still show at reads 0.4 grain apart; no step on rows 0.45 blocks
     apart; the upwind sign pinned. Seen in the offline preview (`tools/cloud-preview`, 2D-noise path only; the game
-    reads the 3D volume): Wisps 0 as before; Wisps 1 softens and frays edges and lays faint wind-drawn veils near
-    overhead, but shows no distinct strands; Wisps 2 stronger, still clearly cumulus. Fray reach, floor and lone amount
+    reads the 3D volume): Wisps 0 as before; Wisps 1 softens and frays edges and lays broad, soft, half-clear
+    wind-drawn veils (strongest looking up; dawn washes brighter, with some banding), but shows no distinct strands; Wisps 2 stronger, still clearly cumulus. Fray reach, floor and lone amount
     were tuned by eye on that montage (four tries; the plan records them). Not seen in the game, not on a GPU; GPU time
     not measured. Open gates: `docs/superpowers/plans/2026-11-26-afterglow-cumulus-massive-wisps-progress.md`.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old

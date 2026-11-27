@@ -36,8 +36,9 @@ half the grain's frequency, lone 0.1) filled the sky with smeared bright sheets 
 | 3 | 0.15 | 0.0 | 0.05 | grain | sheets fainter, see-through: they are the lone wisps seen close by. Kept |
 | 4 | 0.25 | 0.1 | 0.05 | grain | like 3 with somewhat softer, brighter edges and a more washed dawn |
 
-Still off (said plainly): Wisps 1 softens and frays edges and lays faint wind-drawn veils near overhead, but shows no
-distinct strands; close-up lone wisps read as faint smooth sheets, not fibres. Wisps 2 is stronger and still clearly
+Still off (said plainly): Wisps 1 softens and frays edges and lays broad, soft, half-clear wind-drawn veils (over
+about half of the 40-degree-up tile; dawn washes brighter with some contour banding; rain/thunder get bright patches
+top-left), but shows no distinct strands; close-up lone wisps read as faint smooth sheets, not fibres. Wisps 2 is stronger and still clearly
 cumulus. Wisps 0 is unchanged.
 
 ## Verified, and how

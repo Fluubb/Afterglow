@@ -97,7 +97,7 @@ the offline montage, history in the progress file):
   light's reads now use `CLOUD_LIGHT_DENSITY` (march.glsl, default `CLOUD_DENSITY`), which Cumulus defines as
   `cumulusLightDensity` = `cumulusShape(..., wisps 0)`; `cumulusDensity` = `cumulusShape(..., agWisps.x * detail)`.
 - R4: `fibreFade = 1 - smoothstep(0.25, 0.5, stepSize / grain)` (wisps last twice as far); the fibre stays read at
-  the grain (a half-frequency read was tried and smeared into sheets).
+  the grain (a half-frequency read was tried alongside stronger lone wisps and the result smeared into sheets; the tuning tries suggest the lone wisps caused most of it, so the half-frequency fibre was not judged on its own).
 
 Out of scope (say so if asked): a high cirrus layer (needs its own layer above `cumulusLayerTop`), wisps in Blocky,
 changing the noise bake.

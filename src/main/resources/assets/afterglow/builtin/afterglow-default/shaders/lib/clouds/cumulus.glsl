@@ -325,9 +325,9 @@ float cumulusShape(vec3 worldPos, float detail, float stepSize, float wisps) {
         }
         base += bumps * detail;
     }
-    // Wisps (only for reads with detail), given way as the reads spread from a quarter to half of the grain apart (20
-    // to 40 blocks at Cumulus Size 1), so a far horizon does not sparkle with them: frayed edges where clouds tear, fibres moving the edge in and out as the
-    // bumps do, so the frayed edge stays as soft as any other. They reach 0.075 of the billows' range either way at
+    // Wisps (only for reads with detail): frayed edges where clouds tear, the fibres moving the edge in and out as the
+    // bumps do, so the frayed edge stays as soft as any other. They give way as the reads spread from a quarter to half
+    // of the grain apart (20 to 40 blocks at Cumulus Size 1), so a far horizon does not sparkle with them. They reach 0.075 of the billows' range either way at
     // most, so they are read only where the edge is within that.
     float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / grain);
     if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade) {
