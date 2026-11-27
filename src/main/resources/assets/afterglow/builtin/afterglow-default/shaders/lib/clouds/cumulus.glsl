@@ -80,11 +80,19 @@ float cumulusTowers(vec2 xz) {
 
 // The local cloud top above the base, in blocks: puffs 56 deep (Cloud Thickness, agClouds.w), towers up to 190
 // (Tower Height, agCumulus.z), half as tall again in a thunderstorm. A noise a few clouds wide, drifting with them,
-// raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling.
-float cumulusTop(float towers, vec2 xz) {
+// raises or lowers it by up to 15% (vary, that noise's read: cumulusTopVary), so neighbouring clouds don't share one
+// ceiling.
+float cumulusTopVary(vec2 xz) {
+    return texture2D(noisetex, (xz + cloudWind()) / (2250.0 * agCumulus.x)).g;
+}
+
+float cumulusTopFrom(float towers, float vary) {
     float top = mix(56.0 * agClouds.w, 190.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength), towers);
-    float vary = texture2D(noisetex, (xz + cloudWind()) / (2250.0 * agCumulus.x)).g;
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
+}
+
+float cumulusTop(float towers, vec2 xz) {
+    return cumulusTopFrom(towers, cumulusTopVary(xz));
 }
 
 // The top of the tallest tower there can be, for the layer the march goes through (the most cumulusTop raises it).
@@ -246,14 +254,16 @@ vec3 cloudLightning(vec3 worldPos) {
 // How much cloud there is at a point of the world: 0 in clear air, 1 deep in a cloud. detail (0..1) wears the edges
 // into billows. stepSize is how far apart the reads round this one are, in blocks: noise finer than that would be
 // hit or missed from one read to the next (bands when turning), so each part of the shape gives way to its average
-// as the reads spread past it, the wear first, then the puffs, then the towers.
-float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
+// as the reads spread past it, the wear first, then the puffs, then the towers. wisps is how much the edges fray and
+// lone wisps lie in clear air (cumulusDensity gives Wisps there; the light's reads toward the sun none).
+float cumulusShape(vec3 worldPos, float detail, float stepSize, float wisps) {
     vec3 field = cumulusField(worldPos.xz);
     // In the mountains the morning's stable air holds the clouds back, and the afternoon's warmth builds them up.
     float mountain = clamp(agMountainRange, 0.0, 1.0);
     float building = mountain * mountainAfternoon();
     float towers = clamp(field.x + 0.35 * building, 0.0, 1.0);
-    float h = (worldPos.y - cloudAltitude()) / cumulusTop(towers, worldPos.xz);
+    float vary = cumulusTopVary(worldPos.xz);
+    float h = (worldPos.y - cloudAltitude()) / cumulusTopFrom(towers, vary);
     if (h < 0.0 || h > 1.0) {
         return 0.0;
     }
@@ -315,34 +325,36 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         }
         base += bumps * detail;
     }
-    float density = smoothstep(threshold - spread, threshold + spread, base);
-    // Thinned away over the top fifth of the local top, so even the densest billows round off before it instead of
-    // being cut flat there.
-    density *= 1.0 - smoothstep(0.8, 1.0, h);
-    // Wisps (agWisps.x), only for reads with detail (not the light's toward the sun) and given way as the reads spread
-    // past a quarter to half of the grain, as the finest wear does, so a far horizon does not sparkle with them.
-    float wisps = agWisps.x * detail;
-    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / (0.5 * grain));
-    if (wisps * fibreFade > 0.0 && density > 0.0 && density < 0.6) {
-        // Frayed edges where clouds tear: ragged bases (more in rain), the sheared tops of storm towers, the downwind
-        // side (where the billows a half body upwind are denser than here), and dying puffs where the sky is
-        // clearing. The rounded heads of fair-weather puffs (mid-height, upwind side, full sky) keep their shape.
+    // Wisps (only for reads with detail), given way as the reads spread from a quarter to half of the grain apart (20
+    // to 40 blocks at Cumulus Size 1), so a far horizon does not sparkle with them: frayed edges where clouds tear, fibres moving the edge in and out as the
+    // bumps do, so the frayed edge stays as soft as any other. They reach 0.075 of the billows' range either way at
+    // most, so they are read only where the edge is within that.
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / grain);
+    if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade) {
+        // Ragged bases (more in rain), the sheared tops of storm towers, the downwind side (where the billows a half
+        // body upwind are denser than here), and dying puffs where the sky is clearing. The rounded heads of
+        // fair-weather puffs (mid-height, upwind side, full sky) are not frayed at all, so they keep their shape.
         float upwind = mix(cumulusBase((p + cumulusUpwind() * 0.5 * body) / body, region), 0.5, puffFade);
         float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + rainStrength),
                               smoothstep(0.7, 0.95, h) * towers * thunderStrength),
                           max(clamp((upwind - billows) * 8.0, 0.0, 1.0), 1.0 - smoothstep(-0.2, 0.1, field.y)));
-        float fray = wisps * fibreFade * (0.25 + 0.75 * min(where, 1.0));
-        density = clamp(density + (cumulusFibre(q, region) - 0.5) * 1.2 * fray, 0.0, 1.0);
-    } else if (wisps * fibreFade > 0.0 && density <= 0.0) {
+        float fray = wisps * fibreFade * min(where, 1.0);
+        base += (cumulusFibre(q, region) - 0.5) * 0.15 * fray;
+    }
+    float density = smoothstep(threshold - spread, threshold + spread, base);
+    // Thinned away over the top fifth of the local top, so even the densest billows round off before it instead of
+    // being cut flat there.
+    density *= 1.0 - smoothstep(0.8, 1.0, h);
+    float lone = 0.0;
+    if (wisps * fibreFade > 0.0 && density <= 0.0) {
         // Lone wisps in clear air, in sparse patches a few clouds apart, low in the layer: up to 0.6 of a puff's top,
         // thickest half way up that band.
-        float hp = (worldPos.y - cloudAltitude()) / cumulusTop(0.0, worldPos.xz);
+        float hp = (worldPos.y - cloudAltitude()) / cumulusTopFrom(0.0, vary);
         if (hp < 0.6) {
             float mask = smoothstep(0.62, 0.78, texture2D(noisetex, (worldPos.xz + cloudWind()) / (48.0 * body)).b);
             if (mask > 0.0) {
                 float profile = sin(3.14159265 * clamp(hp * 1.6666666, 0.0, 1.0));
-                float lone = 0.1 * wisps * fibreFade * mask * profile
-                    * smoothstep(0.55, 0.75, cumulusFibre(q, region));
+                lone = 0.05 * wisps * fibreFade * mask * profile * smoothstep(0.55, 0.75, cumulusFibre(q, region));
                 density = max(density, lone);
             }
         }
@@ -354,7 +366,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // The gap round the ground frays with the billows.
     density *= cloudWrap(worldPos, 16.0 * clamp(billows - 0.5, -0.25, 0.25));
 #endif
-    if (density <= 0.0 || detail <= 0.0) {
+    // A lone wisp is all edge already: the wear below would only take it away.
+    if (density <= 0.0 || detail <= 0.0 || lone > 0.0) {
         return density;
     }
     if (!read) {
@@ -367,5 +380,16 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / grain));
     float wear = w * 0.43 * detail * mix(1.0, 0.3, h);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
+}
+
+// The density the march's reads see: with the Wisps option's wisps where they have detail.
+float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
+    return cumulusShape(worldPos, detail, stepSize, agWisps.x * detail);
+}
+
+// The density the light's reads toward the sun see: the same shape without wisps, so wisps neither shade the cloud
+// nor cost the light anything; a wisp is lit as thin cloud is.
+float cumulusLightDensity(vec3 worldPos, float detail, float stepSize) {
+    return cumulusShape(worldPos, detail, stepSize, 0.0);
 }
 #endif

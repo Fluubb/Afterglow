@@ -1,8 +1,8 @@
 // The march through the Cumulus layer: copied line for line from the built-in pack's lib/clouds/march.glsl, with the
-// defines lib/clouds.glsl gives it for Cumulus (CLOUD_DENSITY cumulusDensity, CLOUD_HEIGHT_IN cumulusHeightIn,
-// sigma 0.3, light reach 2.2, near clear, far fade at CUMULUS_FAR, lightning, afterglow shading, sun by height, two
-// detailed light reads from High up), and cloudsTo from lib/clouds.glsl. Each function names its original, and those
-// files name this copy. CloudMarchDeviceTest runs the pack's GLSL against it.
+// defines lib/clouds.glsl gives it for Cumulus (CLOUD_DENSITY cumulusDensity, CLOUD_LIGHT_DENSITY cumulusLightDensity,
+// CLOUD_HEIGHT_IN cumulusHeightIn, sigma 0.3, light reach 2.2, near clear, far fade at CUMULUS_FAR, lightning,
+// afterglow shading, sun by height, two detailed light reads from High up), and cloudsTo from lib/clouds.glsl. Each
+// function names its original, and those files name this copy. CloudMarchDeviceTest runs the pack's GLSL against it.
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.sky;
@@ -62,7 +62,7 @@ float cloudDepthToSun(float3 worldPos, float3 toSun)
     {
         float at = AT[i] * 2.2;
         float detail = QUALITY >= 3 ? (i < 2 ? cloudDetail() : 0.0) : 0.0;
-        tau += cumulusDensity(worldPos + toSun * at, detail, at - last) * (at - last);
+        tau += cumulusLightDensity(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
     return tau * 0.3 * (1.0 + 0.5 * frame.rainStrength);

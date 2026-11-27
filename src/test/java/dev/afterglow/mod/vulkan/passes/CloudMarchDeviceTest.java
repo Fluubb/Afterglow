@@ -357,6 +357,15 @@ class CloudMarchDeviceTest {
      */
     static float[] densities(CloudCases.Run run, PassImage out, String built, float wisps, float grains, float blocks,
                              float detail, float later, boolean upwind) throws Exception {
+        return densities(run, out, built, wisps, grains, blocks, detail, later, upwind, 1f, false);
+    }
+
+    /**
+     * As above, with the grid's points zoom times as far apart across the sky (1: the usual grid), and with light the
+     * density the light's reads toward the sun see (cumulusLightDensity, the base build only).
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, String built, float wisps, float grains, float blocks,
+                             float detail, float later, boolean upwind, float zoom, boolean light) throws Exception {
         try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), DENSITY, List.of(), null, null);
              PassPipeline pipeline = host.pipeline("wisps", "density", Map.of("QUALITY", run.c.quality()), built);
              PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
@@ -368,8 +377,8 @@ class CloudMarchDeviceTest {
                 run.pack.customUniforms().slots());
             block.flush();
             long linear = host.linearSampler();
-            ByteBuffer push = ByteBuffer.allocateDirect(20).order(ByteOrder.nativeOrder()).putFloat(grains).putFloat(blocks)
-                .putFloat(detail).putFloat(later).putFloat(upwind ? 1f : 0f).flip();
+            ByteBuffer push = ByteBuffer.allocateDirect(28).order(ByteOrder.nativeOrder()).putFloat(grains).putFloat(blocks)
+                .putFloat(detail).putFloat(later).putFloat(upwind ? 1f : 0f).putFloat(zoom).putFloat(light ? 1f : 0f).flip();
             vulkan.run(commands -> {
                 pipeline.bind(commands, block.buffer(), Map.of(
                     "densities", new Descriptor.Storage(out.view()),
@@ -387,6 +396,17 @@ class CloudMarchDeviceTest {
         return values;
     }
 
+    /** The largest difference between neighbours along a row of the grid. */
+    static float steepest(float[] densities) {
+        float most = 0f;
+        for (int y = 0; y < GRID_HEIGHT; y++) {
+            for (int x = 1; x < GRID_WIDTH; x++) {
+                most = Math.max(most, Math.abs(densities[y * GRID_WIDTH + x] - densities[y * GRID_WIDTH + x - 1]));
+            }
+        }
+        return most;
+    }
+
     /** Fails at the first point where the two differ in any bit. */
     static void assertSameDensities(String what, float[] expected, float[] actual) {
         for (int i = 0; i < expected.length; i++) {
@@ -399,10 +419,11 @@ class CloudMarchDeviceTest {
 
     /**
      * Wisps fade out as the reads spread (fibreFade): at reads a grain apart or more, Wisps 2 gives exactly Wisps 0's
-     * densities, so a far horizon cannot sparkle with them. And Wisps 0 changes nothing: close by (reads a block
-     * apart) its densities are those of the Cumulus from before the wisps (src/passfixtures/cumulus-massive.slang),
-     * as are the light's reads (detail 0) at any Wisps. Close by with Wisps 2 they do change: edges fray, and lone
-     * wisps appear where there was no cloud.
+     * densities, so a far horizon cannot sparkle with them; at 0.4 grains apart they still show. And Wisps 0 changes
+     * nothing: close by (reads a block apart) its densities are those of the Cumulus from before the wisps
+     * (src/passfixtures/cumulus-massive.slang), as are reads without detail and the light's reads toward the sun
+     * (cumulusLightDensity, with detail or without) at any Wisps. Close by at Wisps 1 and 2 they do change: edges fray
+     * across their whole width, lone wisps appear where there was no cloud, and the density stays continuous.
      */
     @Test
     void wispsFadeWithStepSize() throws Exception {
@@ -419,7 +440,7 @@ class CloudMarchDeviceTest {
                 float[] massive = densities(run, out, "massive", 0f, 0f, 1f, 1f);
                 float[] none = densities(run, out, "", 0f, 0f, 1f, 1f);
                 assertSameDensities("Wisps 0 against the Cumulus before wisps", massive, none);
-                assertSameDensities("the light's reads (detail 0) at Wisps 2 against the Cumulus before wisps",
+                assertSameDensities("reads without detail at Wisps 2 against the Cumulus before wisps",
                     densities(run, out, "massive", 0f, 0f, 1f, 0f), densities(run, out, "", 2f, 0f, 1f, 0f));
                 float[] strong = densities(run, out, "", 2f, 0f, 1f, 1f);
                 int frayed = 0;
@@ -427,12 +448,67 @@ class CloudMarchDeviceTest {
                 int cloud = 0;
                 for (int i = 0; i < none.length; i++) {
                     cloud += none[i] > 0f ? 1 : 0;
-                    frayed += none[i] > 0f && none[i] < 0.6f && strong[i] != none[i] ? 1 : 0;
+                    frayed += none[i] > 0f && strong[i] != none[i] ? 1 : 0;
                     lone += none[i] == 0f && strong[i] > 0f ? 1 : 0;
                 }
                 assertTrue(cloud > 0, "the grid meets some cloud");
                 assertTrue(frayed > 0, "Wisps 2 frays some edges (" + cloud + " points of cloud)");
                 assertTrue(lone > 0, "Wisps 2 puts lone wisps in some clear air");
+                // At the default Wisps 1 they show: the fray moves a tenth of the edge points (neither clear nor deep
+                // cloud at Wisps 0) by more than 0.02, and some lone wisps survive the clear air.
+                float[] one = densities(run, out, "", 1f, 0f, 1f, 1f);
+                int edge = 0;
+                int moved = 0;
+                int inner = 0;
+                int innerMoved = 0;
+                int loneAtOne = 0;
+                for (int i = 0; i < none.length; i++) {
+                    if (none[i] > 0.05f && none[i] < 0.95f) {
+                        edge++;
+                        moved += Math.abs(one[i] - none[i]) > 0.02f ? 1 : 0;
+                    }
+                    if (none[i] > 0.6f && none[i] < 0.95f) {
+                        inner++;
+                        innerMoved += Math.abs(one[i] - none[i]) > 0.02f ? 1 : 0;
+                    }
+                    loneAtOne += none[i] == 0f && one[i] > 0.01f ? 1 : 0;
+                }
+                assertTrue(edge > 20, "the grid meets cloud edges (" + edge + " points)");
+                assertTrue(moved >= 0.1 * edge, "Wisps 1 moves " + moved + " of " + edge + " edge points by more than 0.02");
+                assertTrue(loneAtOne > 0, "Wisps 1 leaves some wisps in clear air");
+                // The fray moves the edge itself (the billows' level the outline is drawn at), so its whole width
+                // frays, the denser side too, and the change runs on smoothly into the cloud: not only where the
+                // density is under some value, with a step in it there.
+                assertTrue(inner > 20, "the grid meets the denser side of edges (" + inner + " points)");
+                assertTrue(innerMoved >= 0.1 * inner, "Wisps 1 moves " + innerMoved + " of " + inner
+                    + " points of density 0.6 to 0.95 by more than 0.02");
+                // The fibres are coarse enough to last until the reads are half a grain apart (they are gone by a
+                // whole grain, above): at reads 0.4 grains apart Wisps 1 still changes the cloud.
+                float[] apart0 = densities(run, out, "", 0f, 0.4f, 0f, 1f);
+                float[] apart1 = densities(run, out, "", 1f, 0.4f, 0f, 1f);
+                int apartMoved = 0;
+                for (int i = 0; i < apart0.length; i++) {
+                    apartMoved += apart1[i] != apart0[i] ? 1 : 0;
+                }
+                assertTrue(apartMoved > 0, "Wisps 1 changes the cloud at reads 0.4 grains apart");
+                // The light's reads toward the sun carry no wisps, with detail or without: the Cumulus from before.
+                for (float detail : new float[] {1f, 0f}) {
+                    assertSameDensities("the light's reads (detail " + detail + ") at Wisps 2 against the Cumulus before wisps",
+                        densities(run, out, "massive", 0f, 0f, 1f, detail),
+                        densities(run, out, "", 2f, 0f, 1f, detail, 0f, false, 1f, true));
+                }
+                // The density stays continuous: on rows of points under half a block apart, no neighbours at Wisps 1
+                // or 2 are further apart than the steepest neighbours at Wisps 0, plus 0.1. (The edges are sharp close
+                // by, so at 2 blocks apart Wisps 0's own neighbours already differ by 0.7 and the fibres' slope adds
+                // 0.1 to that: a step shows only on a grid fine enough that the slopes do not.)
+                float zoom = 0.015625f;
+                float[] fine = densities(run, out, "", 0f, 0f, 1f, 1f, 0f, false, zoom, false);
+                float steepest = steepest(fine);
+                for (float w : new float[] {1f, 2f}) {
+                    float jump = steepest(densities(run, out, "", w, 0f, 1f, 1f, 0f, false, zoom, false));
+                    assertTrue(jump <= steepest + 0.1f, "Wisps " + w + ": neighbours " + jump + " apart, Wisps 0's at most "
+                        + steepest);
+                }
                 // cumulusUpwind() (where the fray's downwind weight reads) points the way the clouds come from: what
                 // lies that way now is what a point shows 50 s later (the shapes only drift with the wind meanwhile).
                 float[] later = densities(run, out, "", 0f, 0f, 1f, 0f, 50f, false);

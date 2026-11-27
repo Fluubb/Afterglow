@@ -38,14 +38,14 @@ class DriverToleranceTest {
     }
 
     @Test
-    void upToThreeTexelsMayDifferByATenthOfAPercent() {
+    void upToThreeTexelsMayDifferByHalfAPercent() {
         float[] glsl = distances(20, 214.71764f);
         float[] port = glsl.clone();
         port[3] = 214.72224f;  // the Mesa 26.0.8 texel: 0.0021 % off
         port[7] = 100.05f;
         glsl[7] = 100.0f;      // 0.05 %
-        port[9] = 0.5f;
-        glsl[9] = 0.5004f;     // 0.08 %
+        port[9] = 0.0982666f;
+        glsl[9] = 0.09802246f; // the wisps' llvmpipe texel: 0.25 %
         assertNull(DriverTolerance.problem(red(glsl), red(port), 4));
         port[11] = 214.8f;     // a fourth texel
         assertTrue(DriverTolerance.problem(red(glsl), red(port), 4).startsWith("4 texels differ"),
@@ -53,10 +53,11 @@ class DriverToleranceTest {
     }
 
     @Test
-    void aTexelOffByMoreThanATenthOfAPercentFails() {
-        String problem = DriverTolerance.problem(red(100f, 50f), red(100.2f, 50f), 4);
+    void aTexelOffByMoreThanHalfAPercentFails() {
+        assertNull(DriverTolerance.problem(red(100f, 50f), red(100.4f, 50f), 4));
+        String problem = DriverTolerance.problem(red(100f, 50f), red(100.6f, 50f), 4);
         assertNotNull(problem);
-        assertTrue(problem.contains("more than 0.1 %"), problem);
+        assertTrue(problem.contains("more than 0.5 %"), problem);
     }
 
     @Test
@@ -68,11 +69,11 @@ class DriverToleranceTest {
     }
 
     @Test
-    void colourChannelsAreComparedEachWithinATenthOfAPercent() {
+    void colourChannelsAreComparedEachWithinHalfAPercent() {
         float[] glsl = {0.5f, 0.4f, 0.3f, 0.9f, 0f, 0f, 0f, 0f};
         float[] port = {0.5f, 0.4f, 0.3f, 0.9004f, 0f, 0f, 0f, 0f}; // the next half float up from 0.9
         assertNull(DriverTolerance.problem(rgba(glsl), rgba(port), 8));
-        port[1] = 0.41f;
+        port[1] = 0.41f;       // 2.5 %
         assertNotNull(DriverTolerance.problem(rgba(glsl), rgba(port), 8));
     }
 }
