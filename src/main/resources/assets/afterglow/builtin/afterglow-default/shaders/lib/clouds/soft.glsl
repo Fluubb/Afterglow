@@ -1,6 +1,7 @@
 #ifndef CLOUDS_SOFT_GLSL
 #define CLOUDS_SOFT_GLSL
 #include "/lib/clouds/common.glsl"
+#include "/lib/weather.glsl"
 // Soft clouds: one thin layer of wispy cloud, read once where the eye's ray meets it and lit by how much cloud lies
 // between that point and the sun.
 
@@ -16,8 +17,8 @@ float softCover(vec2 worldXZ, float footprint) {
     uv += (texture2D(noisetex, uv * 0.5).g - 0.5) * 0.01;
     float detail = 1.0 - smoothstep(20.0, 40.0, footprint);
     float shape = (texture2D(noisetex, uv).r + (texture2D(noisetex, uv * 4.0).g - 0.5) * 0.25 * detail);
-    // Cloud Coverage moves the threshold: 0 leaves a clear sky, 2 a nearly overcast one.
-    float cover = mix(0.56, 0.36, rainStrength) - (agAirMix.y - 1.0) * 0.2;
+    // Cloud Coverage moves the threshold: 0 leaves a clear sky, 2 a nearly overcast one; the weather's front moves it too.
+    float cover = mix(0.56, 0.36, rainStrength) - (agAirMix.y * weatherFrontCover(worldXZ - cameraPosition.xz) - 1.0) * 0.2;
     return smoothstep(cover, cover + 0.22, shape);
 }
 

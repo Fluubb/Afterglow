@@ -436,7 +436,79 @@ class WeatherPlanTest {
     @Test
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
-        assertEquals(51, u.slots().size());
+        assertEquals(52, u.slots().size());
         assertEquals(List.of(), u.warnings());
+    }
+
+    static final String FRONT_PROBE = PLAN_PROBE;
+
+    @Test
+    void theFrontIsInertWithoutAChange() throws Exception {
+        CustomUniforms off = probe(Map.of("WEATHER_VARIETY", "0"), FRONT_PROBE);
+        for (long t = 0; t < 30L * 24000; t += 700) {
+            float[] f = UnderwaterStylesTest.read(off, at(off, t, 0f), "agWeatherFront");
+            assertEquals(1f, f[0]);
+            assertEquals(1f, f[1]);
+        }
+        for (int k = 1; k <= 8; k++) {
+            CustomUniforms locked = probe(Map.of("WEATHER_LOCK", String.valueOf(k), "WEATHER_VARIETY", "2"), "");
+            float[] f = UnderwaterStylesTest.read(locked, at(locked, 9000, 0f), "agWeatherFront");
+            assertEquals(f[0], f[1], "type " + k);
+        }
+    }
+
+    @Test
+    void theFrontCrossesTheCamera() throws Exception {
+        CustomUniforms u = probe(Map.of("WEATHER_VARIETY", "2"), FRONT_PROBE);
+        int crossings = 0;
+        for (long d = 0; d < 40; d++) {
+            float[] start = UnderwaterStylesTest.read(u, at(u, d * 24000 + 12000, 0f), "wxProbe");
+            long arrive = d * 24000 + (long) Math.ceil(start[0]);
+            float length = start[1];
+            float[] first = UnderwaterStylesTest.read(u, at(u, arrive, 0f), "agWeatherFront");
+            float[] middle = UnderwaterStylesTest.read(u, at(u, arrive + (long) (length / 2), 0f), "agWeatherFront");
+            float[] last = UnderwaterStylesTest.read(u, at(u, arrive + (long) length + 1, 0f), "agWeatherFront");
+            assertEquals(6000f, first[3]);
+            assertEquals(6000f, first[2], 15f, "day " + d + " starts upwind");
+            assertEquals(0f, middle[2], 15f, "day " + d + " over the camera halfway");
+            assertEquals(-6000f, last[2], 1e-3f, "day " + d + " ends downwind");
+            float[] w = weather(u, arrive + (long) (length / 2));
+            assertEquals(0.5f, w[2], 0.01f, "the camera's blend is halfway when the front is over it");
+            crossings += first[0] != first[1] ? 1 : 0;
+        }
+        assertTrue(crossings > 10, crossings + " days change the clouds");
+    }
+
+    @Test
+    void theKeeperAndBlockyReadTheFront() throws Exception {
+        String keeper = BuiltinPackTest.clusterPassSource(Map.of("CLOUDS", "4"));
+        assertNotNull(keeper);
+        assertTrue(UnderwaterStylesTest.function(keeper, "void clusterBirth(").contains("weatherFrontCover("),
+            "the keeper's births follow the front");
+        String blocky = BuiltinPackTest.deferred2Source(Map.of("CLOUDS", "3"));
+        assertTrue(UnderwaterStylesTest.function(blocky, "float blockyCover(").contains("weatherFrontCover("), "Blocky");
+        String soft = BuiltinPackTest.deferred2Source(Map.of("CLOUDS", "2"));
+        assertTrue(UnderwaterStylesTest.function(soft, "float softCover(").contains("weatherFrontCover("), "Soft");
+    }
+
+    @Test
+    void netherAndEndFogIgnoreTheWeather() throws Exception {
+        for (String dimension : List.of("minecraft:the_nether", "minecraft:the_end")) {
+            int found = 0;
+            for (var program : BuiltinPackTest.compile(dimension, Map.of()).programs()) {
+                String source = program.fragmentSource();
+                if (source != null && source.contains("float hazeAmountWorld(")) {
+                    found++;
+                    assertTrue(UnderwaterStylesTest.function(source, "float hazeAmountWorld(")
+                        .contains("agFogDensity / agWeather.w"), dimension + " " + program.name());
+                }
+            }
+            assertTrue(found > 0, dimension + " has haze");
+        }
+        try (var files = java.nio.file.Files.list(Path.of("../src/main/passes/cloudmarch"))) {
+            for (Path file : files.toList()) {
+                assertFalse(java.nio.file.Files.readString(file).contains("weatherFrontCover"), file + " stays as it was");
+            }
+        }
     }
 }
