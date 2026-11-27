@@ -262,8 +262,9 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   Speed; `wxR` is the day whose change began last, so there is no fixed switch hour.
 - The types' table scales Cloud Coverage, Tower Amount, Near/Far Clouds, Wisps, Fog Density, Dawn Mist and Haze
   Clearing inside the uniforms that already carry them (`agAirMix.y`, `agCumulus.y`, `agCloudMix.xy`, `agWisps.x`,
-  `agFogDensity`, `agTwilight2.xz`), so the native cloud march follows with no Slang change. Weather Variety 0 leaves
-  every scale at exactly 1: all pre-existing uniforms keep the bits pinned in `core/src/test/resources/weather/`.
+  `agFogDensity`, `agTwilight2.xz`), and Cloud Puffiness (`agWisps.y`, by `wxPuff`), so the native cloud march
+  follows with no Slang change. Weather Variety 0 leaves every scale at exactly 1: all pre-existing uniforms keep the
+  bits pinned in `core/src/test/resources/weather/`.
 - New uniforms: `agWeather` (old, new, blend, haze scale; the Nether and End divide the haze scale back out) and
   `agWeatherFront` (the front, `lib/weather.glsl`: the new coverage reaches the upwind horizon first, in the Cumulus
   keeper's births and Blocky/Soft coverage; the march's copy is untouched). The front travels from 18000 blocks
@@ -387,9 +388,10 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   both) and a thinning cluster (`cluster.y` below about 0); fair-weather heads are not frayed. Lone wisps in clear air
   under a sparse mask (`noisetex.b` at `/(72·billow)`, amount 0.05), spared the wear; not where the march leaps
   through air too clear for cloud (`cumulusEmpty`). Wisps fade as reads spread from 0.25 to 0.5 billow (20–40 blocks
-  at Cumulus Size 1, times the band's size). Ported from the Wisps branch onto the giants with Giants' scale (billow 96, puffs 40, towers
-  150); that branch's larger bodies (144), finer grain (80), deeper puffs (56), taller towers (190) and wider warp
-  were left out, as the giants were tuned at today's scale.
+  at Cumulus Size 1, times the band's size). Ported from the Wisps branch onto the giants with Giants' scale (billow
+  96 then, 80 since "Cumulus size and puffiness" below; puffs 40, towers 150); that branch's larger bodies (144), finer
+  grain (80), deeper puffs (56), taller towers (190) and wider warp were left out, as the giants were tuned at that
+  scale.
   - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` (5 wisps cases: none, thunder, rain, Full Ultra,
     giants) within the 0.1 % `DriverTolerance`; density fixture (`src/passfixtures/wisps.slang`, Slang only): Wisps 2 =
     Wisps 0 at reads a billow apart or more, reads without detail and the light's reads carry no wisps, at Wisps 1
@@ -416,8 +418,10 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   ×(1+clutter), the bumps cut by ×(1 − 0.6·clutter), the wear by ×(1 − 0.5·clutter), and the wisps' fibres laid across
   with fray `clutter·fibreFade` (so the light's reads carry them too, unlike Wisps). At 0 every value is as before.
   - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` at the defaults (variety 1, puffiness 1, merge 1);
-    `wispsFadeWithStepSize` runs at Size Variety 0. Looked at in `rendersViews` pictures on llvmpipe (merge 0 against
-    1). Not seen in the game, not on a GPU; values untuned guesses.
+    `wispsFadeWithStepSize` runs at Size Variety 0. The commits went in while the device tests were still running;
+    the whole `./gradlew check` then passed on Mesa 25.2.8 llvmpipe with `spirv-val` (2026-11-27, 906 tests, none
+    failed). Looked at in `rendersViews` pictures on llvmpipe (merge 0 against 1). Not seen in the game, not on a GPU;
+    GPU time not measured; values untuned guesses.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.

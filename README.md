@@ -76,6 +76,10 @@ stained glass, its own clouds, light shafts, ambient occlusion, reflective water
 rain ripples, a stylised underwater view, wet ground in rain, auto exposure, and its own look for the Nether and the
 End.
 
+Its weather changes from day to day: clear, fair, hazy, high cloud or grey days, each coming in from upwind over a
+few hours. The **Weather** page (under **Atmosphere**) sets how much the days vary and how fast the changes come, or
+locks one kind of day. The game's own rain always wins.
+
 ## Using other packs
 
 - **Complementary Reimagined** works on Vulkan at its default settings, including colored lighting (Very High
