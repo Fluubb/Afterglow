@@ -15,6 +15,8 @@ const float far = 256.0;
 const vec3 upPosition = vec3(0.0, 1.0, 0.0);
 const float cloudHeight = 192.0;
 const vec4 agClouds = vec4(0.0, 1.0, 0.0, 1.0);
+// No weather front under way (lib/weather.glsl): coverage reads as the uCoverage slider sets it.
+const vec4 agWeatherFront = vec4(1.0, 1.0, 0.0, 6000.0);
 const float afterglowWorldSeconds = 100.0;
 const float rainStrength = 0.0;
 #define agAirMix vec4(1.0, uCoverage, 1.0, 1.0)

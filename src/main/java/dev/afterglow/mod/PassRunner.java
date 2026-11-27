@@ -227,6 +227,8 @@ public final class PassRunner implements AutoCloseable {
 
     private long lastFrameNanos = System.nanoTime();
     private final FrameClock clock = new FrameClock();
+    /** -Dafterglow.weatherLog=true: every 120 frames, log the built-in pack's day of weather and the air's memory. */
+    private static final boolean WEATHER_LOG = Boolean.getBoolean("afterglow.weatherLog");
     private int frameCounter;
     private FrameState currentState;
     private FrameState previousState;
@@ -1174,6 +1176,9 @@ public final class PassRunner implements AutoCloseable {
             UniformLayout.STANDARD.write(state, data);
             double[] liveNow = live;
             float[] custom = liveNow == null ? pack.customUniforms().evaluate(state) : pack.customUniforms().evaluate(state, liveNow);
+            if (WEATHER_LOG && state.frameCounter() % 120 == 0) {
+                dev.afterglow.core.WeatherLog.line(pack.customUniforms(), custom, state).ifPresent(AfterglowMod.LOGGER::info);
+            }
             UniformLayout.STANDARD.writeCustom(custom, data);
             device.createCommandEncoder().writeToBuffer(uniforms.slice(), data);
             if (taau != null) {

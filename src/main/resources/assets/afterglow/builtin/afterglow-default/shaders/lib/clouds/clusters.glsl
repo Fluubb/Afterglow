@@ -1,6 +1,7 @@
 #ifndef CLOUDS_CLUSTERS_GLSL
 #define CLOUDS_CLUSTERS_GLSL
 #include "/lib/clouds/common.glsl"
+#include "/lib/weather.glsl"
 // Cumulus clusters: the clouds as things in the world with a life. The sky is cut into cells that drift with the
 // wind, each holding at most one cluster: a group of puffs or of towers that builds, holds, then sinks and fades,
 // after which the cell waits a while and may grow another. Where and when a cluster is born is decided once, at its
@@ -186,6 +187,8 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     // Near Clouds (agCloudMix.x) and Far Clouds (.y) set how many tries succeed in each band, round what the day
     // gives; Cloud Coverage (agAirMix.y) over both.
     float amount = mix(farAmount * agCloudMix.y, nearAmount * agCloudMix.x, nearShare);
+    // While the weather changes, the new day's amount of cloud reaches the upwind horizon first (lib/weather.glsl).
+    amount *= weatherFrontCover(rel);
     if (clusterHash(cell, salt) >= clamp(0.8 * amount * agAirMix.y, 0.0, 1.0)) {
         return;
     }

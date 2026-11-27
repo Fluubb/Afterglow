@@ -86,6 +86,9 @@ uniform float agPlantSway;
 // Sunrise and sunset: golden hour, twilight bands, afterglow, alpenglow; dawn mist, water glitter, haze clearing, air warmth.
 uniform vec4 agTwilight;
 uniform vec4 agTwilight2;
+uniform vec4 agWeather;
+uniform vec4 agWeatherFront;
+uniform vec4 agAirMemory;
 // The clouds: altitude offset (blocks), speed, wind direction (degrees from east toward south); and their tint.
 uniform vec4 agClouds;
 uniform vec3 agCloudTint;

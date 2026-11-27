@@ -1,6 +1,7 @@
 #ifndef CLOUDS_BLOCKY_GLSL
 #define CLOUDS_BLOCKY_GLSL
 #include "/lib/clouds/common.glsl"
+#include "/lib/weather.glsl"
 // Blocky clouds: the game's own cloud shapes, cells of 12 by 12 blocks clumped together, given depth and rounded at
 // their corners and their top and bottom edges, so they read as Minecraft's clouds made of air and light. The shape
 // is a signed distance (blockyShape), which lib/clouds/blockymarch.glsl follows to the clouds' surface.
@@ -8,9 +9,10 @@
 // The size of a cell, in blocks: the game's own.
 const float BLOCKY_CELL = 12.0;
 
-// The noise value a cell needs to hold cloud: Cloud Coverage and rain lower it.
-float blockyCover() {
-    return mix(0.55, 0.35, rainStrength) - (agAirMix.y - 1.0) * 0.2;
+// The noise value a cell needs to hold cloud at a place of the world (x/z): Cloud Coverage and rain lower it, and
+// while the weather changes the front moves it (lib/weather.glsl).
+float blockyCover(vec2 worldXZ) {
+    return mix(0.55, 0.35, rainStrength) - (agAirMix.y * weatherFrontCover(worldXZ - cameraPosition.xz) - 1.0) * 0.2;
 }
 
 // The noise value at the middle of a cell's own texel, so each cell is wholly in or out; one tile of the noise is 256
@@ -21,7 +23,7 @@ float blockySample(vec2 cell) {
 
 // Whether a cell (in cell units, wind included) holds cloud.
 bool blockyCell(vec2 cell) {
-    return blockySample(cell) > blockyCover();
+    return blockySample(cell) > blockyCover((cell + 0.5) * BLOCKY_CELL - cloudWind());
 }
 
 // Signed distance from d (in -0.5..0.5 around a four-cell vertex, oriented into a quadrant) to that quadrant with its
@@ -75,7 +77,7 @@ float blockyShape(vec3 worldPos, vec3 dir, out float exitT) {
     vec2 bf = q - bCell;
     vec2 toBorder = mix(bf, 1.0 - bf, step(0.0, dir.xz)) * BLOCKY_CELL / (abs(dir.xz) + 1e-6);
     exitT = min(toBorder.x, toBorder.y) + 0.05;
-    float cover = blockyCover();
+    float cover = blockyCover(worldPos.xz);
     // Dual grid: the four corners of bCell + (0..1, 0..1) are the centres of the four cells meeting at bf = (0.5, 0.5).
 #if __VERSION__ >= 400
     vec4 g = textureGather(noisetex, (bCell + 1.0) / 256.0, 0);
@@ -107,7 +109,7 @@ float blockyShape(vec3 worldPos, vec3 dir, out float exitT) {
 // How much of the sky the cells round a point cover, 0 to 1: one smooth read of the noise, for reads too far apart to
 // see single cells.
 float blockyShare(vec2 worldXZ) {
-    float cover = blockyCover();
+    float cover = blockyCover(worldXZ);
     return smoothstep(cover - 0.01, cover + 0.10, texture2D(noisetex, (worldXZ + cloudWind()) / BLOCKY_CELL / 256.0).r);
 }
 

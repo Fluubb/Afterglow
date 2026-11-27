@@ -99,6 +99,8 @@ Diagnostics:
 - `meshTimes=true` — average chunk-section meshing time.
 - `logPipelines=true` — log each pipeline a stage binds, once, with the pack program or "the game's shader".
 - `exposureProbe=true` — every 120 frames, log the exposure the native exposure pass holds and which build runs.
+- `weatherLog=true` — every 120 frames, log the built-in pack's day of weather (`WeatherLog`: day, types, blend, haze
+  scale; and the air's memory once the pack keeps one).
 
 Turning things off:
 - `noQuadFetch=true` — no per-quad terrain normals/tangents/mid-texcoords (if terrain looks wrong on a GPU).
@@ -248,6 +250,35 @@ writes the game's target; without `final` the result is copied. No measured fram
 - **Status:** covered by unit tests only (`UnderwaterStylesTest`: uniform values per style, compiling in every
   dimension and without shadows, which controls the shaders read). Not seen in the game or on llvmpipe; the style
   values are untuned guesses.
+
+### Dynamic weather (built-in pack)
+Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, plan
+`docs/superpowers/plans/2026-11-27-afterglow-dynamic-weather.md` (stages A and B; C–F get plans of their own).
+- Day plan: custom-uniform variables (`wx…`, no slots) at the top of the uniform block in `shaders.properties`. Types
+  1–8 = Weather Lock's values (clear, fair, high fluff, hazy, building, grey sheet, overcast, unsettled). A day's type is
+  a pure function of the hashes (`frac(sin(d·91.345 + seed·17.17 + salt)·47453.5453)`) of that day and the three before:
+  a weighted roll, then yesterday's roll may hold (spell) or, after a grey day, a fresh day; every third day differs
+  from the day before (runs ≤ 3). Each day's change arrives at its own tick (05:00–14:00) and takes 1–4 h / Weather
+  Speed; `wxR` is the day whose change began last, so there is no fixed switch hour.
+- The types' table scales Cloud Coverage, Tower Amount, Near/Far Clouds, Wisps, Fog Density, Dawn Mist and Haze
+  Clearing inside the uniforms that already carry them (`agAirMix.y`, `agCumulus.y`, `agCloudMix.xy`, `agWisps.x`,
+  `agFogDensity`, `agTwilight2.xz`), so the native cloud march follows with no Slang change. Weather Variety 0 leaves
+  every scale at exactly 1: all pre-existing uniforms keep the bits pinned in `core/src/test/resources/weather/`.
+- New uniforms: `agWeather` (old, new, blend, haze scale; the Nether and End divide the haze scale back out) and
+  `agWeatherFront` (the front, `lib/weather.glsl`: the new coverage reaches the upwind horizon first, in the Cumulus
+  keeper's births and Blocky/Soft coverage; the march's copy is untouched). The front travels from 18000 blocks
+  upwind to 18000 downwind, passing the camera (±6000) over the change itself, and is inert (x = y) otherwise; its
+  sides carry the after-rain lean and the rain's closing, and the type scales never go below 0.
+- The air's memory (`agAirMemory`: moisture, warmth, dust, night clearness; `smooth()` ids 230–234, real time, so it
+  works on OpenGL; each starts at its target on load, so a reload during rain starts "wet"). It thins the haze just
+  after rain (unless the dawn is calm after a clear night), thickens it with dust above a mild day's 0.35, sets dawn
+  mist from the night, strengthens shafts after rain, leans coverage toward a fair day's after rain, and grows towers
+  on ground a sunny spell warmed. The game's rain closes the sky over ~1 min (coverage 1.4, less where the type's low
+  deck greys it) and breaks it over minutes with wispier edges; not scaled by variety, left out only at Variety 0.
+  53 of 64 slots.
+- **Status:** covered by unit tests (`WeatherPlanTest`, `WeatherMemoryTest`, `WeatherLogTest`; the front's maths is
+  mirrored in Java there), and the device tests still pass on llvmpipe. Some of it seen on a software Vulkan device
+  only (types locked, time frozen, one rain-then-sun run): see the plan's Progress section. Not seen on a GPU.
 
 ### `shaders.properties` support
 - `blend`, `alphaTest` (seen in-game for water only; opaque/shadow unit-tested), `clouds=off`, `sun=false`,

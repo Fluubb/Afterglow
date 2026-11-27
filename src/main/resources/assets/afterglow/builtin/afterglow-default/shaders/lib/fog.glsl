@@ -159,9 +159,10 @@ float hazeHeightShare(vec3 worldRay) {
 // laid over it later not counted). The clouds take this too, so they fade into the distance as the land does.
 float hazeAmountWorld(vec3 viewPos, vec3 worldRay, float d) {
 #if defined NETHER
-    float density = agFogDensity * 0.008;
+    // The day's weather does not reach the Nether or the End: its scale on the haze (agWeather.w) comes back out.
+    float density = agFogDensity / agWeather.w * 0.008;
 #elif defined END
-    float density = agFogDensity * 0.004;
+    float density = agFogDensity / agWeather.w * 0.004;
 #else
     float height = hazeHeightShare(worldRay);
     // Hot, dry places have a warm dusty haze; cold ones clear, crisp air; swamps a green-grey mist, jungles a damp
