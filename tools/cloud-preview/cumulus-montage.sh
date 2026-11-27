@@ -32,5 +32,5 @@ for d in 4000 8000; do for r in "${rows[@]}"; do for c in "${cols[@]}"; do files
 KEEP=${KEEP:-168} python3 "$here/montage.py" grid "$out" 5 \
   "Noon, horizon|Noon, 40 deg up|Rain|Thunder|Dawn" \
   "4000: before|4000: Wisps 0|4000: Wisps 1|4000: Wisps 2|8000: before|8000: Wisps 0|8000: Wisps 1|8000: Wisps 2" \
-  "Afterglow Default, Cumulus offline preview (2D-noise path, not the game's 3D volume), Cloud Quality High, Cumulus Distance 4000 / 8000. Wind from the right: downwind = left." \
+  "Afterglow Default, Cumulus offline preview (2D-noise path, not the game's 3D volume), Cloud Quality High, Cumulus Distance 4000 / 8000. Wind from the right: downwind = left. Before and after differ in where clouds stand (the new scale and warp moved the field)." \
   "${files[@]}"

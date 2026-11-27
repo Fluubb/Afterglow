@@ -64,10 +64,15 @@ function buildCumulus(load, stub, quality, distance) {
   const from = all.indexOf('#elif CLOUDS == 4\n') + '#elif CLOUDS == 4\n'.length;
   const to = all.indexOf('\n#endif\n\n// The clouds seen in a direction');
   if (from < 18 || to < from) throw new Error('lib/clouds.glsl: the Cumulus block was not found');
-  const block = all.slice(from, to).replace('#include "/lib/clouds/temporal.glsl"', '')
+  let block = all.slice(from, to).replace('#include "/lib/clouds/temporal.glsl"', '')
     .replace(/^#include "(.*)"$/gm, (_, f) => load(f))
     .replace('#define CLOUD_DENSITY(p, detail, stepSize) cumulusDensity(p, detail, stepSize)',
       '#define CLOUD_DENSITY(p, detail, stepSize) (gReads++, cumulusDensity(p, detail, stepSize))');
+  const lightDefine = '#define CLOUD_LIGHT_DENSITY(p, detail, stepSize) cumulusLightDensity(p, detail, stepSize)';
+  // A variant from before the light's own density (variants/before-massive) has no cumulusLightDensity: its light
+  // reads then take march.glsl's default, CLOUD_DENSITY, as they did then.
+  block = block.replace(lightDefine, /float cumulusLightDensity\(/.test(block)
+    ? '#define CLOUD_LIGHT_DENSITY(p, detail, stepSize) (gReads++, cumulusLightDensity(p, detail, stepSize))' : '');
   return `#version 300 es
 precision highp float; precision highp int;
 #define CLOUD_QUALITY ${quality}
