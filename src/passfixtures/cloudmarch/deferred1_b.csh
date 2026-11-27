@@ -19,6 +19,8 @@ const vec2 workGroupsRender = vec2(1.0, 1.0);
 #else
 const vec2 workGroupsRender = vec2(0.5, 0.5);
 #endif
+// Where the clouds are and the haze over land, for cloudMarchPastLand.
+#include "/lib/clouds/common.glsl"
 #include "/lib/clouds/temporal.glsl"
 
 layout (rgba16f) uniform image2D cloud_raw_img;
@@ -123,9 +125,13 @@ void main() {
                 depth = max(depth, texelFetch(depthtex0, min(texel * CLOUD_STEP + ivec2(x, y), last), 0).r);
             }
         }
+        // Not where the march went on past the land and found its cloud beyond it, or none: those lie behind it.
         if (depth < 1.0 && cloudHasDistance(resultD)) {
             vec4 land = gbufferProjectionInverse * vec4(vec3(cloudLowUv(texel), depth) * 2.0 - 1.0, 1.0);
-            resultD = min(resultD, length(land.xyz / land.w));
+            float landD = length(land.xyz / land.w);
+            if (!(cloudMarchPastLand(texel, depth, 0.005) && (!cloudHasDistance(currentD) || currentD > landD))) {
+                resultD = min(resultD, landD);
+            }
         }
         // Cloud with no distance would pass for none over every pixel, near land too: none is kept.
         if (!cloudHasDistance(resultD)) {

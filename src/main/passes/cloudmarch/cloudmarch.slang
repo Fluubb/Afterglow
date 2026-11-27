@@ -9,6 +9,7 @@ import cloudmarch.clouds;
 import cloudmarch.cumulus;
 import cloudmarch.march;
 import cloudmarch.mountain;
+import cloudmarch.fog;
 
 // The depth of the scene, read texel by texel (the pack's depthtex0).
 [[vk::binding(1, 0)]] Sampler2D depth;
@@ -26,6 +27,24 @@ float3 viewPosition(float2 uv, float sceneDepth)
 {
     float4 p = mul(frame.gbufferProjectionInverse, float4(float3(uv, sceneDepth) * 2.0 - 1.0, 1.0));
     return p.xyz / p.w;
+}
+
+// temporal.glsl cloudMarchPastLand(): whether the march of a texel goes on past the land in its block (farthest
+// pixel at depth landDepth, below 1), for deferred2 to lay the clouds behind the land over the share of it the haze
+// and the edge of the loaded world hide. The march asks with 0.01, the history with half that.
+bool cloudMarchPastLand(int2 lowTexel, float landDepth, float threshold)
+{
+    float4 land = mul(frame.gbufferProjectionInverse, float4(float3(cloudLowUv(lowTexel), landDepth) * 2.0 - 1.0, 1.0));
+    float3 viewPos = land.xyz / land.w;
+    float d = length(viewPos);
+    float3 worldRay = mul((float3x3)frame.gbufferModelViewInverse, viewPos);
+    if (frame.cameraPosition.y >= cloudAltitude() || worldRay.y <= 0.0
+        || shellHits(frame.cameraPosition.y, worldRay.y / d, cloudAltitude()).x < d)
+    {
+        return false;
+    }
+    float edge = worldEdgeFade(worldRay);
+    return edge + backdropHazeLean(viewPos, worldRay, d, edge) >= threshold;
 }
 
 // deferred1_a.csh main(): one pixel of each block of the screen a frame, a different one each frame, marched as far
@@ -60,13 +79,15 @@ void march(uint3 id : SV_DispatchThreadID)
     float2 uv = (float2(cloudPixel) + cloudJitterOffset()) / cloudScreenSize();
     float3 viewDir = normalize(viewPosition(uv, 1.0));
     float sceneDistance = sceneDepth >= 1.0 ? 1e9 : length(viewPosition(uv, sceneDepth));
+    // Land whose share deferred2 shows the clouds behind: marched on past it.
+    bool pastLand = sceneDepth < 1.0 && cloudMarchPastLand(texel, sceneDepth, 0.01);
 
-    float4 clouds = cloudsTo(viewDir, sceneDistance);
+    float4 clouds = cloudsTo(viewDir, pastLand ? 1e9 : sceneDistance);
     float d = clouds.a > 0.0 ? cloudMarchDistance : 1e6;
     // Land covering the whole block nearer than where the ray meets the cloud layer: covered (-1).
     float3 dir = mul((float3x3)frame.gbufferModelViewInverse, viewDir);
     float2 span = layerSpan(frame.cameraPosition.y, dir.y, cloudAltitude(), cumulusLayerTop());
-    if (span.x >= 0.0 && sceneDistance < span.x)
+    if (span.x >= 0.0 && sceneDistance < span.x && !pastLand)
     {
         d = -1.0;
     }
@@ -75,6 +96,11 @@ void march(uint3 id : SV_DispatchThreadID)
     bool bandMarched;
     float nearDistance = nearDepth >= 1.0 ? 1e9 : length(viewPosition(uv, nearDepth));
     float4 band = marchMountainClouds(viewDir, dir, nearDistance, bandD, bandMarched);
+    // The band in front of land the march went past: it alone is kept.
+    if (pastLand && band.a > 0.0)
+    {
+        d = -1.0;
+    }
     if (band.a <= 0.0 && bandMarched && d < 0.0)
     {
         d = 1e6;
@@ -225,7 +251,12 @@ void history(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uin
         if (sceneDepth < 1.0 && cloudHasDistance(resultD))
         {
             float4 land = mul(frame.gbufferProjectionInverse, float4(float3(cloudLowUv(texel), sceneDepth) * 2.0 - 1.0, 1.0));
-            resultD = min(resultD, length(land.xyz / land.w));
+            float landD = length(land.xyz / land.w);
+            // Not where the march went on past the land and found its cloud beyond it, or none.
+            if (!(cloudMarchPastLand(texel, sceneDepth, 0.005) && (!cloudHasDistance(currentD) || currentD > landD)))
+            {
+                resultD = min(resultD, landD);
+            }
         }
         // Cloud with no distance would pass for none over every pixel, near land too: none is kept.
         if (!cloudHasDistance(resultD))

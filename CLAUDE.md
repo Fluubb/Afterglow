@@ -200,6 +200,12 @@ Unattended screenshots:
   `GLINT`, `EMISSIVE`, `DISSOLVE`, `APPLY_TEXTURE_MATRIX`). They then get tone-mapped as if lit by the pack.
 - A new program kind that would write a colour buffer an older program of the same stage reads is left to the game,
   with a warning.
+- Far land (built-in pack): the edge of the loaded world fades into the sky as `gbuffers_skybasic` draws it
+  (`worldEdgeColor`), not the haze's colour; `deferred2` lays the clouds behind land over that share and leans the
+  haze over land toward them by its share squared (`cloudsBehindLand`, `CLOUD_BACKDROP_HAZE` in `lib/fog.glsl`), so
+  far hills don't stand as cut-outs against the clouds. Only with the eye below the clouds and every cloud on the ray
+  beyond the land. Compiled in every cloud style; the Cumulus march's part runs on llvmpipe in
+  `CloudMarchDeviceTest`. Not seen in the game; GPU cost not measured.
 - While a pack has any translucent program, the game is forced onto classic transparency (setting left alone), so
   translucents blend in draw order.
 
@@ -279,19 +285,21 @@ writes the game's target; without `final` the result is copied. No measured fram
     where the shadow pass runs. Reads the camera's x/z, `frameTime` and the custom uniform `agCloudWrap` (push
     constants, not the frame block); hold is one dispatch, the widen/soften chain one more in shared memory (16x16
     tiles with an 8-texel border).
-  - `afterglow.pass.cloudmarch=<on>`, `.before=<program>` (the built-in pack: `deferred1`), `.output=` and `.rawd=`
-    (the march: 2D rgba16f / r32f, screen-relative at the Cloud Resolution scale 0.25/0.5/1.0), `.hist0=`, `.hist1=`,
+  - `afterglow.pass.cloudmarch=<on>`, `.before=<program>` (the built-in pack: `deferred1`), `.output=` and `.rawd=` (the
+    march: 2D rgba16f / r32f, screen-relative at the Cloud Resolution scale 0.25/0.5/1.0), `.hist0=`, `.hist1=`,
     `.histd0=`, `.histd1=` (the history pairs, the same shapes, not cleared), `.noise=` (3D rgba8 129³, not cleared),
     `.smooth=` (2D r32f 128 128), `.held=` (2D rgba32f 128 128, not cleared), `.resolution=` 1/2/3, `.quality=` 1–4,
     `.distance=` 1000–8000 (specialisation constants). The built-in pack's Cumulus march and history (were its
     `deferred1_a`/`deferred1_b`): one pixel of each block marched per frame into the raw images, then built up into
-    hist{frameCounter & 1} from the other pair. Overworld only. Its own frame block (`CloudFrame`: everything the
-    GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0` and
-    `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D
-    noise, marched per pixel (`settings.glsl`): when core refuses the request, and when the device cannot make the
-    pass at load (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses` — and says so
-    in chat; this reload is not exercised by any test). A pass that fails while running clears the march and history
-    (no Cumulus) until a reload, and says so in chat.
+    hist{frameCounter & 1} from the other pair. A block of land the built-in pack shows the clouds behind (see "Far
+    land" under Geometry and vertex data; `cloudMarchPastLand` in `lib/clouds/temporal.glsl`) is marched on past the
+    land, and the history keeps those clouds' distances beyond it. Overworld only. Its own frame block (`CloudFrame`:
+    everything the GLSL read, custom uniforms whole) is updated in the command buffer each frame; it reads `depthtex0`
+    and `noisetex` as that program's compute programs would. Without the pass the pack's Cumulus falls back to the 2D
+    noise, marched per pixel (`settings.glsl`): when core refuses the request, and when the device cannot make the pass
+    at load (PackManager loads the pack again, once, with it refused — `LoadContext.refusedPasses` — and says so in
+    chat; this reload is not exercised by any test). A pass that fails while running clears the march and history (no
+    Cumulus) until a reload, and says so in chat.
   - `<on>` is `true` or an option name. Programs then see `AFTERGLOW_PASS_BLOOM` / `AFTERGLOW_PASS_EXPOSURE`
     (defined before the pack's conditionals). A pass that can't run is off, the pack screen says why, its image
     stays empty.
