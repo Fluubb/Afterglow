@@ -41,20 +41,28 @@ final class CloudCases {
 
     /**
      * One case: Cloud Resolution, Cloud Quality, Mountain Clouds, thunder, the time of day (worldTime), Cumulus
-     * Distance, Far Horizon, the clusters the keeper would have left in cloud_cluster_now_img, and the camera's
-     * height at the start.
+     * Distance, Far Horizon, the clusters the keeper would have left in cloud_cluster_now_img, the camera's height at
+     * the start, Wisps, and rain (rainStrength is the larger of rain and thunder, as a storm always rains).
      */
     record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime, int distance,
-                boolean horizon, ClusterField clusters, float cameraY) {
+                boolean horizon, ClusterField clusters, float cameraY, float wisps, float rain) {
         /** At the pack's default distance, with the far surface and a mixed sky of clusters, the camera at y 100. */
         Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
-            this(name, resolution, quality, mountain, thunder, worldTime, 12000, true, ClusterField.MIXED, START.y);
+            this(name, resolution, quality, mountain, thunder, worldTime, 12000, true, ClusterField.MIXED, START.y,
+                1f, 0f);
+        }
+
+        /** As the short form, with its own Wisps and rain. */
+        static Case wisps(String name, int resolution, int quality, float mountain, float thunder, float wisps,
+                          float rain, ClusterField clusters) {
+            return new Case(name, resolution, quality, mountain, thunder, 6000, 12000, true, clusters, START.y, wisps,
+                rain);
         }
 
         /** A Half or Full case at noon with no mountain cloud, with its own clusters, distance, horizon and height. */
         static Case at(String name, int resolution, int quality, ClusterField clusters, int distance, boolean horizon,
                        float cameraY) {
-            return new Case(name, resolution, quality, 0f, 0f, 6000, distance, horizon, clusters, cameraY);
+            return new Case(name, resolution, quality, 0f, 0f, 6000, distance, horizon, clusters, cameraY, 1f, 0f);
         }
 
         Map<String, String> options() {
@@ -65,6 +73,8 @@ final class CloudCases {
             o.put("MOUNTAIN_CLOUDS", mountain == 0f ? "0.0" : "1.0");
             o.put("CUMULUS_DISTANCE", String.valueOf(distance));
             o.put("FAR_HORIZON", String.valueOf(horizon));
+            // Read live, as agWisps.x: the pack's custom uniform gives it to both sides' frame.
+            o.put("WISPS", String.valueOf(wisps));
             // Not read by the clouds; off so the test makes none of their large images.
             o.put("COLORED_LIGHT", "0");
             o.put("REFLECTIONS", "0");
@@ -151,7 +161,10 @@ final class CloudCases {
     static final String[] RESOLUTION_NAMES = {"", "quarter", "half", "full"};
     static final String[] QUALITY_NAMES = {"", "low", "medium", "high", "ultra"};
 
-    /** Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, and four more at Half Medium. */
+    /**
+     * Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, four more at Half Medium,
+     * the giants', and the wisps' (none, strong in thunder, strong in rain, strong at Full Ultra and on the giants).
+     */
     static List<Case> all() {
         List<Case> cases = new ArrayList<>();
         for (int r = 1; r <= 3; r++) {
@@ -170,6 +183,11 @@ final class CloudCases {
         cases.add(Case.at("high-camera", 2, 3, ClusterField.GIANTS, 12000, true, 300f));
         cases.add(Case.at("inside-giant", 2, 3, ClusterField.GIANT_OVERHEAD, 12000, true, 900f));
         cases.add(Case.at("half-high-clusters-reseeded", 2, 3, ClusterField.RESEEDED, 12000, true, START.y));
+        cases.add(Case.wisps("half-medium-noon-wisps0", 2, 2, 1f, 0f, 0f, 0f, ClusterField.MIXED));
+        cases.add(Case.wisps("half-medium-thunder-wisps2", 2, 2, 0f, 0.8f, 2f, 0f, ClusterField.MIXED));
+        cases.add(Case.wisps("half-medium-rain-wisps2", 2, 2, 0f, 0f, 2f, 1f, ClusterField.MIXED));
+        cases.add(Case.wisps("full-ultra-noon-wisps2", 3, 4, 1f, 0f, 2f, 0f, ClusterField.MIXED));
+        cases.add(Case.wisps("full-ultra-giants-wisps2", 3, 4, 0f, 0f, 2f, 0f, ClusterField.GIANTS));
         return cases;
     }
 
@@ -236,7 +254,7 @@ final class CloudCases {
         Matrix4f projection = new Matrix4f(v.projection());
         Matrix4f projectionInverse = new Matrix4f(v.projection()).invert();
         Matrix4f identity = new Matrix4f();
-        float rain = c.thunder();
+        float rain = Math.max(c.rain(), c.thunder());
         GameValues game = new GameValues(0f, 0f, 0f, 0, biome("MEADOW"), 0.5f, 1, 1024, 512, 0, 0, 0, 0, c.thunder());
         return new FrameState(v.width(), v.height(), (float) v.width() / v.height(), 0.05f, 256f, index, 0.05f,
             index * 0.05f,

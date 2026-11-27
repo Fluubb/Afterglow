@@ -153,6 +153,8 @@ const int colortex0Format = R11F_G11F_B10F;
 #define NEAR_DISTANCE 1000 // [0 512 1000 1500 2000 3000 4000 6000]
 #define GIANT_SIZE 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define MOUNTAIN_CLOUDS 1.0 // [0.0 0.5 1.0 1.5 2.0]
+// How much Cumulus frays into wisps (a live option, read as agWisps.x; 0 = none).
+#define WISPS 1.0 // [0.0 0.5 1.0 1.5 2.0]
 // Cumulus shapes come from a 3D noise volume shadowcomp1 bakes, where the pack's images and the shadow pass (which
 // runs the bake) are there and Afterglow runs its cloudmarch pass (AFTERGLOW_PASS_CLOUDMARCH), which marches them at
 // low resolution; elsewhere from the 2D noise, at a lower quality, marched per pixel.

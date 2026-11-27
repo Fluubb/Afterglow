@@ -332,6 +332,191 @@ class CloudMarchDeviceTest {
         return CloudCases.all().stream().map(CloudCases.Case::name);
     }
 
+    static final Path FIXTURES = Path.of(System.getProperty("afterglow.passfixtures", "build/passfixtures"));
+    /** The wisps fixture (src/passfixtures/wisps.slang): the native march's cumulusDensity at a grid of points. */
+    static final PassAssets DENSITY = path -> {
+        if (path.equals("index.json")) {
+            return "{\"wisps.density\": [\"\"]}".getBytes();
+        }
+        Path file = FIXTURES.resolve(path);
+        return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
+    };
+    static final int GRID_WIDTH = 128;
+    static final int GRID_HEIGHT = 64;
+
+    /**
+     * cumulusDensity at the fixture's grid for a case's frame with Wisps set to wisps, the reads billows billows plus
+     * blocks blocks apart.
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, float wisps, float billows, float blocks, float detail)
+            throws Exception {
+        return densities(run, out, wisps, billows, blocks, detail, 0f, false, 1f, false);
+    }
+
+    /**
+     * As above, with the wind of later seconds on (the field as it will be then), or, with upwind, the field as it is
+     * now read as far upwind as that wind carries it; with the grid's points zoom times as far apart across the sky (1:
+     * the usual grid); and with light, the density the light's reads toward the sun see (cumulusLightDensity).
+     */
+    static float[] densities(CloudCases.Run run, PassImage out, float wisps, float billows, float blocks, float detail,
+                             float later, boolean upwind, float zoom, boolean light) throws Exception {
+        try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), DENSITY, List.of(), null, null);
+             PassPipeline pipeline = host.pipeline("wisps", "density", Map.of("QUALITY", run.c.quality()), "");
+             PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
+                 true)) {
+            float[] custom = run.pack.customUniforms().evaluate(run.state);
+            custom[run.pack.customUniforms().slots().get("agWisps") * 4] = wisps;
+            CloudFrame.write(block.mapped(), run.state, run.view.width(), run.view.height(), custom,
+                run.pack.customUniforms().slots());
+            block.flush();
+            long linear = host.linearSampler();
+            ByteBuffer push = ByteBuffer.allocateDirect(28).order(ByteOrder.nativeOrder()).putFloat(billows)
+                .putFloat(blocks).putFloat(detail).putFloat(later).putFloat(upwind ? 1f : 0f).putFloat(zoom)
+                .putFloat(light ? 1f : 0f).flip();
+            vulkan.run(commands -> {
+                pipeline.bind(commands, block.buffer(), Map.of(
+                    "densities", new Descriptor.Storage(out.view()),
+                    "noise2d", new Descriptor.Sampled(run.noise.view(), vulkan.repeatSampler()),
+                    "noise3d", new Descriptor.Sampled(run.images.get("cloud_noise_img").view(), linear),
+                    "ground", new Descriptor.Sampled(run.images.get("cloud_smooth_img").view(), linear),
+                    "held", new Descriptor.Sampled(run.images.get("cloud_held_img").view(), linear),
+                    "clusters", new Descriptor.Sampled(run.images.get("cloud_cluster_now_img").view(), linear)));
+                pipeline.push(commands, push);
+                pipeline.dispatch(commands, GRID_WIDTH, GRID_HEIGHT);
+                SpirvPasses.barrier(commands);
+            });
+        }
+        ByteBuffer bytes = vulkan.download(out, 4);
+        float[] values = new float[GRID_WIDTH * GRID_HEIGHT];
+        bytes.asFloatBuffer().get(values);
+        return values;
+    }
+
+    /** The largest difference between neighbours along a row of the grid. */
+    static float steepest(float[] densities) {
+        float most = 0f;
+        for (int y = 0; y < GRID_HEIGHT; y++) {
+            for (int x = 1; x < GRID_WIDTH; x++) {
+                most = Math.max(most, Math.abs(densities[y * GRID_WIDTH + x] - densities[y * GRID_WIDTH + x - 1]));
+            }
+        }
+        return most;
+    }
+
+    /** Fails at the first point where the two differ in any bit. */
+    static void assertSameDensities(String what, float[] expected, float[] actual) {
+        for (int i = 0; i < expected.length; i++) {
+            if (Float.floatToRawIntBits(expected[i]) != Float.floatToRawIntBits(actual[i])) {
+                fail(what + ": point " + i + " (" + i % GRID_WIDTH + ", " + i / GRID_WIDTH + ") is " + actual[i]
+                    + ", not " + expected[i]);
+            }
+        }
+    }
+
+    /**
+     * Wisps fade out as the reads spread (fibreFade): at reads a billow apart or more, Wisps 2 gives exactly Wisps 0's
+     * densities, so a far horizon cannot sparkle with them; at 0.4 billows apart they still show. Reads without detail
+     * and the light's reads toward the sun (cumulusLightDensity, with detail or without) carry no wisps at any Wisps.
+     * Close by at Wisps 1 and 2 they change the cloud: edges fray across their whole width, lone wisps appear where
+     * there was no cloud, and the density stays continuous. (That Wisps 0 is the Cumulus from before the wisps, bit
+     * for bit, was checked once against a copy of the earlier cumulus.slang when they were ported; not kept.)
+     */
+    @Test
+    void wispsFadeWithStepSize() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("wisps-density", 2, 4, 1f, 0f, 6000);
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                for (float billows : new float[] {1f, 3f}) {
+                    assertSameDensities("reads " + billows + " billows apart, Wisps 2 against 0",
+                        densities(run, out, 0f, billows, 0f, 1f), densities(run, out, 2f, billows, 0f, 1f));
+                }
+                float[] none = densities(run, out, 0f, 0f, 1f, 1f);
+                assertSameDensities("reads without detail, Wisps 2 against 0",
+                    densities(run, out, 0f, 0f, 1f, 0f), densities(run, out, 2f, 0f, 1f, 0f));
+                for (float detail : new float[] {1f, 0f}) {
+                    assertSameDensities("the light's reads (detail " + detail + ") at Wisps 2 against the march's at 0",
+                        densities(run, out, 0f, 0f, 1f, detail),
+                        densities(run, out, 2f, 0f, 1f, detail, 0f, false, 1f, true));
+                }
+                float[] strong = densities(run, out, 2f, 0f, 1f, 1f);
+                int frayed = 0;
+                int lone = 0;
+                int cloud = 0;
+                for (int i = 0; i < none.length; i++) {
+                    cloud += none[i] > 0f ? 1 : 0;
+                    frayed += none[i] > 0f && strong[i] != none[i] ? 1 : 0;
+                    lone += none[i] == 0f && strong[i] > 0f ? 1 : 0;
+                }
+                assertTrue(cloud > 0, "the grid meets some cloud");
+                assertTrue(frayed > 0, "Wisps 2 frays some edges (" + cloud + " points of cloud)");
+                assertTrue(lone > 0, "Wisps 2 puts lone wisps in some clear air");
+                // At the default Wisps 1 they show: the fray moves a tenth of the edge points (neither clear nor deep
+                // cloud at Wisps 0) by more than 0.02, and some lone wisps survive the clear air.
+                float[] one = densities(run, out, 1f, 0f, 1f, 1f);
+                int edge = 0;
+                int moved = 0;
+                int inner = 0;
+                int innerMoved = 0;
+                int loneAtOne = 0;
+                for (int i = 0; i < none.length; i++) {
+                    if (none[i] > 0.05f && none[i] < 0.95f) {
+                        edge++;
+                        moved += Math.abs(one[i] - none[i]) > 0.02f ? 1 : 0;
+                    }
+                    if (none[i] > 0.6f && none[i] < 0.95f) {
+                        inner++;
+                        innerMoved += Math.abs(one[i] - none[i]) > 0.02f ? 1 : 0;
+                    }
+                    loneAtOne += none[i] == 0f && one[i] > 0.01f ? 1 : 0;
+                }
+                assertTrue(edge > 20, "the grid meets cloud edges (" + edge + " points)");
+                assertTrue(moved >= 0.1 * edge, "Wisps 1 moves " + moved + " of " + edge + " edge points by more than 0.02");
+                assertTrue(loneAtOne > 0, "Wisps 1 leaves some wisps in clear air");
+                // The fray moves the edge itself (the billows' level the outline is drawn at), so its whole width
+                // frays, the denser side too: not only where the density is under some value, with a step in it there.
+                assertTrue(inner > 20, "the grid meets the denser side of edges (" + inner + " points)");
+                assertTrue(innerMoved >= 0.1 * inner, "Wisps 1 moves " + innerMoved + " of " + inner
+                    + " points of density 0.6 to 0.95 by more than 0.02");
+                // The fibres last until the reads are half a billow apart (they are gone by a whole one, above).
+                float[] apart0 = densities(run, out, 0f, 0.4f, 0f, 1f);
+                float[] apart1 = densities(run, out, 1f, 0.4f, 0f, 1f);
+                int apartMoved = 0;
+                for (int i = 0; i < apart0.length; i++) {
+                    apartMoved += apart1[i] != apart0[i] ? 1 : 0;
+                }
+                assertTrue(apartMoved > 0, "Wisps 1 changes the cloud at reads 0.4 billows apart");
+                // The density stays continuous: on rows of points under half a block apart, no neighbours at Wisps 1
+                // or 2 are further apart than the steepest neighbours at Wisps 0, plus 0.1.
+                float zoom = 0.015625f;
+                float steepest = steepest(densities(run, out, 0f, 0f, 1f, 1f, 0f, false, zoom, false));
+                for (float w : new float[] {1f, 2f}) {
+                    float jump = steepest(densities(run, out, w, 0f, 1f, 1f, 0f, false, zoom, false));
+                    assertTrue(jump <= steepest + 0.1f, "Wisps " + w + ": neighbours " + jump + " apart, Wisps 0's at most "
+                        + steepest);
+                }
+                // The upwind read (where the fray's downwind weight and the wear's trailing side look) points the way
+                // the clouds come from: what lies that way now is what a point shows 50 s later (the shapes only drift
+                // with the wind meanwhile).
+                float[] later = densities(run, out, 0f, 0f, 1f, 0f, 50f, false, 1f, false);
+                float[] upwind = densities(run, out, 0f, 0f, 1f, 0f, 50f, true, 1f, false);
+                int seen = 0;
+                int agree = 0;
+                for (int i = 0; i < later.length; i++) {
+                    if (later[i] > 0f || upwind[i] > 0f) {
+                        seen++;
+                        agree += Math.abs(later[i] - upwind[i]) < 0.02f ? 1 : 0;
+                    }
+                }
+                assertTrue(seen > 100, "the grid meets cloud (" + seen + " points)");
+                assertTrue(agree > 0.95 * seen, "the field upwind now is the field here later: " + agree + " of " + seen
+                    + " points agree");
+            }
+        }
+    }
+
     @Test
     void historyRestartsWhenImagesAreRemade() throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");
@@ -476,7 +661,7 @@ class CloudMarchDeviceTest {
                 continue;
             }
             CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
-                v.field(), v.cameraY());
+                v.field(), v.cameraY(), 1f, 0f);
             CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
             try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c, view, v.options());
                  Port port = new Port(run, true)) {

@@ -213,108 +213,113 @@
       "size": 16
     },
     {
-      "name": "cameraPosition",
+      "name": "agWisps",
       "offset": 672,
-      "size": 12
+      "size": 16
     },
     {
-      "name": "near",
-      "offset": 684,
-      "size": 4
-    },
-    {
-      "name": "previousCameraPosition",
+      "name": "cameraPosition",
       "offset": 688,
       "size": 12
     },
     {
-      "name": "far",
+      "name": "near",
       "offset": 700,
       "size": 4
     },
     {
-      "name": "sunPosition",
+      "name": "previousCameraPosition",
       "offset": 704,
       "size": 12
     },
     {
-      "name": "frameTimeCounter",
+      "name": "far",
       "offset": 716,
       "size": 4
     },
     {
-      "name": "shadowLightPosition",
+      "name": "sunPosition",
       "offset": 720,
       "size": 12
     },
     {
-      "name": "afterglowWorldSeconds",
+      "name": "frameTimeCounter",
       "offset": 732,
       "size": 4
     },
     {
-      "name": "upPosition",
+      "name": "shadowLightPosition",
       "offset": 736,
       "size": 12
     },
     {
-      "name": "rainStrength",
+      "name": "afterglowWorldSeconds",
       "offset": 748,
       "size": 4
     },
     {
-      "name": "fogColor",
+      "name": "upPosition",
       "offset": 752,
       "size": 12
     },
     {
-      "name": "wetness",
+      "name": "rainStrength",
       "offset": 764,
       "size": 4
     },
     {
-      "name": "viewWidth",
+      "name": "fogColor",
       "offset": 768,
-      "size": 4
+      "size": 12
     },
     {
-      "name": "viewHeight",
-      "offset": 772,
-      "size": 4
-    },
-    {
-      "name": "thunderStrength",
-      "offset": 776,
-      "size": 4
-    },
-    {
-      "name": "cloudHeight",
+      "name": "wetness",
       "offset": 780,
       "size": 4
     },
     {
-      "name": "frameCounter",
+      "name": "viewWidth",
       "offset": 784,
       "size": 4
     },
     {
-      "name": "worldTime",
+      "name": "viewHeight",
       "offset": 788,
       "size": 4
     },
     {
-      "name": "worldDay",
+      "name": "thunderStrength",
       "offset": 792,
       "size": 4
     },
     {
-      "name": "isEyeInWater",
+      "name": "cloudHeight",
       "offset": 796,
       "size": 4
     },
     {
-      "name": "eyeBrightnessSmooth",
+      "name": "frameCounter",
       "offset": 800,
+      "size": 4
+    },
+    {
+      "name": "worldTime",
+      "offset": 804,
+      "size": 4
+    },
+    {
+      "name": "worldDay",
+      "offset": 808,
+      "size": 4
+    },
+    {
+      "name": "isEyeInWater",
+      "offset": 812,
+      "size": 4
+    },
+    {
+      "name": "eyeBrightnessSmooth",
+      "offset": 816,
       "size": 8
     }
   ]

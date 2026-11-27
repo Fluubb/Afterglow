@@ -160,7 +160,7 @@ class BuiltinPackTest {
         java.util.List<PackScreens.Item> cumulus = screens.page("CUMULUS_SETTINGS").items();
         for (String option : java.util.List.of("CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT", "CLOUD_TURBULENCE", "CLOUD_WRAP",
             "CUMULUS_DISTANCE", "CLOUD_RESOLUTION", "MOUNTAIN_CLOUDS", "NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE",
-            "CLEAR_SUN", "NEAR_DISTANCE", "GIANT_SIZE")) {
+            "CLEAR_SUN", "NEAR_DISTANCE", "GIANT_SIZE", "WISPS")) {
             assertTrue(cumulus.contains(new PackScreens.Item(PackScreens.Kind.OPTION, option)), option + " is on the Cumulus page");
         }
         java.util.List<PackScreens.Item> atmosphere = screens.page("ATMOSPHERE").items();
@@ -483,6 +483,54 @@ class BuiltinPackTest {
         for (String q : java.util.List.of("1", "2", "3", "4")) {
             compile(Map.of("CLOUDS", "4", "CLOUD_QUALITY", q));
         }
+    }
+
+    @Test
+    void wispsIsAMoodOptionReadAsAUniform() throws Exception {
+        PackOptions.Option wisps = options().options().stream().filter(o -> o.name().equals("WISPS")).findFirst().orElseThrow();
+        assertEquals(java.util.List.of("0.0", "0.5", "1.0", "1.5", "2.0"), wisps.allowed());
+        assertEquals("1.0", wisps.defaultValue());
+        OptionKinds kinds = OptionKinds.parse(properties(), options().options());
+        assertTrue(kinds.isMood("WISPS"));
+        String lang = java.nio.file.Files.readString(PACK.resolve("shaders/lang/en_us.lang"));
+        assertTrue(lang.contains("option.WISPS="), "has a name");
+        assertTrue(lang.contains("option.WISPS.comment="), "has a comment");
+        assertTrue(properties().contains("uniform.vec4.agWisps"), "read as a uniform");
+    }
+
+    @Test
+    void cumulusHasWisps() throws Exception {
+        // Edges frayed into wind-drawn fibres and lone wisps between the clouds: the GLSL and the native march's Slang
+        // copy both, read from the live uniform only, and kept out of the light's reads toward the sun.
+        Path passes = PACK.resolve("../../../../../passes/cloudmarch").normalize();
+        for (Path f : new Path[] {PACK.resolve("shaders/lib/clouds/cumulus.glsl"), passes.resolve("cumulus.slang")}) {
+            String cumulus = java.nio.file.Files.readString(f);
+            assertTrue(cumulus.contains("cumulusFibre("), f + ": fibre");
+            assertTrue(cumulus.contains("cumulusWindAxes("), f + ": wind axes");
+            assertTrue(cumulus.contains("agWisps.x * detail"), f + ": reads Wisps live, where the reads have detail");
+            assertTrue(cumulus.contains("float cumulusLightDensity("), f + ": the light's density");
+            assertTrue(cumulus.contains("upwindBillows = cumulusBase(p / feature + upwind, region);"),
+                f + ": the fray and the wear share one upwind read, as the device pins");
+            assertTrue(cumulus.contains("* (1.0 - giant)"), f + ": no ragged fray under a giant's flat base");
+        }
+        assertTrue(java.nio.file.Files.readString(passes.resolve("march.slang"))
+            .contains("tau += cumulusLightDensity("), "the native light's reads see no wisps");
+        assertTrue(cumulusMarchSource(Map.of()).contains("cumulusLightDensity("), "nor the GLSL's");
+        try (PackFiles files = PackFiles.open(PACK)) {
+            for (String path : files.listFiles()) {
+                if (path.endsWith("lib/settings.glsl")
+                        || !(path.endsWith(".glsl") || path.endsWith(".vsh") || path.endsWith(".fsh") || path.endsWith(".csh"))) {
+                    continue;
+                }
+                assertFalse(java.util.regex.Pattern.compile("\\bWISPS\\b").matcher(files.read(path).orElse("")).find(),
+                    path + " reads WISPS as a macro");
+            }
+        }
+        // The 2D-noise path (no shadow pass, so no baked volume and no native march) frays as well.
+        String flat = deferred2Source(Map.of("CLOUDS", "4", "SHADOWS", "false"));
+        assertTrue(flat.contains("cumulusNoise2D("), "the 2D noise");
+        assertTrue(flat.contains("cumulusFibre("), "wisps on the 2D-noise path");
+        assertTrue(flat.contains("agWisps.x"), "Wisps read live there");
     }
 
     @Test
@@ -1162,7 +1210,7 @@ class BuiltinPackTest {
                 "WHITE_BALANCE", "TINT", "CONTRAST", "VIBRANCE", "SHADOW_HUE", "HIGHLIGHT_TINT", "LOW_LIGHT", "METERING",
                 "ADAPT_SPEED", "EXPOSURE_BRIGHTEN", "EXPOSURE_DARKEN", "CLOUD_ALTITUDE", "CLOUD_SPEED",
                 "WIND_DIRECTION", "CLOUD_R", "CLOUD_THICKNESS", "CUMULUS_SIZE", "TOWER_AMOUNT", "TOWER_HEIGHT",
-                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "FOAM_STYLE", "FOAM_WIDTH", "WATER_CRESTS",
+                "CLOUD_TURBULENCE", "CLOUD_WRAP", "MOUNTAIN_CLOUDS", "WISPS", "FOAM_STYLE", "FOAM_WIDTH", "WATER_CRESTS",
                 "UNDERWATER_STYLE", "SHAFT_SIZE", "SHAFT_SOFTNESS", "SHAFT_REACH", "SHAFT_SPEED", "UNDERWATER_GLIMMER",
                 "MOTE_SIZE", "MOTE_SHAPE", "MOTE_TRAILS", "UNDERWATER_ABSORPTION", "UNDERWATER_HAZE",
                 "UNDERWATER_DEPTH_DARKENING", "WINDOW_CLARITY", "MIRROR_STRENGTH", "WINDOW_SOFTNESS", "UNDERWATER_R",

@@ -7,6 +7,7 @@
 // gathering the light each bit of cloud sends toward the eye and how much of what lies behind it gets through.
 // CLOUD_DENSITY(p, detail, stepSize) is the style's density at a world point, defined before this file is included.
 // A style may also define, before including it:
+//   CLOUD_LIGHT_DENSITY(p, detail, stepSize)  the density the reads toward the sun see (default: CLOUD_DENSITY);
 //   CLOUD_HEIGHT_IN(p)   how far up its cloud a point is, 0 at the base and 1 at the top (default: Blocky's layer);
 //   CLOUD_STYLE_SIGMA    how much light a block of the thickest cloud takes out (default 0.12);
 //   CLOUD_LIGHT_REACH    how far the reads toward the sun reach, as a multiple of Blocky's (default 1);
@@ -22,6 +23,9 @@
 //                        one lobe shades the next;
 //   CLOUD_LIGHT_FAR_READS  how many more reads toward the sun go on across the whole cloud (none by default), and
 //   CLOUD_LIGHT_FAR_WEIGHT how much the cloud they find dims the light, against cloud close by.
+#ifndef CLOUD_LIGHT_DENSITY
+#define CLOUD_LIGHT_DENSITY(p, detail, stepSize) CLOUD_DENSITY(p, detail, stepSize)
+#endif
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
@@ -86,7 +90,7 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
 #else
         float detail = 0.0;
 #endif
-        tau += CLOUD_DENSITY(worldPos + toSun * at, detail, at - last) * (at - last);
+        tau += CLOUD_LIGHT_DENSITY(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
 #ifdef CLOUD_LIGHT_FAR_READS
@@ -97,7 +101,7 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
     float mass = 0.0;
     for (int i = 0; i < CLOUD_LIGHT_FAR_READS; i++) {
         float at = last * 2.2;
-        mass += CLOUD_DENSITY(worldPos + toSun * at, 0.0, at - last) * (at - last);
+        mass += CLOUD_LIGHT_DENSITY(worldPos + toSun * at, 0.0, at - last) * (at - last);
         last = at;
     }
     tau += mass * CLOUD_LIGHT_FAR_WEIGHT;

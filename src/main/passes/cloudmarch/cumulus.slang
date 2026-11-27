@@ -96,12 +96,23 @@ float cumulusTowers(float4 cluster)
     return clamp(cluster.x + 0.35 * clamp(frame.agMountainRange.x, 0.0, 1.0) * mountainAfternoon(), 0.0, 1.0);
 }
 
+// cumulus.glsl cumulusTopVary()
+float cumulusTopVary(float2 xz)
+{
+    return noise2d.SampleLevel((xz + cloudWind()) / (1500.0 * frame.agCumulus.x), 0.0).g;
+}
+
+// cumulus.glsl cumulusTopFrom()
+float cumulusTopFrom(float towers, float topScale, float size, float vary)
+{
+    float top = lerp(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength) * size, towers) * topScale;
+    return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
+}
+
 // cumulus.glsl cumulusTop()
 float cumulusTop(float towers, float topScale, float size, float2 xz)
 {
-    float top = lerp(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength) * size, towers) * topScale;
-    float vary = noise2d.SampleLevel((xz + cloudWind()) / (1500.0 * frame.agCumulus.x), 0.0).g;
-    return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
+    return cumulusTopFrom(towers, topScale, size, cumulusTopVary(xz));
 }
 
 // cumulus.glsl cumulusSize()
@@ -207,6 +218,22 @@ float4 cumulusNoise(float3 c, float2 region)
         v = cumulusRegionBlend(v, cumulusNoiseAt(cumulusRegionRead(c, region.x + 1.0)), region.y);
     }
     return v;
+}
+
+// cumulus.glsl cumulusWindAxes()
+float2 cumulusWindAxes()
+{
+    float a = radians(frame.agClouds.z);
+    return float2(cos(a), sin(a));
+}
+
+// cumulus.glsl cumulusFibre()
+float cumulusFibre(float3 q, float2 region)
+{
+    float2 axes = cumulusWindAxes();
+    float along = q.x * axes.x + q.z * axes.y;
+    float across = q.z * axes.x - q.x * axes.y;
+    return cumulusNoise(float3(along * 0.33333334, q.y, across * 1.5), region).y;
 }
 
 // cumulus.glsl cumulusHash()
@@ -370,8 +397,8 @@ bool cumulusEmpty(float3 worldPos)
     return h < 0.0 || h > 1.0 || cumulusCover(cluster, towers) < 0.08;
 }
 
-// cumulus.glsl cumulusDensity() (with CUMULUS_SHELVES: cumulusBody())
-float cumulusBody(float3 worldPos, float detail, float stepSize)
+// cumulus.glsl cumulusBody()
+float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
 {
     float3 field = cumulusField(worldPos.xz);
     float4 cluster = clusterAt(worldPos.xz, field);
@@ -379,7 +406,8 @@ float cumulusBody(float3 worldPos, float detail, float stepSize)
     float building = mountain * mountainAfternoon();
     float towers = cumulusTowers(cluster);
     float size = cumulusSize(cluster);
-    float top = cumulusTop(towers, cluster.w, size, worldPos.xz);
+    float vary = cumulusTopVary(worldPos.xz);
+    float top = cumulusTopFrom(towers, cluster.w, size, vary);
     float h = (worldPos.y - cloudAltitude()) / top;
     if (cumulusGiants())
     {
@@ -451,14 +479,42 @@ float cumulusBody(float3 worldPos, float detail, float stepSize)
         }
         base += bumps * detail;
     }
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / feature);
+    float3 upwind = float3(normalize(cloudWind() + float2(1e-4, 0.0)), 0.0).xzy * 0.5;
+    float upwindBillows = -1.0;
+    if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade)
+    {
+        upwindBillows = cumulusBase(p / feature + upwind, region);
+        float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + frame.rainStrength) * (1.0 - giant),
+                              smoothstep(0.7, 0.95, h) * towers * frame.thunderStrength),
+                          max(clamp((lerp(upwindBillows, 0.5, puffFade) - billows) * 8.0, 0.0, 1.0),
+                              1.0 - smoothstep(-0.06, 0.03, cluster.y)));
+        float fray = wisps * fibreFade * min(where, 1.0);
+        base += (cumulusFibre(q, region) - 0.5) * 0.15 * fray;
+    }
     float density = smoothstep(threshold - spread, threshold + spread, base);
     density *= 1.0 - smoothstep(0.8, 1.0, h);
+    float lone = 0.0;
+    if (wisps * fibreFade > 0.0 && density <= 0.0)
+    {
+        float hp = (worldPos.y - cloudAltitude()) / cumulusTopFrom(0.0, cluster.w, 1.0, vary);
+        if (hp < 0.6)
+        {
+            float mask = smoothstep(0.62, 0.78, noise2d.SampleLevel((worldPos.xz + cloudWind()) / (72.0 * feature), 0.0).b);
+            if (mask > 0.0)
+            {
+                float profile = sin(3.14159265 * clamp(hp * 1.6666666, 0.0, 1.0));
+                lone = 0.05 * wisps * fibreFade * mask * profile * smoothstep(0.55, 0.75, cumulusFibre(q, region));
+                density = max(density, lone);
+            }
+        }
+    }
     if (density <= 0.0)
     {
         return 0.0;
     }
     density *= cloudWrap(worldPos, 16.0 * clamp(billows - 0.5, -0.25, 0.25));
-    if (density <= 0.0 || detail <= 0.0)
+    if (density <= 0.0 || detail <= 0.0 || lone > 0.0)
     {
         return density;
     }
@@ -469,16 +525,19 @@ float cumulusBody(float3 worldPos, float detail, float stepSize)
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, stepSize / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, stepSize / feature));
     float wear = w * 0.43 * detail * lerp(lerp(1.0, 0.3, h), 0.35, giant);
-    float3 upwind = float3(normalize(cloudWind() + float2(1e-4, 0.0)), 0.0).xzy * 0.5;
-    float trailing = clamp((cumulusBase(p / feature + upwind, region) - billows) * 5.0, -0.5, 1.0);
+    if (upwindBillows < 0.0)
+    {
+        upwindBillows = cumulusBase(p / feature + upwind, region);
+    }
+    float trailing = clamp((upwindBillows - billows) * 5.0, -0.5, 1.0);
     wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)), 0.0, 0.85);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 
-// cumulus.glsl cumulusDensity() (CUMULUS_SHELVES; without them, cumulusBody() is cumulusDensity())
-float cumulusDensity(float3 worldPos, float detail, float stepSize)
+// cumulus.glsl cumulusCloud()
+float cumulusCloud(float3 worldPos, float detail, float stepSize, float wisps)
 {
-    float body = cumulusBody(worldPos, detail, stepSize);
+    float body = cumulusBody(worldPos, detail, stepSize, wisps);
     if (!cumulusGiants())
     {
         return body;
@@ -502,4 +561,16 @@ float cumulusDensity(float3 worldPos, float detail, float stepSize)
     }
     float shelf = cumulusShelf(amount, billows, stepSize);
     return 1.0 - (1.0 - body) * (1.0 - shelf);
+}
+
+// cumulus.glsl cumulusDensity()
+float cumulusDensity(float3 worldPos, float detail, float stepSize)
+{
+    return cumulusCloud(worldPos, detail, stepSize, frame.agWisps.x * detail);
+}
+
+// cumulus.glsl cumulusLightDensity()
+float cumulusLightDensity(float3 worldPos, float detail, float stepSize)
+{
+    return cumulusCloud(worldPos, detail, stepSize, 0.0);
 }

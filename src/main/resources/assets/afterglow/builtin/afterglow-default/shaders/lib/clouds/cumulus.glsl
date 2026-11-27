@@ -115,11 +115,19 @@ float cumulusTowers(vec4 cluster) {
 // (Tower Height, agCumulus.z), half as tall again in a thunderstorm. A noise a few clouds wide, drifting with them,
 // raises or lowers it by up to 15%, so neighbouring clouds don't share one ceiling. topScale is the cluster's: lower
 // while it builds and as it sinks away, and for the morning's flat clouds. size is the cluster's too (cumulusSize):
-// a giant's towers rise that many times as high.
-float cumulusTop(float towers, float topScale, float size, vec2 xz) {
+// a giant's towers rise that many times as high. vary is that noise's read (cumulusTopVary), so the shape can work
+// out the top of a puff and of its own cloud from one read.
+float cumulusTopVary(vec2 xz) {
+    return texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
+}
+
+float cumulusTopFrom(float towers, float topScale, float size, float vary) {
     float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size, towers) * topScale;
-    float vary = texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
+}
+
+float cumulusTop(float towers, float topScale, float size, vec2 xz) {
+    return cumulusTopFrom(towers, topScale, size, cumulusTopVary(xz));
 }
 
 // A cluster reading's size as it is drawn: 1 where there are no giants.
@@ -255,6 +263,23 @@ vec4 cumulusNoise(vec3 c, vec2 region) {
         v = cumulusRegionBlend(v, cumulusNoiseAt(cumulusRegionRead(c, region.x + 1.0)), region.y);
     }
     return v;
+}
+
+// The heading of the Wind Direction option in the world's xz plane: agClouds.z in degrees from east toward south, the
+// way cloudWind() grows. The field is read at worldPos + cloudWind(), so the shapes travel the other way, and what
+// lies along this heading now reaches a point later: Wind Direction names where the wind blows from.
+vec2 cumulusWindAxes() {
+    float a = radians(agClouds.z);
+    return vec2(cos(a), sin(a));
+}
+
+// Fibres for the wisps at q (in billow cells): the wear's second channel read with the volume turned into the wind,
+// stretched three times along it and drawn in by half across, so the strands lie long and thin downwind.
+float cumulusFibre(vec3 q, vec2 region) {
+    vec2 axes = cumulusWindAxes();
+    float along = q.x * axes.x + q.z * axes.y;
+    float across = q.z * axes.x - q.x * axes.y;
+    return cumulusNoise(vec3(along * 0.33333334, q.y, across * 1.5), region).y;
 }
 
 // A hash of a number, 0..1.
@@ -433,13 +458,10 @@ bool cumulusEmpty(vec3 worldPos) {
 // How much cloud there is at a point of the world: 0 in clear air, 1 deep in a cloud. detail (0..1) wears the edges
 // into billows. stepSize is how far apart the reads round this one are, in blocks: noise finer than that would be
 // hit or missed from one read to the next (bands when turning), so each part of the shape gives way to its average
-// as the reads spread past it, the wear first, then the puffs, then the towers.
-// With shelves this is the cloud's own body, and cumulusDensity (below) lays the shelves over it.
-#ifdef CUMULUS_SHELVES
-float cumulusBody(vec3 worldPos, float detail, float stepSize) {
-#else
-float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
-#endif
+// as the reads spread past it, the wear first, then the puffs, then the towers. wisps is how much the edges fray and
+// lone wisps lie in clear air (cumulusDensity gives Wisps there; the light's reads toward the sun none).
+// This is the cloud's own body; cumulusCloud (below) lays the shelves over it.
+float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     vec3 field = cumulusField(worldPos.xz);
     // The cluster there: x how much it grows towers, y how cloudy it is, w its top's scale.
     vec4 cluster = clusterAt(worldPos.xz, field);
@@ -448,7 +470,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float building = mountain * mountainAfternoon();
     float towers = cumulusTowers(cluster);
     float size = cumulusSize(cluster);
-    float top = cumulusTop(towers, cluster.w, size, worldPos.xz);
+    float vary = cumulusTopVary(worldPos.xz);
+    float top = cumulusTopFrom(towers, cluster.w, size, vary);
     float h = (worldPos.y - cloudAltitude()) / top;
 #ifdef CUMULUS_SHELVES
     cumulusShelfHere = cumulusShelfAt(worldPos, field, cluster);
@@ -555,10 +578,46 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
         }
         base += bumps * detail;
     }
+    // Wisps (only for reads with detail): frayed edges where clouds tear, the fibres moving the edge in and out as the
+    // bumps do, so the frayed edge stays as soft as any other. They give way as the reads spread from a quarter to half
+    // a billow apart (24 to 48 blocks at Cumulus Size 1), so a far horizon does not sparkle with them. They reach 0.075
+    // of the billows' range either way at most, so they are read only where the edge is within that.
+    float fibreFade = 1.0 - smoothstep(0.25, 0.5, stepSize / feature);
+    // The billows half a billow upwind (on the side the clouds come from), read once for the fray and the wear.
+    vec3 upwind = vec3(normalize(cloudWind() + vec2(1e-4, 0.0)), 0.0).xzy * 0.5;
+    float upwindBillows = -1.0;
+    if (wisps * fibreFade > 0.0 && abs(base - threshold) < spread + 0.075 * wisps * fibreFade) {
+        upwindBillows = cumulusBase(p / feature + upwind, region);
+        // Ragged bases (more in rain; not a giant's, which stands on a flat shelf), the sheared tops of storm towers,
+        // the downwind side (where the billows upwind are denser than here), and puffs dying where a cluster thins or
+        // the sky clears. The rounded heads of fair-weather puffs (mid-height, upwind side, a full cluster) are not
+        // frayed at all, so they keep their shape.
+        float where = max(max((1.0 - smoothstep(0.0, 0.3, h)) * (1.0 + rainStrength) * (1.0 - giant),
+                              smoothstep(0.7, 0.95, h) * towers * thunderStrength),
+                          max(clamp((mix(upwindBillows, 0.5, puffFade) - billows) * 8.0, 0.0, 1.0),
+                              1.0 - smoothstep(-0.06, 0.03, cluster.y)));
+        float fray = wisps * fibreFade * min(where, 1.0);
+        base += (cumulusFibre(q, region) - 0.5) * 0.15 * fray;
+    }
     float density = smoothstep(threshold - spread, threshold + spread, base);
     // Thinned away over the top fifth of the local top, so even the densest billows round off before it instead of
     // being cut flat there.
     density *= 1.0 - smoothstep(0.8, 1.0, h);
+    float lone = 0.0;
+    if (wisps * fibreFade > 0.0 && density <= 0.0) {
+        // Lone wisps in clear air, in sparse patches a few clouds apart (some 7000 blocks between patches at Cumulus
+        // Size 1), low in the layer: up to 0.6 of a puff's top there, thickest half way up that band. Not where the
+        // march leaps through air too clear for any cloud (cumulusEmpty).
+        float hp = (worldPos.y - cloudAltitude()) / cumulusTopFrom(0.0, cluster.w, 1.0, vary);
+        if (hp < 0.6) {
+            float mask = smoothstep(0.62, 0.78, texture2D(noisetex, (worldPos.xz + cloudWind()) / (72.0 * feature)).b);
+            if (mask > 0.0) {
+                float profile = sin(3.14159265 * clamp(hp * 1.6666666, 0.0, 1.0));
+                lone = 0.05 * wisps * fibreFade * mask * profile * smoothstep(0.55, 0.75, cumulusFibre(q, region));
+                density = max(density, lone);
+            }
+        }
+    }
     if (density <= 0.0) {
         return 0.0;
     }
@@ -566,7 +625,8 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     // The gap round the ground frays with the billows.
     density *= cloudWrap(worldPos, 16.0 * clamp(billows - 0.5, -0.25, 0.25));
 #endif
-    if (density <= 0.0 || detail <= 0.0) {
+    // A lone wisp is all edge already: the wear below would only take it away.
+    if (density <= 0.0 || detail <= 0.0 || lone > 0.0) {
         return density;
     }
     if (!read) {
@@ -581,18 +641,20 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     float wear = w * 0.43 * detail * mix(mix(1.0, 0.3, h), 0.35, giant);
     // The side the wind blows toward wears most: there the cloud trails off in scraps, while the side it comes from
     // stays firm. Where more cloud lies upwind of a point than at it, the point is on that trailing side.
-    vec3 upwind = vec3(normalize(cloudWind() + vec2(1e-4, 0.0)), 0.0).xzy * 0.5;
-    float trailing = clamp((cumulusBase(p / feature + upwind, region) - billows) * 5.0, -0.5, 1.0);
+    if (upwindBillows < 0.0) {
+        upwindBillows = cumulusBase(p / feature + upwind, region);
+    }
+    float trailing = clamp((upwindBillows - billows) * 5.0, -0.5, 1.0);
     wear = clamp(wear * (1.0 + 0.9 * trailing * (1.0 - puffFade)), 0.0, 0.85);
     return clamp((density - wear) / (1.0 - wear), 0.0, 1.0);
 }
 
-#ifdef CUMULUS_SHELVES
 // How much cloud there is at a point of the world (as cumulusBody, which see): the cloud's body and, across some of
 // the giants, their shelves. A shelf reaches out past its giant, where the body has read no billows: there they are
 // read here, at the point the body would read them, so the shelf is torn by one pattern inside the cloud and out.
-float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
-    float body = cumulusBody(worldPos, detail, stepSize);
+float cumulusCloud(vec3 worldPos, float detail, float stepSize, float wisps) {
+    float body = cumulusBody(worldPos, detail, stepSize, wisps);
+#ifdef CUMULUS_SHELVES
     float amount = cumulusShelfHere;
     if (amount <= 0.0) {
         return body;
@@ -610,6 +672,19 @@ float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
     }
     float shelf = cumulusShelf(amount, billows, stepSize);
     return 1.0 - (1.0 - body) * (1.0 - shelf);
-}
+#else
+    return body;
 #endif
+}
+
+// The density the march's reads see: with the Wisps option's wisps (agWisps.x) where they have detail.
+float cumulusDensity(vec3 worldPos, float detail, float stepSize) {
+    return cumulusCloud(worldPos, detail, stepSize, agWisps.x * detail);
+}
+
+// The density the light's reads toward the sun see: the same cloud without wisps, so wisps neither shade the cloud nor
+// cost the light anything; a wisp is lit as thin cloud is.
+float cumulusLightDensity(vec3 worldPos, float detail, float stepSize) {
+    return cumulusCloud(worldPos, detail, stepSize, 0.0);
+}
 #endif

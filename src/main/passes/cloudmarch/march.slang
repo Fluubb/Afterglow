@@ -1,9 +1,10 @@
 // The march through the Cumulus layer: copied line for line from the built-in pack's lib/clouds/march.glsl, with the
-// defines lib/clouds.glsl gives it for Cumulus (CLOUD_DENSITY cumulusDensity, CLOUD_HEIGHT_IN cumulusHeightIn,
-// sigma 0.3, light reach 2.2, near clear, the air (CLOUD_AIR), far fade at CUMULUS_FAR, lightning, afterglow shading,
-// sun by height; from High up two detailed light reads, the adaptive march with cumulusEmpty, and for the giants
-// three far light reads of weight 0.12), and cloudsTo from lib/clouds.glsl. Each function names its original, and
-// those files name this copy. CloudMarchDeviceTest runs the pack's GLSL against it.
+// defines lib/clouds.glsl gives it for Cumulus (CLOUD_DENSITY cumulusDensity, CLOUD_LIGHT_DENSITY cumulusLightDensity,
+// CLOUD_HEIGHT_IN cumulusHeightIn, sigma 0.3, light reach 2.2, near clear, the air (CLOUD_AIR), far fade at
+// CUMULUS_FAR, lightning, afterglow shading, sun by height; from High up two detailed light reads, the adaptive march
+// with cumulusEmpty, and for the giants three far light reads of weight 0.12), and cloudsTo from lib/clouds.glsl.
+// Each function names its original, and those files name this copy. CloudMarchDeviceTest runs the pack's GLSL
+// against it.
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.sky;
@@ -60,7 +61,7 @@ float cloudDepthToSun(float3 worldPos, float3 toSun)
     {
         float at = AT[i] * 2.2;
         float detail = QUALITY >= 3 ? (i < 2 ? cloudDetail() : 0.0) : 0.0;
-        tau += cumulusDensity(worldPos + toSun * at, detail, at - last) * (at - last);
+        tau += cumulusLightDensity(worldPos + toSun * at, detail, at - last) * (at - last);
         last = at;
     }
     // CLOUD_LIGHT_FAR_READS 3, CLOUD_LIGHT_FAR_WEIGHT 0.12 (CUMULUS_GIANTS), and CUMULUS_DEEP_SHADE.
@@ -70,7 +71,7 @@ float cloudDepthToSun(float3 worldPos, float3 toSun)
         for (int i = 0; i < 3; i++)
         {
             float at = last * 2.2;
-            mass += cumulusDensity(worldPos + toSun * at, 0.0, at - last) * (at - last);
+            mass += cumulusLightDensity(worldPos + toSun * at, 0.0, at - last) * (at - last);
             last = at;
         }
         tau += mass * 0.12;

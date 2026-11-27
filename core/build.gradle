@@ -48,5 +48,6 @@ test {
     systemProperty 'afterglow.builtin', rootProject.file('src/main/resources/assets/afterglow/builtin/afterglow-default').absolutePath
     systemProperty 'afterglow.cloudfixtures', rootProject.file('src/passfixtures/cloudmarch').absolutePath
     inputs.dir(rootProject.file('src/passfixtures/cloudmarch')).withPropertyName('cloudFixtures')
+    inputs.dir(rootProject.file('src/main/passes/cloudmarch')).withPropertyName('cloudMarchPasses')
     inputs.dir(rootProject.file('src/main/resources/assets/afterglow/builtin/afterglow-default')).withPropertyName('builtinPack')
 }

@@ -338,6 +338,31 @@ writes the game's target; without `final` the result is copied. No measured fram
   `Context.textures`.
 - Exposure history is lost on a resize: `PackImages` remakes every image, fixed-size ones too, when any image is
   screen-relative (the built-in pack's `bloom_img` is), so exposure jumps to the metered value once.
+- **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
+  (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
+  the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and
+  `cumulusLightDensity` (march.glsl's `CLOUD_LIGHT_DENSITY`, defaulting to `CLOUD_DENSITY` for Blocky) passes 0, so
+  the light's reads toward the sun carry no wisps. Fibre = the noise volume's wear channel at the billows' cell,
+  stretched ×1/3 along Wind Direction, ×1.5 across. The fray moves the edge, not the density: before the smoothstep,
+  `base += (fibre − 0.5)·0.15·fray`, read only where `|base − threshold| < spread + 0.075·wisps·fade`. `fray =
+  wisps·fade·where`, where = the largest of ragged base (×(1+rain), not under a giant: its base is a flat shelf),
+  sheared storm tops (towers×thunder), downwind side (the upwind read the trailing wear already makes, read once for
+  both) and a thinning cluster (`cluster.y` below about 0); fair-weather heads are not frayed. Lone wisps in clear air
+  under a sparse mask (`noisetex.b` at `/(72·billow)`, amount 0.05), spared the wear; not where the march leaps
+  through air too clear for cloud (`cumulusEmpty`). Wisps fade as reads spread from 0.25 to 0.5 billow (24–48 blocks
+  at Cumulus Size 1). Ported from the Wisps branch onto the giants with Giants' scale (billow 96, puffs 40, towers
+  150); that branch's larger bodies (144), finer grain (80), deeper puffs (56), taller towers (190) and wider warp
+  were left out, as the giants were tuned at today's scale.
+  - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` (5 wisps cases: none, thunder, rain, Full Ultra,
+    giants) within the 0.1 % `DriverTolerance`; density fixture (`src/passfixtures/wisps.slang`, Slang only): Wisps 2 =
+    Wisps 0 at reads a billow apart or more, reads without detail and the light's reads carry no wisps, at Wisps 1
+    ≥10 % of edge points and of points at 0.6–0.95 move by >0.02, lone wisps appear, wisps still show at 0.4 billow,
+    no step on rows under half a block apart, the upwind sign pinned. Checked once when ported, not kept: Wisps 0,
+    the light's reads and far reads at Wisps 2 equal the Cumulus from before, bit for bit. Mutations of the fray reach,
+    the lone mask and the giant-base gate each fail cases. The Wisps branch's tuning was by eye on its 2D-noise preview
+    at its scale; not re-tuned here. Not seen in the game, not on a GPU; GPU time not measured (the fray adds up to two
+    reads per edge step). Open from that branch: Wind Direction's label (`lang/en_us.lang`: "where the wind carries
+    the clouds", 0 = East) disagrees with the shaders, where the clouds drift the other way (Blocky too).
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.

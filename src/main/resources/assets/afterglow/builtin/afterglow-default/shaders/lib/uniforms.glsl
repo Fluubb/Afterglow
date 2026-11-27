@@ -90,6 +90,8 @@ uniform vec4 agTwilight2;
 uniform vec4 agClouds;
 uniform vec3 agCloudTint;
 uniform vec4 agCumulus;
+// How much Cumulus frays into wisps (Wisps), in x.
+uniform vec4 agWisps;
 // Where Cumulus clusters form: x Near Clouds, y Far Clouds, z Cloud Day Cycle, w Clear Sun.
 uniform vec4 agCloudMix;
 // x Near Distance (blocks; 0: the render distance), y Giant Size.
