@@ -123,9 +123,12 @@ class WeatherPlanTest {
         return UnderwaterStylesTest.read(u, at(u, dayTime, 0f), "agWeather");
     }
 
-    /** F(day) as the pool reports it: agWeather.y at day * 24000 + 20000 (every arrival is done by then). */
+    /**
+     * F(day) as the pool reports it: agWeather.y at day * 24000 + 18000 (every change is done by then, and the next
+     * day's front has not set out).
+     */
     static int typeOf(CustomUniforms u, long day) {
-        return Math.round(weather(u, day * 24000 + 20000)[1]);
+        return Math.round(weather(u, day * 24000 + 18000)[1]);
     }
 
     static int[] types(CustomUniforms u, int days) {
@@ -166,7 +169,7 @@ class WeatherPlanTest {
     void yesterdayIsWhatTodayWas() throws Exception {
         CustomUniforms u = plan();
         for (long d = 0; d < 2000; d++) {
-            assertEquals(typeOf(u, d), Math.round(weather(u, (d + 1) * 24000 + 20000)[0]), "day " + d);
+            assertEquals(typeOf(u, d), Math.round(weather(u, (d + 1) * 24000 + 18000)[0]), "day " + d);
         }
     }
 
@@ -471,7 +474,7 @@ class WeatherPlanTest {
             assertEquals(6000f, first[3]);
             assertEquals(6000f, first[2], 15f, "day " + d + " starts upwind");
             assertEquals(0f, middle[2], 15f, "day " + d + " over the camera halfway");
-            assertEquals(-6000f, last[2], 1e-3f, "day " + d + " ends downwind");
+            assertEquals(-6000f, last[2], 100f, "day " + d + " ends downwind");
             float[] w = weather(u, arrive + (long) (length / 2));
             assertEquals(0.5f, w[2], 0.01f, "the camera's blend is halfway when the front is over it");
             crossings += first[0] != first[1] ? 1 : 0;
@@ -508,6 +511,82 @@ class WeatherPlanTest {
         try (var files = java.nio.file.Files.list(Path.of("../src/main/passes/cloudmarch"))) {
             for (Path file : files.toList()) {
                 assertFalse(java.nio.file.Files.readString(file).contains("weatherFrontCover"), file + " stays as it was");
+            }
+        }
+    }
+
+    /** lib/weather.glsl's weatherFrontCover, for a place u blocks upwind of the camera (the wind does not matter here). */
+    static double frontCover(float[] front, double u) {
+        if (front[0] == front[1]) {
+            return 1.0;
+        }
+        double w = front[3];
+        double local = smooth(-w, w, u - front[2]);
+        double here = front[0] + (front[1] - front[0]) * smooth(-w, w, -front[2]);
+        if (here <= 1e-3) {
+            return 1.0;
+        }
+        return (front[0] + (front[1] - front[0]) * local) / here;
+    }
+
+    static double smooth(double e0, double e1, double x) {
+        double t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** The coverage the shaders read at a place u blocks upwind: agAirMix.y times the front. */
+    static double coverAt(CustomUniforms u, float[] pool, double upwind) {
+        return UnderwaterStylesTest.read(u, pool, "agAirMix")[1]
+            * frontCover(UnderwaterStylesTest.read(u, pool, "agWeatherFront"), upwind);
+    }
+
+    static final double[] PLACES = {-12000, -4000, -2000, 0, 2000, 4000, 12000};
+
+    @Test
+    void coverageNeverGoesNegative() throws Exception {
+        CustomUniforms u = probe(Map.of("WEATHER_VARIETY", "2", "CLOUD_VARIETY", "2"), "");
+        for (long t = 0; t < 40L * 24000; t += 250) {
+            float[] pool = at(u, t, 0f);
+            float[] front = UnderwaterStylesTest.read(u, pool, "agWeatherFront");
+            assertTrue(front[0] >= 0 && front[1] >= 0, "front at " + t);
+            assertTrue(UnderwaterStylesTest.read(u, pool, "agCloudMix")[0] >= 0, "near at " + t);
+            assertTrue(UnderwaterStylesTest.read(u, pool, "agCloudMix")[1] >= 0, "far at " + t);
+            assertTrue(UnderwaterStylesTest.read(u, pool, "agCumulus")[1] >= 0, "towers at " + t);
+            for (double place : PLACES) {
+                double cover = coverAt(u, pool, place);
+                assertTrue(cover >= 0 && cover <= 2.0, "coverage " + cover + " at " + place + ", tick " + t);
+            }
+            assertEquals(1.0, frontCover(front, 0), 1e-6, "the camera's own coverage at " + t);
+        }
+    }
+
+    @Test
+    void theFrontIsInertBetweenChanges() throws Exception {
+        CustomUniforms u = probe(Map.of("WEATHER_VARIETY", "2"), "");
+        for (long d = 0; d < 60; d++) {
+            float[] front = UnderwaterStylesTest.read(u, at(u, d * 24000 + 18000, 0f), "agWeatherFront");
+            assertEquals(front[0], front[1], "day " + d + " evening");
+        }
+    }
+
+    @Test
+    void theFarSkyNeverPops() throws Exception {
+        for (String speed : List.of("0.5", "1.0", "2.0")) {
+            CustomUniforms u = probe(Map.of("WEATHER_VARIETY", "2", "WEATHER_SPEED", speed), "");
+            double[] before = null;
+            for (long t = 0; t < 40L * 24000; t += 10) {
+                float[] pool = at(u, t, 0f);
+                double[] now = new double[PLACES.length];
+                for (int i = 0; i < PLACES.length; i++) {
+                    now[i] = coverAt(u, pool, PLACES[i]);
+                    if (before != null) {
+                        // Per half second of play; a faster Weather Speed changes faster, as asked.
+                        double limit = (Math.abs(PLACES[i]) > 5000 ? 0.1 : 0.03) * Math.max(1.0, Double.parseDouble(speed));
+                        assertTrue(Math.abs(now[i] - before[i]) <= limit,
+                            "speed " + speed + ": " + before[i] + " to " + now[i] + " at " + PLACES[i] + ", tick " + t);
+                    }
+                }
+                before = now;
             }
         }
     }

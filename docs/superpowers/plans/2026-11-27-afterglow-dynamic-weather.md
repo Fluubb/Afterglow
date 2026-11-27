@@ -513,3 +513,19 @@ left (≤ 7), checked by the budget test.
   Fair picture) and the far land is a little clearer; the difference in the haze is slight to the eye from 150 blocks
   up. Not looked at: a dawn after a clear calm night against one after a cloudy windy night, the sky breaking over
   minutes, rain over an overcast day, anything on a GPU or OpenGL.
+
+### Final review fixes (2026-11-27)
+
+A fresh whole-branch review found three problems in the front, all fixed with tests that failed first:
+- Weather Variety Full with Cloud Variety Strong took Clear's coverage scale below 0, which flipped the front's ratio
+  and overcast the whole sky early in a change out of Clear. The cloud columns now stop at 0, and the front returns 1
+  where the camera's coverage is 0 (`coverageNeverGoesNegative`).
+- The front ignored the game's rain, so a change in rain left a clear band away from the camera. Both sides now carry
+  the after-rain lean and the rain's closing (`theFrontFollowsTheRain`).
+- The front never switched off and started and stopped 6000 blocks out, so the far sky popped at every arrival. It
+  now travels from 18000 blocks upwind to 18000 downwind (faster before and after the change, which keeps the camera's
+  own timing) and is inert otherwise (`theFrontIsInertBetweenChanges`, `theFarSkyNeverPops` at every Weather Speed).
+- `tools/cloud-preview/stub.glsl` declares `agWeatherFront`. The preview was already failing at `4470116` (`fogOpen`,
+  `hazeColorFromSky`), which is not fixed here.
+
+Not looked at in the game after these fixes.

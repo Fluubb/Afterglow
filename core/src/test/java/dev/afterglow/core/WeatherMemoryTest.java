@@ -205,4 +205,33 @@ class WeatherMemoryTest {
         Run run = new Run(memory(Map.of("WEATHER_LOCK", "1", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(0.05, 1f);
         assertTrue(run.read("agAirMix")[1] >= 1.3f, "first frame " + run.read("agAirMix")[1]);
     }
+
+    @Test
+    void theFrontFollowsTheRain() throws Exception {
+        // Halfway through each change of the first days, in a minute of full rain: the sky is closed all round.
+        CustomUniforms probeU = WeatherPlanTest.probe(Map.of("WEATHER_VARIETY", "2"), WeatherPlanTest.PLAN_PROBE);
+        int checked = 0;
+        for (long d = 0; d < 12; d++) {
+            float[] plan = UnderwaterStylesTest.read(probeU, WeatherPlanTest.at(probeU, d * 24000 + 12000, 0f), "wxProbe");
+            long half = d * 24000 + Math.round(plan[0] + plan[1] / 2);
+            Run run = new Run(memory(Map.of("WEATHER_VARIETY", "2")), PLAINS, half).go(5, 1f, 0f, true).go(60, 0.5f, 1f, true);
+            float[] front = run.read("agWeatherFront");
+            if (front[0] == front[1]) {
+                continue;
+            }
+            checked++;
+            float[] types = run.read("agWeather");
+            boolean deck = types[0] >= 7 || types[1] >= 7;
+            for (double place : WeatherPlanTest.PLACES) {
+                double cover = WeatherPlanTest.coverAt(run.uniforms, run.pool, place);
+                if (deck) {
+                    // An overcast or unsettled side keeps its own coverage in rain (its low deck greys the sky).
+                    assertTrue(cover >= 0.49, "day " + d + " at " + place + ": " + cover);
+                } else {
+                    assertEquals(1.0, WeatherPlanTest.frontCover(front, place), 0.05, "day " + d + " at " + place);
+                }
+            }
+        }
+        assertTrue(checked > 3, checked + " changes checked");
+    }
 }
