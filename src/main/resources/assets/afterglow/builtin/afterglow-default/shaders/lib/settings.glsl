@@ -204,7 +204,10 @@ const int colortex0Format = R11F_G11F_B10F;
 #define HAZE_CLEARING 0.5 // [0.0 0.25 0.5 0.75]
 #define WATER_GLITTER 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
 // Weather: each day a type of its own (live options, read only through custom uniforms).
+#define WEATHER_VARIETY 1 // [0 1 2]
 #define WEATHER_LOCK 0 // [0 1 2 3 4 5 6 7 8]
+#define CLOUD_VARIETY 1 // [0 1 2]
+#define FOG_VARIETY 1 // [0 1 2]
 #define WEATHER_SPEED 1.0 // [0.5 1.0 2.0]
 #define WEATHER_SEED 0 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15]
 // Water.

@@ -302,4 +302,141 @@ class WeatherPlanTest {
             assertTrue(jumped[2] >= 0f && jumped[2] <= 1f);
         }
     }
+
+    // The spec's table, by type 1..8: coverage, towers (Building's at full afternoon), near, far, wisps, haze, dawn mist.
+    static final float[][] TABLE = {
+        {0.2f, 0f, 0.1f, 0.4f, 0.6f, 0.6f, 1.0f},
+        {1.0f, 0.5f, 0.7f, 1.0f, 1.0f, 0.9f, 1.0f},
+        {0.3f, 0f, 0.2f, 0.5f, 1.2f, 1.0f, 0.8f},
+        {0.6f, 0.3f, 0.3f, 0.8f, 0.8f, 1.8f, 0.5f},
+        {1.2f, 1.6f, 0.8f, 1.4f, 1.2f, 1.3f, 0.6f},
+        {0.4f, 0f, 0.3f, 0.4f, 1.0f, 1.2f, 0.6f},
+        {0.5f, 0f, 0.5f, 0.5f, 0.6f, 1.3f, 1.2f},
+        {1.3f, 0.8f, 1.0f, 1.0f, 1.5f, 0.8f, 0.7f},
+    };
+
+    /** The scales the weather put on today's values, read back from the uniforms at the options' defaults. */
+    static float[] scales(CustomUniforms u, float[] pool) {
+        float[] air = UnderwaterStylesTest.read(u, pool, "agAirMix");
+        float[] cumulus = UnderwaterStylesTest.read(u, pool, "agCumulus");
+        float[] mix = UnderwaterStylesTest.read(u, pool, "agCloudMix");
+        float[] wisps = UnderwaterStylesTest.read(u, pool, "agWisps");
+        float[] fog = UnderwaterStylesTest.read(u, pool, "agFogDensity");
+        float[] twilight = UnderwaterStylesTest.read(u, pool, "agTwilight2");
+        return new float[] {air[1], cumulus[1], mix[0], mix[1], wisps[0], fog[0] / 0.25f, twilight[0], twilight[2] / 0.5f};
+    }
+
+    @Test
+    void varietyOffIsTodayBitForBit() throws Exception {
+        Map<String, int[]> today = today();
+        for (int i = 0; i < FRAMES.size(); i++) {
+            CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of("WEATHER_VARIETY", "0"), List.of());
+            float[] pool = settled(u, FRAMES.get(i));
+            int checked = 0;
+            for (Map.Entry<String, Integer> slot : u.slots().entrySet()) {
+                int[] bits = today.get(key(i, slot.getKey()));
+                if (bits == null) {
+                    continue;
+                }
+                checked++;
+                for (int c = 0; c < 4; c++) {
+                    assertEquals(bits[c], Float.floatToRawIntBits(pool[slot.getValue() * 4 + c]),
+                        "frame " + i + " " + slot.getKey() + "." + "xyzw".charAt(c));
+                }
+            }
+            assertEquals(50, checked, "every uniform of today is still there");
+        }
+    }
+
+    @Test
+    void lockedTypesAreTheTable() throws Exception {
+        for (int k = 1; k <= 8; k++) {
+            CustomUniforms u = probe(Map.of("WEATHER_LOCK", String.valueOf(k), "WEATHER_VARIETY", "2"), "");
+            float[] s = scales(u, at(u, 7000, 0f));
+            for (int c = 0; c < 7; c++) {
+                assertEquals(TABLE[k - 1][c], s[c], 1e-6f, "type " + k + " column " + c);
+            }
+            assertEquals(Math.max(0.5f, Math.min(1.4f, 2f - TABLE[k - 1][5])), s[7], 1e-6f, "type " + k + " clearing");
+        }
+    }
+
+    @Test
+    void buildingTowersFollowTheHour() throws Exception {
+        CustomUniforms u = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), "");
+        assertEquals(1f, scales(u, at(u, 1000, 0f))[1], 1e-6f, "morning");
+        assertEquals(1.6f, scales(u, at(u, 9000, 0f))[1], 1e-6f, "afternoon");
+        assertEquals(1f, scales(u, at(u, 16000, 0f))[1], 1e-6f, "night");
+    }
+
+    @Test
+    void mildIsSixTenthsOfFull() throws Exception {
+        CustomUniforms full = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), "");
+        CustomUniforms mild = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "1"), "");
+        float[] f = scales(full, at(full, 7000, 0f));
+        float[] m = scales(mild, at(mild, 7000, 0f));
+        for (int c = 0; c < 7; c++) {
+            assertEquals(0.6f * (f[c] - 1f), m[c] - 1f, 1e-6f, "column " + c);
+        }
+    }
+
+    @Test
+    void domainVarietyIsSeparate() throws Exception {
+        CustomUniforms noClouds = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "CLOUD_VARIETY", "0"), "");
+        float[] a = scales(noClouds, at(noClouds, 7000, 0f));
+        assertArrayEquals(new float[] {1, 1, 1, 1, 1}, java.util.Arrays.copyOf(a, 5));
+        assertEquals(1.8f, a[5], 1e-6f);
+        CustomUniforms noFog = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "FOG_VARIETY", "0"), "");
+        float[] b = scales(noFog, at(noFog, 7000, 0f));
+        assertEquals(0.6f, b[0], 1e-6f);
+        assertArrayEquals(new float[] {1, 1, 1}, java.util.Arrays.copyOfRange(b, 5, 8));
+        CustomUniforms strong = probe(Map.of("WEATHER_LOCK", "4", "WEATHER_VARIETY", "2", "CLOUD_VARIETY", "2"), "");
+        assertEquals(1f + 1.4f * (0.6f - 1f), scales(strong, at(strong, 7000, 0f))[0], 1e-6f);
+    }
+
+    @Test
+    void everyOptionValueGivesFiniteScales() throws Exception {
+        for (String variety : List.of("0", "1", "2")) {
+            for (String speed : List.of("0.5", "1.0", "2.0")) {
+                for (int lock = 0; lock <= 8; lock++) {
+                    CustomUniforms u = probe(Map.of("WEATHER_VARIETY", variety, "WEATHER_SPEED", speed,
+                        "WEATHER_LOCK", String.valueOf(lock), "FOG_VARIETY", "2", "CLOUD_VARIETY", "2", "WEATHER_SEED", "15"), "");
+                    for (long t : new long[] {0, 4000, 9000, 23999, 3L * 24000 + 500}) {
+                        for (float v : at(u, t, 0.5f)) {
+                            assertTrue(Float.isFinite(v), variety + " " + speed + " " + lock + " at " + t);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void weatherOptionsAreMood() throws Exception {
+        OptionKinds kinds = OptionKinds.parse(BuiltinPackTest.properties(), BuiltinPackTest.options().options());
+        for (String name : List.of("WEATHER_VARIETY", "WEATHER_LOCK", "WEATHER_SPEED", "WEATHER_SEED", "FOG_VARIETY",
+                "CLOUD_VARIETY")) {
+            assertTrue(kinds.mood().contains(name), name + " is mood");
+        }
+        assertEquals(List.of(), kinds.warnings());
+    }
+
+    @Test
+    void everyTypeCompilesEverywhere() throws Exception {
+        for (int k = 1; k <= 8; k++) {
+            for (String dimension : List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+                BuiltinPackTest.compile(dimension, Map.of("WEATHER_LOCK", String.valueOf(k)));
+            }
+        }
+        BuiltinPackTest.compile(Map.of("SHADOWS", "false", "WEATHER_LOCK", "7"));
+        for (String clouds : List.of("0", "1", "2", "3", "4")) {
+            BuiltinPackTest.compile(Map.of("CLOUDS", clouds, "WEATHER_LOCK", "8"));
+        }
+    }
+
+    @Test
+    void staysWithinTheUniformBudget() throws Exception {
+        CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
+        assertEquals(51, u.slots().size());
+        assertEquals(List.of(), u.warnings());
+    }
 }
