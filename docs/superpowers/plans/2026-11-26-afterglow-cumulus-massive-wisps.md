@@ -87,6 +87,18 @@ like the finest wear, so no sparkle at distance):
    anything; a wisp is lit as thin cloud is (bright edge). This is intended.
 4. `cloudWrap` (gap round terrain) applies after both steps, so wisps part round terrain too.
 
+**Changed after the final review** (the review found the wisps near-invisible at Wisps 1; values as built, tuned on
+the offline montage, history in the progress file):
+- R1: the fray moves the edge, not the density: `base += (fibre - 0.5) * 0.15 * fray` before the smoothstep, read
+  only where `|base - threshold| < spread + 0.075 * wisps * fibreFade`; `fray = wisps * fibreFade * min(where, 1)`
+  (no floor). The old post-smoothstep fray in `0 < density < 0.6` (which stepped at 0.6) is gone.
+- R2: lone wisps return after `cloudWrap`, before the wear; amount 0.05 (mask `/(48 body)` unchanged).
+- R3: point 3 above no longer holds as written (High's first two light reads had detail 1, so they saw wisps): the
+  light's reads now use `CLOUD_LIGHT_DENSITY` (march.glsl, default `CLOUD_DENSITY`), which Cumulus defines as
+  `cumulusLightDensity` = `cumulusShape(..., wisps 0)`; `cumulusDensity` = `cumulusShape(..., agWisps.x * detail)`.
+- R4: `fibreFade = 1 - smoothstep(0.25, 0.5, stepSize / grain)` (wisps last twice as far); the fibre stays read at
+  the grain (a half-frequency read was tried and smeared into sheets).
+
 Out of scope (say so if asked): a high cirrus layer (needs its own layer above `cumulusLayerTop`), wisps in Blocky,
 changing the noise bake.
 

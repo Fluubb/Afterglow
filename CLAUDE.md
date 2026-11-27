@@ -21,7 +21,8 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
   Underwater look is in `lib/underwater.glsl` (styles: see "Underwater styles" below).
 - `testpacks/` — packs that exercise one feature each (see below).
 - `tools/cloud-noise/make_cloud_noise.py` — generates the built-in pack's `noisetex` (`--check` validates it).
-- `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds (`build.js`, `render.js`).
+- `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky and Cumulus clouds (`build.js`,
+  `render.js`; `cumulus-montage.sh` lays out Cumulus before and after the wisps).
 - `src/main/passes/` — Afterglow's own native passes (Slang, or GLSL `.comp`), compiled to SPIR-V at build time;
   `common/` is shared between them. `passes.properties` lists the entry points. `src/passfixtures/` holds the
   build's test fixtures, and `src/passfixtures/cloudmarch/` the built-in pack's old `deferred1_a`/`deferred1_b`
@@ -317,30 +318,42 @@ writes the game's target; without `final` the result is copied. No measured fram
   wisps. Body 144·Cumulus Size blocks, grain 80·Cumulus Size; puffs 56·Cloud Thickness deep; towers 190·Tower Height;
   top variation `/2250`; warp `p.xz/4096` ×60 (planned `/3072` ×45: one rawd texel then differed 0.15 % between the
   GLSL and Slang copies on llvmpipe, likely a rounding difference; not pinned down).
-  - Wisps option `WISPS` 0–2 (mood, `agWisps.x`; 0 = massive only). Fibre = the noise volume read stretched ×1/3 along
-    the wind, ×1.5 across. Fray in the edge band (0 < density < 0.6), weighted by ragged base (×(1+rain)), sheared
-    storm tops (towers×thunder), downwind side (upwind read at `p + cumulusUpwind()·0.5·body`; +axes is upwind, since
-    the field is read at `worldPos + wind` and the clouds move along -axes) and thin sky. Lone wisps under a sparse
-    mask (`noisetex.b` at `/(48·body)`, amount 0.1). Wisps fade by `stepSize >= grain`, so light reads and distance
-    carry none.
+  - Wisps option `WISPS` 0–2 (mood, `agWisps.x`; 0 = massive only; none at Cloud Quality Low, which has no detail).
+    `cumulusShape(p, detail, stepSize, wisps)` holds the shape: `cumulusDensity` passes `agWisps.x·detail`, and
+    `cumulusLightDensity` (march.glsl's `CLOUD_LIGHT_DENSITY`, defaulting to `CLOUD_DENSITY` for Blocky) passes 0, so
+    the light's reads toward the sun carry no wisps, with detail or without. Fibre = the noise volume's wear channel
+    at the grain, stretched ×1/3 along the wind, ×1.5 across. Fray moves the edge, not the density: before the
+    smoothstep, `base += (fibre − 0.5)·0.15·fray`, read only where `|base − threshold| < spread + 0.075·wisps·fade`
+    (its reach, so the density stays continuous). `fray = wisps·fade·where`, where = the largest of ragged base
+    (×(1+rain)), sheared storm tops (towers×thunder), downwind side (upwind read at `p + cumulusUpwind()·0.5·body`;
+    +axes is upwind, since the field is read at `worldPos + wind` and the clouds move along -axes) and thin sky, capped
+    at 1; the heads of fair-weather puffs (where 0) are not frayed. Lone wisps in clear air under a sparse mask
+    (`noisetex.b` at `/(48·body)`, amount 0.05), spared the wear. Wisps fade as reads spread from 0.25 to 0.5 grain
+    (20–40 blocks at Cumulus Size 1), so distance carries none.
   - **Status:** GLSL vs Slang run on llvmpipe in `CloudMarchDeviceTest` (28 cases, 4 with wisps) and a density fixture
-    (Wisps 2 = Wisps 0 at `stepSize >= grain`; Wisps 0 = the massive-only copy; the upwind sign pinned). Seen in the
-    offline preview (`tools/cloud-preview`, 2D-noise path only; the game reads the 3D volume): bodies bigger and
-    longer, heads round, lone wisps sparse and faint, fray and downwind trail subtle (clear only at Wisps 2). Not
-    seen in the game, not on a GPU; GPU time not measured. Open gates:
-    `docs/superpowers/plans/2026-11-26-afterglow-cumulus-massive-wisps-progress.md`.
+    (Slang only): Wisps 2 = Wisps 0 at `stepSize >= grain`; Wisps 0, reads without detail and the light density at
+    Wisps 2 = the massive-only copy, bit for bit; at Wisps 1, ≥10 % of edge points and of points at density 0.6–0.95
+    move by >0.02, some clear air gains cloud, wisps still show at reads 0.4 grain apart; no step on rows 0.45 blocks
+    apart; the upwind sign pinned. Seen in the offline preview (`tools/cloud-preview`, 2D-noise path only; the game
+    reads the 3D volume): Wisps 0 as before; Wisps 1 softens and frays edges and lays faint wind-drawn veils near
+    overhead, but shows no distinct strands; Wisps 2 stronger, still clearly cumulus. Fray reach, floor and lone amount
+    were tuned by eye on that montage (four tries; the plan records them). Not seen in the game, not on a GPU; GPU time
+    not measured. Open gates: `docs/superpowers/plans/2026-11-26-afterglow-cumulus-massive-wisps-progress.md`.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
 - **cloudmarch status:** built, and run on llvmpipe in `CloudMarchDeviceTest` against the pack's own
   `deferred1_a`/`_b` (fixture copies compiled into a copy of the pack, as the mod compiles them). On Mesa 25.2.8
-  the march (raw, rawd) and the history are the same to the bit; on Mesa 26.0.8 (GitHub's `ubuntu-latest`) one
-  distance in one texel of one case differs by 0.002 %, the driver rounding a step of the two compilers' SPIR-V
-  differently. So the test allows up to 3 texels an image within 0.1 % (`DriverTolerance`; never the 1e6/-1
-  markers): checked after every frame, over eight frames (still, moving, a 40-block jump), at every
-  Cloud Resolution × Cloud Quality, with thunder, at dawn, mountain band on and off, with a NaN history texel and
-  after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a GPU,
-  or built on Windows/macOS; GPU time against the old GLSL not measured
+  the march (raw, rawd) and the history were the same to the bit before the wisps; on Mesa 26.0.8 (GitHub's
+  `ubuntu-latest`) one distance in one texel of one case differs by 0.002 %, the driver rounding a step of the two
+  compilers' SPIR-V differently. So the test allows up to 3 texels an image within 0.5 % (`DriverTolerance`; never
+  the 1e6/-1 markers). The bound was 0.1 % until the wisps: their edge noise moves the edge inside a narrow
+  smoothstep and so amplifies the same compiler/driver rounding difference (0.25 % in one texel of
+  `half-medium-thunder-wisps2` on Mesa 25.2.8 llvmpipe); widened with the user's approval. Mutations still fail
+  many cases by large margins. Checked after every frame, over eight frames (still, moving, a 40-block jump), at
+  every Cloud Resolution × Cloud Quality, with thunder, at dawn, mountain band on and off, with a NaN history texel
+  and after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a
+  GPU, or built on Windows/macOS; GPU time against the old GLSL not measured
   (`docs/superpowers/plans/2026-11-23-afterglow-n1-cloud-march-progress.md`).
 - **Status:** built, and run on llvmpipe in `NativePassesDeviceTest` (bloom, exposure, odd sizes, NaN/Inf pixels,
   base, subgroup and GLSL histogram builds give bit-identical bins). Not yet run in the game, on a GPU, or built on
