@@ -27,7 +27,7 @@ float cloudTime()
 float2 windNow()
 {
     float a = radians(frame.agClouds.z);
-    return float2(cos(a), sin(a)) * 2.1 * frame.agClouds.y * cloudTime();
+    return -float2(cos(a), sin(a)) * 2.1 * frame.agClouds.y * cloudTime();
 }
 
 static float2 frameWind = float2(0.0);

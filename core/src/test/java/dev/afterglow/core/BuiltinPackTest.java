@@ -486,6 +486,29 @@ class BuiltinPackTest {
     }
 
     @Test
+    void everythingTheWindCarriesTravelsTowardWindDirection() throws Exception {
+        // Wind Direction is "where the wind carries the clouds": the clouds' patterns are read back against the
+        // heading (so they travel along it), and so are the water's waves and the mist's patches, in GLSL and in the
+        // native march's copy. CloudMarchDeviceTest.wispsFadeWithStepSize pins the clouds' way on a device.
+        String lang = java.nio.file.Files.readString(PACK.resolve("shaders/lang/en_us.lang"));
+        assertTrue(lang.contains("option.WIND_DIRECTION.comment=Where the wind carries Afterglow's clouds"), "the label");
+        Path passes = PACK.resolve("../../../../../passes/cloudmarch").normalize();
+        assertTrue(java.nio.file.Files.readString(PACK.resolve("shaders/lib/clouds/common.glsl"))
+            .contains("return -vec2(cos(a), sin(a)) * 2.1 * agClouds.y * cloudTime();"), "clouds");
+        assertTrue(java.nio.file.Files.readString(passes.resolve("clouds.slang"))
+            .contains("return -float2(cos(a), sin(a)) * 2.1 * frame.agClouds.y * cloudTime();"), "native clouds");
+        assertTrue(java.nio.file.Files.readString(PACK.resolve("shaders/lib/clouds/clusters.glsl"))
+            .contains("return vec2(cos(a), sin(a)) * 2.1 * agClouds.y;"), "clusters move with them");
+        assertTrue(java.nio.file.Files.readString(passes.resolve("clusters.slang"))
+            .contains("return float2(cos(a), sin(a)) * 2.1 * frame.agClouds.y;"), "native clusters");
+        String water = java.nio.file.Files.readString(PACK.resolve("shaders/lib/water.glsl"));
+        assertTrue(water.contains("return vec2(cos(a), sin(a));") && water.contains("waveLayer(p - w * 0.55 * t,"),
+            "the widest waves");
+        assertTrue(java.nio.file.Files.readString(PACK.resolve("shaders/lib/fog.glsl")).contains("(world - drift) / 48.0"),
+            "the mist's patches");
+    }
+
+    @Test
     void wispsIsAMoodOptionReadAsAUniform() throws Exception {
         PackOptions.Option wisps = options().options().stream().filter(o -> o.name().equals("WISPS")).findFirst().orElseThrow();
         assertEquals(java.util.List.of("0.0", "0.5", "1.0", "1.5", "2.0"), wisps.allowed());

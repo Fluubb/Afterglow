@@ -360,6 +360,12 @@ class CloudMarchDeviceTest {
      */
     static float[] densities(CloudCases.Run run, PassImage out, float wisps, float billows, float blocks, float detail,
                              float later, boolean upwind, float zoom, boolean light) throws Exception {
+        return densities(run, out, wisps, billows, blocks, detail, later, upwind ? 1f : 0f, zoom, light);
+    }
+
+    /** As above, with upwind 2: the field as it is now read that far back against Wind Direction's heading. */
+    static float[] densities(CloudCases.Run run, PassImage out, float wisps, float billows, float blocks, float detail,
+                             float later, float upwind, float zoom, boolean light) throws Exception {
         try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), DENSITY, List.of(), null, null);
              PassPipeline pipeline = host.pipeline("wisps", "density", Map.of("QUALITY", run.c.quality()), "");
              PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
@@ -371,7 +377,7 @@ class CloudMarchDeviceTest {
             block.flush();
             long linear = host.linearSampler();
             ByteBuffer push = ByteBuffer.allocateDirect(28).order(ByteOrder.nativeOrder()).putFloat(billows)
-                .putFloat(blocks).putFloat(detail).putFloat(later).putFloat(upwind ? 1f : 0f).putFloat(zoom)
+                .putFloat(blocks).putFloat(detail).putFloat(later).putFloat(upwind).putFloat(zoom)
                 .putFloat(light ? 1f : 0f).flip();
             vulkan.run(commands -> {
                 pipeline.bind(commands, block.buffer(), Map.of(
@@ -513,6 +519,19 @@ class CloudMarchDeviceTest {
                 assertTrue(seen > 100, "the grid meets cloud (" + seen + " points)");
                 assertTrue(agree > 0.95 * seen, "the field upwind now is the field here later: " + agree + " of " + seen
                     + " points agree");
+                // And the clouds travel toward Wind Direction's heading, as the option's label says and as the water's
+                // waves and the mist's patches do: what lies back against the heading now is here later.
+                float[] behind = densities(run, out, 0f, 0f, 1f, 0f, 50f, 2f, 1f, false);
+                int seenBehind = 0;
+                int agreeBehind = 0;
+                for (int i = 0; i < later.length; i++) {
+                    if (later[i] > 0f || behind[i] > 0f) {
+                        seenBehind++;
+                        agreeBehind += Math.abs(later[i] - behind[i]) < 0.02f ? 1 : 0;
+                    }
+                }
+                assertTrue(agreeBehind > 0.95 * seenBehind, "the clouds travel toward Wind Direction's heading: "
+                    + agreeBehind + " of " + seenBehind + " points agree");
             }
         }
     }

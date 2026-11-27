@@ -76,10 +76,11 @@ vec2 clusterEnvelope(float age, float life) {
     return vec2(up * down, mix(0.5, 1.0, up) * mix(0.6, 1.0, down));
 }
 
-// How the clouds move across the world, in blocks a second: against the way cloudWind() grows.
+// How the clouds move across the world, in blocks a second: toward the Wind Direction option, against the way
+// cloudWind() grows.
 vec2 clusterVelocity() {
     float a = radians(agClouds.z);
-    return -vec2(cos(a), sin(a)) * 2.1 * agClouds.y;
+    return vec2(cos(a), sin(a)) * 2.1 * agClouds.y;
 }
 
 // The near band round the player: out to the render distance (never less than 512 blocks), easing into the far band
