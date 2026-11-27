@@ -420,8 +420,8 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   - **Status:** GLSL vs Slang on llvmpipe in `CloudMarchDeviceTest` at the defaults (variety 1, puffiness 1, merge 1);
     `wispsFadeWithStepSize` runs at Size Variety 0. The commits went in while the device tests were still running;
     the whole `./gradlew check` then passed on Mesa 25.2.8 llvmpipe with `spirv-val` (2026-11-27, 906 tests, none
-    failed). Looked at in `rendersViews` pictures on llvmpipe (merge 0 against 1). Not seen in the game, not on a GPU;
-    GPU time not measured; values untuned guesses.
+    failed), and CI passed on `main` after the merge (llvmpipe on `ubuntu-latest`). Looked at in `rendersViews` pictures
+    on llvmpipe (merge 0 against 1). Not seen in the game, not on a GPU; GPU time not measured; values untuned guesses.
 - **cloudground status:** built, and run on llvmpipe in `CloudGroundDeviceTest` against a GLSL copy of the old
   `shadowcomp3`–`7` (`src/passfixtures/groundref.comp`): same bits in held, view and smooth over three frames with
   a moving camera, at every Cloud Wrap value; three deliberate mutations each fail it. Not run in the game.
