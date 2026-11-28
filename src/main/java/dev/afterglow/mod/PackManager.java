@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.afterglow.core.BlockProperties;
 import dev.afterglow.core.IrisSelection;
 import dev.afterglow.core.LoadContext;
+import dev.afterglow.core.LoadLog;
 import dev.afterglow.core.PackCompiler;
 import dev.afterglow.core.PackCompiler.CompiledPack;
 import dev.afterglow.core.PackException;
@@ -61,6 +62,11 @@ public final class PackManager {
     /** What went wrong when the pack named problemPack was last loaded, for the shader pack screen; null when nothing. */
     private String problem;
     private String problemPack = "";
+    /**
+     * The chosen pack's last load as the shader pack screen's load log shows it: a copy of what reached the game's
+     * log about it. Begun anew on each reload; kept, with the failure, while Afterglow Default runs in its place.
+     */
+    private volatile LoadLog loadLog;
     private String pendingWarning;
     private static final String CONFIG_UNREADABLE =
         "config/afterglow.json could not be read and was left as it is; fix it and press the reload key (see the log)";
@@ -768,6 +774,7 @@ public final class PackManager {
         }
         problem = null;
         problemPack = packName;
+        loadLog = new LoadLog(packName);
         // The built-in pack runs on Vulkan only: chosen on OpenGL (a new install's default), it is no pack.
         boolean vulkan = dev.afterglow.mod.vulkan.VulkanExtras.device() != null;
         if (dev.afterglow.core.BuiltinPack.runnable(packName, vulkan).isEmpty() || standingBy) {
@@ -862,6 +869,7 @@ public final class PackManager {
             loadPack(packName, options, dimension, false);
             pendingMessage = withoutImagesNote(reason, buffers);
             problem = problem == null ? "Runs without its own images: " + reason : problem;
+            note(packName, LoadLog.Level.WARN, "Runs without its own images: " + reason);
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
@@ -885,6 +893,8 @@ public final class PackManager {
             loadPack(packName, options, dimension, customImages);
             pendingMessage = "loaded " + packName + " without Afterglow's " + String.join(", ", notMade) + " pass"
                 + (notMade.size() == 1 ? "" : "es") + ": " + reason + " (see the log)";
+            note(packName, LoadLog.Level.WARN, "Runs without Afterglow's " + String.join(", ", notMade) + " pass"
+                + (notMade.size() == 1 ? "" : "es") + ": " + reason);
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
@@ -938,6 +948,7 @@ public final class PackManager {
             // Logged here, not after compiling: a pack that then fails must still say what was ignored or passed through.
             for (String warning : pack.warnings()) {
                 AfterglowMod.LOGGER.warn("Pack {}: {}", name, warning);
+                note(name, LoadLog.Level.WARN, warning);
             }
             // The options are known once the pack is read: report them even if a program then fails to compile,
             // because switching an option off is how a player gets past a feature Afterglow lacks.
@@ -976,21 +987,28 @@ public final class PackManager {
                     continue;
                 }
                 AfterglowMod.LOGGER.warn("Pack {}: {}", name, warning);
+                note(name, LoadLog.Level.WARN, warning);
             }
             for (String warning : compiled.blockProperties().warnings()) {
                 AfterglowMod.LOGGER.warn("Pack {}: {}", name, warning);
+                note(name, LoadLog.Level.WARN, "block.properties: " + warning);
             }
             if (!compiled.unknownUniforms().isEmpty()) {
                 AfterglowMod.LOGGER.warn("Pack {} reads uniforms Afterglow does not provide (they are zero): {}",
                     name, compiled.unknownUniforms());
+                note(name, LoadLog.Level.WARN, "Reads uniforms Afterglow does not provide (zero): "
+                    + String.join(", ", compiled.unknownUniforms()));
             }
             AfterglowMod.LOGGER.info("Loaded pack {} with {} programs", name, compiled.programs().size());
+            note(name, LoadLog.Level.OK, "Loaded with " + compiled.programs().size() + " programs in "
+                + (System.nanoTime() - start) / 1_000_000 + " ms");
             pendingMessage = "loaded " + name;
             if (compiled.gbufferError() != null) {
                 AfterglowMod.LOGGER.warn("Pack {} runs without its gbuffer programs: {}", name, compiled.gbufferError());
                 pendingMessage = "loaded " + name + " without its gbuffer programs: " + compiled.gbufferError()
                     + " (see the log)";
                 problem = "Runs without its gbuffer programs: " + compiled.gbufferError();
+                note(name, LoadLog.Level.WARN, problem);
             }
             String shadowProblem = compiled.shadowError() != null ? compiled.shadowError() : runner.shadowFailure();
             if (shadowProblem != null) {
@@ -998,6 +1016,7 @@ public final class PackManager {
                 pendingMessage = "loaded " + name + " without its shadow pass: " + shadowProblem + " (see the log)";
                 problem = problem == null ? "Runs without its shadow pass: " + shadowProblem
                     : problem + "; and without its shadow pass: " + shadowProblem;
+                note(name, LoadLog.Level.WARN, "Runs without its shadow pass: " + shadowProblem);
             }
             // Programs left out one group at a time: the pack runs, and says what it runs without.
             String[][] leftOut = {
@@ -1010,6 +1029,7 @@ public final class PackManager {
                     pendingMessage = "loaded " + name + " without " + group[0] + ": " + group[1] + " (see the log)";
                     problem = problem == null ? "Runs without " + group[0] + ": " + group[1]
                         : problem + "; and without " + group[0] + ": " + group[1];
+                    note(name, LoadLog.Level.WARN, "Runs without " + group[0] + ": " + group[1]);
                 }
             }
             noteTaauFailure();
@@ -1022,11 +1042,13 @@ public final class PackManager {
         if (taauProblem != null) {
             pendingMessage = "pack " + packName + ": " + taauProblem + " (see the log)";
             problem = problem == null ? taauProblem : problem + "; " + taauProblem;
+            note(packName, LoadLog.Level.WARN, taauProblem);
         }
         String passProblem = runner == null ? null : runner.takeNewNativePassFailure();
         if (passProblem != null) {
             pendingMessage = "pack " + packName + ": " + passProblem + " (see the log)";
             problem = problem == null ? passProblem : problem + "; " + passProblem;
+            note(packName, LoadLog.Level.WARN, passProblem);
         }
     }
 
@@ -1038,6 +1060,7 @@ public final class PackManager {
         pendingMessage = "pack " + packName + " failed: " + reason + " (see the log)";
         problem = "Failed: " + reason;
         problemPack = packName;
+        note(packName, LoadLog.Level.ERROR, problem);
         // The built-in pack runs in its place from the next reload, which may be this frame's: never mid-frame.
         if (dev.afterglow.core.BuiltinPack.fallsBackFrom(packName, fallback, dev.afterglow.mod.vulkan.VulkanExtras.device() != null)) {
             fallbackFor = reason;
@@ -1110,6 +1133,7 @@ public final class PackManager {
             pendingMessage = "pack " + packName + " failed: " + reason + "; running Afterglow Default instead (see the log)";
             problem = "Failed: " + reason + ". Afterglow Default runs in its place.";
             problemPack = packName;
+            note(packName, LoadLog.Level.INFO, "Afterglow Default runs in its place.");
         } catch (PackException | IOException | RuntimeException | LinkageError e) {
             AfterglowMod.LOGGER.error("The built-in pack failed as well", e);
             closeRunner();
@@ -1118,6 +1142,24 @@ public final class PackManager {
             pendingMessage = "pack " + packName + " failed, and Afterglow Default as well (see the log)";
             problem = "Failed: " + reason + ". Afterglow Default failed as well.";
             problemPack = packName;
+            note(packName, LoadLog.Level.ERROR, "Afterglow Default failed as well.");
+        }
+    }
+
+    /** The load log of the pack in use, or null before it has been loaded: shown on the shader pack screen. */
+    LoadLog loadLog() {
+        LoadLog log = loadLog;
+        return log != null && log.pack().equals(packName) ? log : null;
+    }
+
+    /**
+     * Adds to the load log when it is pack's: the built-in pack loaded in a failed pack's place adds nothing. Display
+     * only, so it never throws into the load.
+     */
+    private void note(String pack, LoadLog.Level level, String text) {
+        LoadLog log = loadLog;
+        if (log != null && log.pack().equals(pack)) {
+            log.add(level, text);
         }
     }
 
