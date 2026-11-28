@@ -21,16 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Java 25
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v6
 
       # The device tests run the native passes on Mesa's software Vulkan device (llvmpipe)
       # with the validation layer; spirv-val checks every SPIR-V module the build makes.
@@ -45,7 +45,7 @@ jobs:
         run: ./gradlew assemble
 
       - name: Upload the jar
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: afterglow-${{ github.sha }}
           path: build/libs/*.jar
@@ -63,7 +63,7 @@ jobs:
 
       - name: Upload the test reports
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: test-report-${{ github.sha }}
           path: |
