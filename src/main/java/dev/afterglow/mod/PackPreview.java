@@ -104,7 +104,7 @@ final class PackPreview {
         if (dark > 0) {
             graphics.fill(x, top, x + width, top + imageHeight, Motion.fade(0xB0000000, dark * in));
             if (current != null) {
-                graphics.centeredText(font, Component.literal("Shaders are off"), x + width / 2, top + imageHeight / 2 - 4,
+                graphics.centeredText(font, Component.literal("Shader Toggle is off"), x + width / 2, top + imageHeight / 2 - 4,
                     Motion.fade(0xFFD0D0D0, dark * in));
             }
         }

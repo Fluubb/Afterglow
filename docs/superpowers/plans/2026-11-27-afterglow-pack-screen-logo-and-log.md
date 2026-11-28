@@ -193,7 +193,7 @@ Controls search. Registering KeyMappings is out of scope unless asked (see the q
   count + state as today, and the `PATCH` badge as a small tag right of the patch name instead of over the image.
 - [ ] **Step 3: Log box** at `logX, logY, logWidth, logHeight`: `0x60000000` fill, `0x30FFFFFF` outline, a heading
   "Load log" in `0xFF8A8A8A`, then entries wrapped with `font.split` to `logWidth - 8`, 10 px a line, clipped with
-  `enableScissor`. Colours: OK `PackList.ACCENT`, INFO `0xFFA0A0A0`, WARN `0xFFFFD27A`, ERROR `PackList.PROBLEM`; a
+  `enableScissor`. Colours: OK `0xFF6FD67C` (the switch's green, chosen by the user over the accent amber), INFO `0xFFA0A0A0`, WARN `0xFFFFD27A`, ERROR `PackList.PROBLEM`; a
   3x3 dot of that colour before each entry. What it shows:
   - shown pack is the one in use and the toggle is on → the log's entries, headline first;
   - shown pack not in use → one INFO line "Not loaded — press Apply to load it";
@@ -211,7 +211,7 @@ Controls search. Registering KeyMappings is out of scope unless asked (see the q
 - [ ] **Step 7:** Look at it: copy `testpacks/afterglow-broken` and `afterglow-test` into `run/shaderpacks/`, then
   `./gradlew runClient -Dafterglow.packScreen=open -Dafterglow.screenshotAfter=10` (once with each pack in use, and
   with a 1920x1080 `pack.png` dropped into one). Check the Review Focus items 1–5 by eye. Record in the commit message
-  where it was seen (GPU, or llvmpipe only); if no display is available, say "not yet seen".
+  where it was seen (GPU, or llvmpipe only); mockup: https://claude.ai/artifact/S9UXP7tb6RQTLcobEsaXE1. If no display is available, say "not yet seen".
 - [ ] **Step 8:** Commit `pack screen: square logo beside the title, load log below`.
 
 ---

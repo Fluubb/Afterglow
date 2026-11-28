@@ -29,7 +29,7 @@ Afterglow comes with its own pack, **Afterglow Default**, and has been tested wi
 | --- | --- |
 | F8 | Open the shader pack screen (in a world, on the pause menu or title screen) |
 | F9 | Reload the pack |
-| F10 | Turn shaders on/off |
+| F10 | Shader Toggle (shaders on/off) |
 | F1 | Hide the pack screen to look at the world (Escape brings it back) |
 
 Change the keys with `menuKey`, `reloadKey` and `toggleKey` in `config/afterglow.json` (SDL scancodes: 65 = F8,
@@ -38,7 +38,7 @@ Change the keys with `menuKey`, `reloadKey` and `toggleKey` in `config/afterglow
 ## The shader pack screen
 
 - The list on the left shows every pack; the selected one is previewed on the right. A dot marks the pack in use
-  (red if it isn't running), and the **Shaders** switch at the top right turns shaders on and off.
+  (red if it isn't running), and the **Shader Toggle** switch at the top right turns shaders on and off.
 - Nothing changes until **Apply** (screen stays open) or **Done**/**Escape** (closes). **Cancel** discards changes.
   Double-click or Enter applies a pack.
 - If the pack failed to load, or runs without some of its parts, the reason appears in red in the preview.

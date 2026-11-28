@@ -116,7 +116,9 @@ final class PackScreen extends Screen implements PackList.Host {
         }
         list = addRenderableWidget(new PackList(minecraft, this, packs.shaderpacksFolder()));
         preview = new PackPreview(font);
-        toggle = addRenderableWidget(FlatWidgets.toggle(Component.literal("Shaders"), () -> on, button -> flip(), 84));
+        // "Shader Toggle", so a player looking for the switch finds it by that name.
+        toggle = addRenderableWidget(FlatWidgets.toggle(Component.literal("Shader Toggle"), () -> on, button -> flip(),
+            font.width("Shader Toggle") + 46));
         settings = addRenderableWidget(FlatWidgets.button(settingsLabel(false), button -> openSettings(), 96));
         savePatch = addRenderableWidget(FlatWidgets.button(Component.literal("Save Patch..."), button -> savePatchPressed(), 96));
         cancel = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_CANCEL, button -> close(), 64));
