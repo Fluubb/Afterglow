@@ -6,6 +6,7 @@ import dev.afterglow.core.PackScreens;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -92,13 +93,13 @@ final class OptionEdits {
 
     String valueText(PackOptions.Option option) {
         String value = value(option);
-        return option.toggle() ? (value.equals("true") ? "On" : "Off") : labels.value(option.name(), value);
+        return option.toggle() ? (value.equals("true") ? I18n.get("options.on") : I18n.get("options.off")) : labels.value(option.name(), value);
     }
 
     /** The profile the values agree with, by its label; "Custom" when they agree with none. */
     String profileText() {
         String profile = screens.profileOf(values);
-        return profile == null ? "Custom" : labels.profile(profile);
+        return profile == null ? I18n.get("afterglow.options.custom") : labels.profile(profile);
     }
 
     /** Sets what the next profile sets, of the options there are; the first profile after the last or after none. */

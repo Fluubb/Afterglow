@@ -35,6 +35,13 @@ dependencies {
 	include project(':core')
 
 	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
+	// Mod Menu, for its "Configure" button; it is not needed to run.
+	compileOnly "maven.modrinth:modmenu:${project.modmenu_version}"
+
+	// Key mappings in Options > Controls. Fabric API's module on its own (Iris bundles the same one), so Afterglow
+	// still needs no Fabric API; with Fabric API installed the loader keeps the newer copy.
+	implementation "net.fabricmc.fabric-api:fabric-key-mapping-api-v1:${project.key_mapping_api_version}"
+	include "net.fabricmc.fabric-api:fabric-key-mapping-api-v1:${project.key_mapping_api_version}"
 
 	testImplementation platform('org.junit:junit-bom:5.11.4')
 	testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -79,4 +86,17 @@ tasks.withType(JavaCompile).configureEach {
 
 java {
 	withSourcesJar()
+}
+
+// ./gradlew runClient keeps testpacks/ copied into run/shaderpacks/, so the packs CLAUDE.md describes are there to
+// pick. Only those folders are written; other packs in run/shaderpacks/ are left alone. -PnoTestPacks skips it.
+def skipTestPacks = providers.gradleProperty('noTestPacks').isPresent()
+def copyTestPacks = tasks.register('copyTestPacks', Copy) {
+	description = 'Copies testpacks/ into run/shaderpacks/ for runClient.'
+	from('testpacks')
+	into(layout.projectDirectory.dir('run/shaderpacks'))
+	onlyIf { !skipTestPacks }
+}
+tasks.matching { it.name == 'runClient' }.configureEach {
+	dependsOn copyTestPacks
 }

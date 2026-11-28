@@ -1,10 +1,12 @@
 name: Build
 
-# Builds the mod jar on every push to main (and on demand from the Actions tab),
-# then uploads it as a downloadable artifact of the run.
+# Builds the mod jar on every push to main, on every pull request (so breakage shows before merging),
+# and on demand from the Actions tab, then uploads it as a downloadable artifact of the run.
+# Tagged releases are built by release.yml.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:

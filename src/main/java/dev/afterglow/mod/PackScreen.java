@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -65,6 +66,9 @@ final class PackScreen extends Screen implements PackList.Host {
     private Button cancel;
     private Button apply;
     private Button done;
+    /** Shown with a problem: copy it for a bug report, and open the log it points to. */
+    private Button copyError;
+    private Button openLog;
     /** In a world: hides everything but itself, so the pack just applied can be seen. */
     private Button hide;
     private boolean hidden;
@@ -87,7 +91,7 @@ final class PackScreen extends Screen implements PackList.Host {
 
     /** parent is the screen it was opened from, shown again when it closes; null in a world with no screen open. */
     PackScreen(Screen parent, PackManager packs) {
-        super(Component.literal("Shader Packs"));
+        super(Component.translatable("afterglow.screen.title"));
         this.parent = parent;
         this.packs = packs;
         this.on = packs.shadersOn();
@@ -117,16 +121,20 @@ final class PackScreen extends Screen implements PackList.Host {
         list = addRenderableWidget(new PackList(minecraft, this, packs.shaderpacksFolder()));
         preview = new PackPreview(font);
         // "Shader Toggle", so a player looking for the switch finds it by that name.
-        toggle = addRenderableWidget(FlatWidgets.toggle(Component.literal("Shader Toggle"), () -> on, button -> flip(),
-            font.width("Shader Toggle") + 46));
+        Component toggleLabel = Component.translatable("afterglow.screen.shaders");
+        toggle = addRenderableWidget(FlatWidgets.toggle(toggleLabel, () -> on, button -> flip(), font.width(toggleLabel) + 46));
         settings = addRenderableWidget(FlatWidgets.button(settingsLabel(false), button -> openSettings(), 96));
-        savePatch = addRenderableWidget(FlatWidgets.button(Component.literal("Save Patch..."), button -> savePatchPressed(), 96));
+        savePatch = addRenderableWidget(FlatWidgets.button(Component.translatable("afterglow.screen.savePatch"), button -> savePatchPressed(), 96));
         cancel = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_CANCEL, button -> close(), 64));
-        apply = addRenderableWidget(FlatWidgets.accentButton(Component.literal("Apply"), button -> apply(true), 64));
+        apply = addRenderableWidget(FlatWidgets.accentButton(Component.translatable("afterglow.screen.apply"), button -> apply(true), 64));
         done = addRenderableWidget(FlatWidgets.button(CommonComponents.GUI_DONE, button -> onClose(), 64));
+        copyError = addRenderableWidget(FlatWidgets.button(Component.translatable("afterglow.screen.copyError"), button -> copyError(), 80));
+        copyError.setTooltip(Tooltip.create(Component.translatable("afterglow.screen.copyError.tip")));
+        openLog = addRenderableWidget(FlatWidgets.button(Component.translatable("afterglow.screen.openLog"), button -> openLog(), 72));
+        openLog.setTooltip(Tooltip.create(Component.translatable("afterglow.screen.openLog.tip")));
         if (minecraft.level != null) {
-            hide = addRenderableWidget(FlatWidgets.button(Component.literal("Hide"), button -> setHidden(!hidden), 40));
-            hide.setTooltip(Tooltip.create(Component.literal("Hide this screen to see the pack (F1); Escape shows it again")));
+            hide = addRenderableWidget(FlatWidgets.button(Component.translatable("afterglow.screen.hide"), button -> setHidden(!hidden), 40));
+            hide.setTooltip(Tooltip.create(Component.translatable("afterglow.screen.hide.tip")));
         }
         menu = null;
         watchFolder();
@@ -154,7 +162,7 @@ final class PackScreen extends Screen implements PackList.Host {
 
     /** "Pack Settings...", with a dot while changes made on the options screens wait. */
     private static Component settingsLabel(boolean waiting) {
-        return Component.literal(waiting ? "Pack Settings... •" : "Pack Settings...");
+        return waiting ? Component.translatable("afterglow.screen.packSettings").append(" •") : Component.translatable("afterglow.screen.packSettings");
     }
 
     /** The pack selected when the buttons were last brought up to date: a new one makes Pack Settings hop. */
@@ -178,6 +186,10 @@ final class PackScreen extends Screen implements PackList.Host {
         preview.place(previewX, top, right - previewX, bottom - top);
         settings.setPosition(previewX, preview.buttonsY());
         savePatch.setPosition(previewX + settings.getWidth() + 4, preview.buttonsY());
+        // At the left of the foot, where the version is shown otherwise: the pane is never wide enough beside Pack
+        // Settings, and a small window has no room under the problem.
+        copyError.setPosition(left, height - FOOTER + 6);
+        openLog.setPosition(left + copyError.getWidth() + 4, height - FOOTER + 6);
         toggle.setPosition(right - toggle.getWidth(), 7);
         if (hide != null) {
             hide.setPosition(toggle.getX() - hide.getWidth() - 4, 7);
@@ -200,8 +212,9 @@ final class PackScreen extends Screen implements PackList.Host {
                 widget.visible = !hide;
             }
         }
+        showProblemButtons(hide ? null : shownProblem());
         if (this.hide != null) {
-            this.hide.setMessage(Component.literal(hide ? "Show" : "Hide"));
+            this.hide.setMessage(Component.translatable(hide ? "afterglow.screen.show" : "afterglow.screen.hide"));
         }
     }
 
@@ -319,13 +332,15 @@ final class PackScreen extends Screen implements PackList.Host {
         boolean inUse = packs.shadersOn() && selected != null && selected.equals(applied)
             && (patch == null || patch.equals(activePatch));
         boolean loaded = inUse && on && applied.equals(packs.currentPack());
-        String problem = loaded ? packs.problem() : null;
+        String problem = shownProblem();
+        showProblemButtons(problem);
         preview.draw(graphics, on, inUse, patch != null && modified, problem, loaded ? packs.loadLog() : null, list.isEmpty(),
             patchView(selected, patch),
             Motion.easeOut(openedAt, 120, 380), pointerX, pointerY);
 
         // The foot: a notice for a moment when there is one, fading out, and otherwise the version, faintly.
         int footY = height - FOOTER + 12;
+        boolean footTaken = copyError.visible;
         if (noticeTicks > 0 && notice != null) {
             float fade = Math.min(1, (noticeTicks - delta) / 20f);
             int colour = overUndo(mouseX, mouseY) ? 0xFFFFFFFF : 0xFFE0E0E0;
@@ -337,7 +352,7 @@ final class PackScreen extends Screen implements PackList.Host {
                     graphics.fill(x, footY + 9, x + font.width(undoLabel()), footY + 10, Motion.fade(PackList.ACCENT, fade));
                 }
             }
-        } else {
+        } else if (!footTaken) {
             graphics.text(font, version, left, footY, Motion.fade(0xFF5A5A5A, in));
         }
         if (menu != null) {
@@ -346,7 +361,7 @@ final class PackScreen extends Screen implements PackList.Host {
     }
 
     private static Component undoLabel() {
-        return Component.literal("Undo");
+        return Component.translatable("afterglow.screen.undo");
     }
 
     /** Whether the pointer is on the Undo after a deleted patch's notice. */
@@ -426,21 +441,60 @@ final class PackScreen extends Screen implements PackList.Host {
         settings.setMessage(settingsLabel(current && packs.hasUnappliedEdits()));
         if (patch != null) {
             // On a patch, the second button keeps the options in use in it again.
-            savePatch.setMessage(Component.literal("Update Patch"));
+            savePatch.setMessage(Component.translatable("afterglow.screen.updatePatch"));
             savePatch.active = current && patch.equals(activePatch) && modified;
             setTip(savePatch, (savePatch.active
-                ? "Keep the options as they are now in this patch"
-                : patch.equals(activePatch) ? "The options are as this patch has them" : "Apply this patch to change and update it"));
+                ? I18n.get("afterglow.screen.updatePatch.tip")
+                : patch.equals(activePatch) ? I18n.get("afterglow.screen.updatePatch.same") : I18n.get("afterglow.screen.updatePatch.notApplied")));
         } else {
-            savePatch.setMessage(Component.literal("Save Patch..."));
+            savePatch.setMessage(Component.translatable("afterglow.screen.savePatch"));
             savePatch.active = current && !list.selectedMissing();
             setTip(savePatch, (savePatch.active
-                ? "Keep the options this pack runs with as a patch of it" : "Apply this pack to save its options as a patch"));
+                ? I18n.get("afterglow.screen.savePatch.tip") : I18n.get("afterglow.screen.savePatch.notApplied")));
         }
         // Apply has something to do when the switch, the pack, or the patch differs from what is in use, or the
         // options have moved away from the patch selected, which Apply then puts back.
         apply.active = on != packs.shadersOn() || selected != null && !selected.equals(applied)
             || on && patch != null && (!patch.equals(activePatch) || modified);
+    }
+
+    /** Why the pack selected and in use is not running, or null: what the preview shows in red. */
+    private String shownProblem() {
+        if (list == null) {
+            return null;
+        }
+        String selected = list.selectedName();
+        String patch = list.selectedPatch();
+        boolean inUse = packs.shadersOn() && selected != null && selected.equals(applied)
+            && (patch == null || patch.equals(activePatch));
+        return inUse && on && applied.equals(packs.currentPack()) ? packs.problem() : null;
+    }
+
+    private void showProblemButtons(String problem) {
+        if (copyError != null) {
+            // They step aside while a notice is shown in the foot ("Copied the error…"), and come back after.
+            boolean show = problem != null && !hidden && !(noticeTicks > 0 && notice != null);
+            copyError.visible = show;
+            openLog.visible = show;
+        }
+    }
+
+    /** The problem, with what a bug report needs to make sense of it, on the clipboard. */
+    private void copyError() {
+        String problem = packs.problem();
+        if (problem == null) {
+            return;
+        }
+        String text = version + ", " + packs.rendererName() + "\nPack: " + packs.currentPack() + "\n" + problem;
+        minecraft.keyboardHandler.setClipboard(text);
+        notify(Component.translatable("afterglow.screen.copyError.done").withStyle(ChatFormatting.ITALIC));
+    }
+
+    /** The game's log, where the details of a failure are: the file itself, or its folder when there is none. */
+    private void openLog() {
+        Path logs = FabricLoader.getInstance().getGameDir().resolve("logs");
+        Path latest = logs.resolve("latest.log");
+        Blaze3D.openPath(Files.isRegularFile(latest) ? latest : logs);
     }
 
     private final Map<Button, String> tips = new HashMap<>();
@@ -526,7 +580,7 @@ final class PackScreen extends Screen implements PackList.Host {
         boolean again = pack.equals(applied) && patch != null && patch.equals(activePatch);
         if (on && patch != null && (pressed || !again)) {
             if (!packs.applyPatch(pack, patch)) {
-                notify(Component.literal("Could not apply " + patch + " (see the log)").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+                notify(Component.translatable("afterglow.notice.applyFailed", patch).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
             }
         } else {
             packs.choose(pack, on);
@@ -546,7 +600,7 @@ final class PackScreen extends Screen implements PackList.Host {
         if (packs.hasOptions()) {
             minecraft.gui.setScreen(packs.optionsScreen(this));
         } else {
-            notify(Component.literal("This pack has no options").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+            notify(Component.translatable("afterglow.notice.noOptions").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
         }
     }
 
@@ -572,13 +626,13 @@ final class PackScreen extends Screen implements PackList.Host {
     /** Asks for a name and keeps the options the pack in use runs with as a new patch of it. */
     private void saveCurrentAsPatch(String pack) {
         List<String> names = patches(pack);
-        minecraft.gui.setScreen(new PatchNameScreen(this, "Save Patch", "Save", Patch.nextName(names), names, null, name -> {
+        minecraft.gui.setScreen(new PatchNameScreen(this, I18n.get("afterglow.patchName.saveTitle"), I18n.get("afterglow.patchName.save"), Patch.nextName(names), names, null, name -> {
             if (write(new Patch(name, pack, packs.currentSettings()))) {
                 packs.setActivePatch(name);
                 expanded.add(pack);
                 keepPack = pack;
                 keepPatch = name;
-                notify(Component.literal("Saved " + name).withStyle(ChatFormatting.ITALIC));
+                notify(Component.translatable("afterglow.notice.saved", name).withStyle(ChatFormatting.ITALIC));
             }
         }));
     }
@@ -591,7 +645,7 @@ final class PackScreen extends Screen implements PackList.Host {
         if (write(new Patch(patch, pack, packs.currentSettings()))) {
             packs.setActivePatch(patch);
             patchesChanged();
-            notify(Component.literal("Updated " + patch).withStyle(ChatFormatting.ITALIC));
+            notify(Component.translatable("afterglow.notice.updated", patch).withStyle(ChatFormatting.ITALIC));
         }
     }
 
@@ -602,14 +656,14 @@ final class PackScreen extends Screen implements PackList.Host {
             return true;
         } catch (IOException | RuntimeException e) {
             AfterglowMod.LOGGER.error("Could not save the patch {} of {}", patch.name(), patch.pack(), e);
-            notify(Component.literal("Could not save " + patch.name() + " (see the log)").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+            notify(Component.translatable("afterglow.notice.saveFailed", patch.name()).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
             return false;
         }
     }
 
     private void renamePatch(String pack, String patch) {
         List<String> names = patches(pack);
-        minecraft.gui.setScreen(new PatchNameScreen(this, "Rename Patch", "Rename", patch, names, patch, name -> {
+        minecraft.gui.setScreen(new PatchNameScreen(this, I18n.get("afterglow.patchName.renameTitle"), I18n.get("afterglow.patchName.rename"), patch, names, patch, name -> {
             if (name.equals(patch)) {
                 return;
             }
@@ -617,7 +671,7 @@ final class PackScreen extends Screen implements PackList.Host {
                 store().rename(pack, patch, name);
             } catch (IOException | RuntimeException e) {
                 AfterglowMod.LOGGER.error("Could not rename the patch {} of {}", patch, pack, e);
-                notify(Component.literal("Could not rename " + patch + " (see the log)").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+                notify(Component.translatable("afterglow.notice.renameFailed", patch).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
                 return;
             }
             if (pack.equals(packs.currentPack()) && patch.equals(packs.activePatch())) {
@@ -649,7 +703,7 @@ final class PackScreen extends Screen implements PackList.Host {
             }
         } catch (IOException | RuntimeException e) {
             AfterglowMod.LOGGER.error("Could not delete the patch {} of {}", patch, pack, e);
-            notify(Component.literal("Could not delete " + patch + " (see the log)").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+            notify(Component.translatable("afterglow.notice.deleteFailed", patch).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
             return;
         }
         boolean wasActive = pack.equals(packs.currentPack()) && patch.equals(packs.activePatch());
@@ -662,7 +716,7 @@ final class PackScreen extends Screen implements PackList.Host {
         if (patches(pack).isEmpty()) {
             expanded.remove(pack);
         }
-        notify(Component.literal("Deleted " + patch + ".").withStyle(ChatFormatting.ITALIC));
+        notify(Component.translatable("afterglow.notice.deleted", patch).withStyle(ChatFormatting.ITALIC));
         // Set after notify, which forgets the last patch deleted.
         deleted = gone;
         deletedWasActive = wasActive;
@@ -683,14 +737,14 @@ final class PackScreen extends Screen implements PackList.Host {
         expanded.add(patch.pack());
         list.select(patch.pack(), patch.name());
         updateButtons();
-        notify(Component.literal("Restored " + patch.name()).withStyle(ChatFormatting.ITALIC));
+        notify(Component.translatable("afterglow.notice.restored", patch.name()).withStyle(ChatFormatting.ITALIC));
     }
 
     private void copyPatch(String pack, String patch) {
         Patch found = store().find(pack, patch);
         if (found != null) {
             minecraft.keyboardHandler.setClipboard(found.text());
-            notify(Component.literal("Copied " + patch + " as text: paste it here to add it").withStyle(ChatFormatting.ITALIC));
+            notify(Component.translatable("afterglow.notice.copied", patch).withStyle(ChatFormatting.ITALIC));
         }
     }
 
@@ -710,7 +764,7 @@ final class PackScreen extends Screen implements PackList.Host {
     private void pastePatch(String selectedPack) {
         Patch patch = clipboardPatch();
         if (patch == null) {
-            notify(Component.literal("There is no patch on the clipboard").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+            notify(Component.translatable("afterglow.notice.noPatchOnClipboard").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
             return;
         }
         String pack = packs.availablePacks().contains(patch.pack()) ? patch.pack() : selectedPack;
@@ -720,7 +774,7 @@ final class PackScreen extends Screen implements PackList.Host {
             list.select(pack, name);
             updateButtons();
             String title = list.selectedPack() != null ? list.selectedPack().shownName : pack;
-            notify(Component.literal("Added " + name + " to " + title).withStyle(ChatFormatting.ITALIC));
+            notify(Component.translatable("afterglow.notice.addedPatch", name, title).withStyle(ChatFormatting.ITALIC));
         }
     }
 
@@ -739,20 +793,20 @@ final class PackScreen extends Screen implements PackList.Host {
         boolean current = pack.equals(packs.currentPack());
         boolean missing = list.selectedMissing();
         List<PopupMenu.Item> items = new ArrayList<>();
-        items.add(PopupMenu.Item.of("Apply", !missing, () -> apply(true)));
-        items.add(PopupMenu.Item.of("Pack Settings...", !missing, this::openSettings));
+        items.add(PopupMenu.Item.of(I18n.get("afterglow.screen.apply"), !missing, () -> apply(true)));
+        items.add(PopupMenu.Item.of(I18n.get("afterglow.screen.packSettings"), !missing, this::openSettings));
         items.add(null);
         if (patch != null) {
-            items.add(PopupMenu.Item.of("Rename...", true, () -> renamePatch(pack, patch)));
-            items.add(PopupMenu.Item.of("Duplicate", true, () -> duplicatePatch(pack, patch)));
-            items.add(PopupMenu.Item.of("Update with Current Options", current, () -> updatePatch(pack, patch)));
-            items.add(PopupMenu.Item.of("Copy as Text", true, () -> copyPatch(pack, patch)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.rename"), true, () -> renamePatch(pack, patch)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.duplicate"), true, () -> duplicatePatch(pack, patch)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.update"), current, () -> updatePatch(pack, patch)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.copy"), true, () -> copyPatch(pack, patch)));
             items.add(null);
-            items.add(new PopupMenu.Item("Delete", true, true, () -> deletePatch(pack, patch)));
+            items.add(new PopupMenu.Item(I18n.get("afterglow.menu.delete"), true, true, () -> deletePatch(pack, patch)));
         } else {
-            items.add(PopupMenu.Item.of("Save Options as Patch...", current && !missing, () -> saveCurrentAsPatch(pack)));
-            items.add(PopupMenu.Item.of("Paste Patch", !missing && clipboardPatch() != null, () -> pastePatch(pack)));
-            items.add(PopupMenu.Item.of("Open Patches Folder", !missing, () -> openPatchesFolder(pack)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.saveAsPatch"), current && !missing, () -> saveCurrentAsPatch(pack)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.paste"), !missing && clipboardPatch() != null, () -> pastePatch(pack)));
+            items.add(PopupMenu.Item.of(I18n.get("afterglow.menu.openPatches"), !missing, () -> openPatchesFolder(pack)));
         }
         menu = new PopupMenu(font, items, x, y, width, height);
     }
@@ -784,7 +838,7 @@ final class PackScreen extends Screen implements PackList.Host {
     }
 
     private static String valueText(PackManager.OptionCatalog catalog, dev.afterglow.core.PackOptions.Option option, String value) {
-        return option.toggle() ? (value.equals("true") ? "On" : "Off") : catalog.labels().value(option.name(), value);
+        return option.toggle() ? (value.equals("true") ? I18n.get("options.on") : I18n.get("options.off")) : catalog.labels().value(option.name(), value);
     }
 
     private void openFolder() {
@@ -855,8 +909,8 @@ final class PackScreen extends Screen implements PackList.Host {
     public void onFilesDrop(List<Path> paths) {
         List<Path> dropped = paths.stream().filter(dev.afterglow.core.PackList::isPack).toList();
         if (dropped.isEmpty()) {
-            notify(Component.literal(paths.size() == 1 ? paths.getFirst().getFileName() + " is not a shader pack"
-                : "None of those are shader packs").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+            notify((paths.size() == 1 ? Component.translatable("afterglow.notice.notAPack", paths.getFirst().getFileName().toString())
+                : Component.translatable("afterglow.notice.noPacks")).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
             return;
         }
         Path folder = packs.shaderpacksFolder();
@@ -866,12 +920,12 @@ final class PackScreen extends Screen implements PackList.Host {
                 Files.createDirectories(folder);
                 copy(pack, folder.resolve(name));
             } catch (FileAlreadyExistsException e) {
-                notify(Component.literal(name + " is already in the shaderpacks folder").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+                notify(Component.translatable("afterglow.notice.alreadyThere", name).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
                 refresh();
                 return;
             } catch (IOException | RuntimeException e) {
                 AfterglowMod.LOGGER.warn("Could not copy {} into {}", pack, folder, e);
-                notify(Component.literal("Could not add " + name + " (see the log)").withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
+                notify(Component.translatable("afterglow.notice.addFailed", name).withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
                 refresh();
                 return;
             }
@@ -882,9 +936,9 @@ final class PackScreen extends Screen implements PackList.Host {
         if (dropped.size() == 1) {
             list.select(first, null);
             updateButtons();
-            notify(Component.literal("Added " + first).withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+            notify(Component.translatable("afterglow.notice.added", first).withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
         } else {
-            notify(Component.literal("Added " + dropped.size() + " packs").withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
+            notify(Component.translatable("afterglow.notice.addedPacks", dropped.size()).withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
         }
     }
 

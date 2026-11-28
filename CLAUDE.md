@@ -40,7 +40,8 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
     ./gradlew build        # mod jar in build/libs
     ./gradlew :core:test   # tests that run without the game
     ./gradlew test         # those, and the native passes run on this machine's Vulkan device (skipped without one)
-    ./gradlew runClient    # start the game with the mod (game dir: run/)
+    ./gradlew runClient    # start the game with the mod (game dir: run/); copies testpacks/ into run/shaderpacks/
+                           # first (only those folders; -PnoTestPacks skips it)
 
 Native passes: the build compiles `src/main/passes` to SPIR-V and writes a manifest per entry point read back from
 the SPIR-V (bindings, push constants, specialisation constants, workgroup size, capabilities), so Slang and GLSL
@@ -57,9 +58,14 @@ release; dropping `exact` from the two lines switches them back to `-O2`.
 For the device tests on a machine without a GPU: `apt-get install mesa-vulkan-drivers vulkan-validationlayers
 spirv-tools` (llvmpipe). `-PwithGlslHistogram` adds the GLSL histogram build to the jar for comparison.
 
-Versions live in `gradle.properties` (Minecraft 26.3, Fabric Loader 0.19.5, Sodium mc26.3-0.9.2). Java 25.
-CI (`.github/workflows/build.yml`) builds the jar on every push to `main`, uploads it, then runs `:core:test`
-and the native-pass device tests on llvmpipe with SPIR-V validation (failures upload the test reports).
+Versions live in `gradle.properties` (Minecraft 26.3, Fabric Loader 0.19.5, Sodium mc26.3-0.9.2; Fabric API's
+key mapping module 2.0.8, bundled; Mod Menu 21.0.1, compiled against only). Java 25.
+CI (`.github/workflows/build.yml`) builds the jar on every push to `main` and every pull request, uploads it, then
+runs `:core:test` and the native-pass device tests on llvmpipe with SPIR-V validation (failures upload the test
+reports). Releases (`.github/workflows/release.yml`): push a tag `vX.Y.Z`; it builds with `-Pversion=X.Y.Z`, runs the
+same tests, and publishes a GitHub release with the jars and the `## [X.Y.Z]` section of `CHANGELOG.md` as notes (a
+tag with a hyphen is a pre-release). Neither workflow has run yet with these changes. Player-facing changes go under
+**Unreleased** in `CHANGELOG.md`; licence MIT (`LICENSE`).
 
 Pack survey — everything that stops a pack, without starting the game:
 
@@ -88,6 +94,9 @@ camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those.
   failing kind of program is skipped with a warning and the game draws that geometry.
 - Pack-specific extensions are written as `shaders.properties` comments (`# afterglow.…`) so Iris/OptiFine
   ignore them.
+- Interface text lives in `src/main/resources/assets/afterglow/lang/en_us.json` (`Component.translatable`, or
+  `I18n.get` where a screen draws strings). Not translated yet: pack-provided text (labels, comments, names), and the
+  chat lines and failure reasons PackManager builds from core's English messages.
 
 ## Developer system properties (`-Dafterglow.…`)
 
@@ -473,7 +482,48 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
 
 ### Options and config
 - `config/afterglow.json`: `pack`, `enabled`, `options` (non-default values), `menuKey`/`reloadKey`/`toggleKey`
-  (SDL scancodes; 65 = F8, 66 = F9, 67 = F10).
+  (SDL scancodes; 65 = F8, 66 = F9, 67 = F10: now only the defaults of the Controls entries, see "Keys"),
+  `welcomeShown`/`openGlHintShown` (the one-time toasts).
+
+### Keys, hints, F3, safe start, Mod Menu (QOL, 2026-11-27)
+- **Keys** (`Keys`): key mappings through Fabric API's key mapping module, bundled (jar-in-jar; Iris bundles the same
+  version), so Afterglow still needs no Fabric API. Without Iris: `key.afterglow.menu/reload/toggle` under
+  "Afterglow". With Iris on OpenGL (`standingBy`): none registered, none handled; Iris's keys and screens only (the
+  title/pause-screen menu key is not handled either). With Iris on Vulkan: Iris registers only
+  `iris.keybind.shaderPackSelection` (its `VKOnly_InitKeys`), whose screen `IrisScreenMixin` replaces; Afterglow
+  registers `iris.keybind.reload` and `iris.keybind.toggleShaders` under Iris's category (`IrisVKOnly.irisKeybindCategory`,
+  reflection) with Iris's defaults (R, K), so options.txt's bindings are shared between renderers. The menu press is
+  left to Iris in the world (Afterglow never consumes it) and matched by name on the title/pause screens;
+  `IrisScreenMixin` never opens a second pack screen over one. If a name is taken already, the existing mapping is
+  used by name. Reload/toggle are `consumeClick` (world, no screen open), no longer polled with any screen open.
+  Read from Iris 1.11.7's bytecode, not tried with Iris in the game.
+- **Hints**: once per install, in the first world (not with `screenshotAfter`/`packScreen`, not while Iris runs packs):
+  a toast with the menu key; on OpenGL a toast and a chat line that Vulkan runs more.
+- **Copy Error / Open Log** at the left of the pack screen's foot (in place of the version) while there is a problem;
+  they step aside while a notice shows there. Copies "Afterglow VERSION, Vulkan (GPU, driver …)", the pack and the
+  problem; opens `logs/latest.log`. The red problem text under Pack Settings now gets only the lines that fit above
+  the foot (none at 854x480, GUI scale 2, where it used to run under the foot's buttons), and hovering "Not running"
+  shows all of it.
+- **F3**: `AfterglowDebugEntry` registered as `afterglow:afterglow` (`DebugScreenEntriesMixin`, `<clinit>` RETURN) and
+  `IN_OVERLAY` by default (`DebugScreenEntryListMixin`, as Iris does on OpenGL). Lines from `PackManager.debugLines`;
+  nothing while Iris runs packs.
+- **Safe start** (`core/CrashGuard`): `config/afterglow/crash-guard.txt` is written before each load (and the
+  fallback's) and removed after 300 frames with the pack, or 10 frames and 30 s (or when nothing runs), or on `Minecraft.stop` (optional hook). Two sessions in a row that
+  end with it present: the next start sets `enabled` false in memory only, does not even read or compile the pack
+  until shaders are turned on (key, screen or Iris's file), says so in chat, clears the file.
+  Java failures while loading were already caught; this is for driver crashes.
+- **Translations** (`Translations`, `ClientLanguageMixin`): without Fabric API the game never reads a mod's
+  `assets/*/lang`, so Afterglow's lang files are added from the jar to the table `ClientLanguage.loadFrom` builds
+  (at its `Map.copyOf`), under anything a resource pack defines. Optional.
+- **Mod Menu**: `compat/ModMenuEntry` ("modmenu" entrypoint): the pack screen; Iris's `ShaderPackScreen` (reflection)
+  while Iris runs packs.
+- **Status:** `CrashGuardTest` unit tests. Seen on a software Vulkan device only (llvmpipe, Mesa 25.2.8, 854x480,
+  Xvfb, `runClient` without Iris, Sodium or Mod Menu, 2026-11-27): the three keys under "Afterglow" in Key Binds
+  (F8/F9/F10, saved in options.txt), F8 on the title screen and in the world, the welcome toast once the loading
+  screen closed, the F3 lines, translated screens, Copy Error (clipboard text checked) and the foot's layout with
+  `afterglow-broken`, a safe start from a hand-written guard file (no pack read; F3 "safe start"; F10 loaded it),
+  the guard settling by the 30 s rule, and two sessions killed while the fallback was loading tripping it. Not seen:
+  anything with Iris installed (OpenGL or Vulkan), Mod Menu, the OpenGL toast, Open Log, a real driver crash, a GPU.
 - `config/afterglow-options.txt` lists a loaded pack's options. Unknown names/values are reported in chat.
 - Patches: `config/afterglow/patches/<pack>/` as `NAME=value` files. Applying writes options where the pack's
   options are kept anyway (Iris's `shaderpacks/<pack>.txt` when Iris is installed).

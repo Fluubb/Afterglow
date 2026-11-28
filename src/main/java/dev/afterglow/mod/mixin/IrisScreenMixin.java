@@ -26,6 +26,10 @@ abstract class IrisScreenMixin {
         if (name.equals(IRIS_PLACEHOLDER) || name.equals(IRIS_PACK_SCREEN)) {
             ci.cancel();
             Gui gui = (Gui) (Object) this;
+            if (AfterglowMod.packs().isPackScreen(gui.screen())) {
+                // Already open (the one key pressed on a menu screen opened it): never a second over it.
+                return;
+            }
             // The screen it is opened over is where Iris's screen would have gone back to.
             gui.setScreen(AfterglowMod.packs().packScreen(gui.screen()));
         }

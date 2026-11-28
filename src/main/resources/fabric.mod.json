@@ -8,7 +8,8 @@
   "environment": "client",
   "entrypoints": {
     "client": ["dev.afterglow.mod.AfterglowMod"],
-    "sodium:config_api_user": ["dev.afterglow.mod.sodium.SodiumOptionsPage"]
+    "sodium:config_api_user": ["dev.afterglow.mod.sodium.SodiumOptionsPage"],
+    "modmenu": ["dev.afterglow.mod.compat.ModMenuEntry"]
   },
   "mixins": ["afterglow.mixins.json", "afterglow.sodium.mixins.json"],
   "depends": {

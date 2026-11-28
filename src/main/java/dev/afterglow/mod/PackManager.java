@@ -1,6 +1,5 @@
 package dev.afterglow.mod;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.afterglow.core.BlockProperties;
 import dev.afterglow.core.IrisSelection;
 import dev.afterglow.core.LoadContext;
@@ -42,9 +41,6 @@ public final class PackManager {
     private int generation;
     private boolean reloadRequested = true;
     private boolean depthCaptured;
-    private boolean reloadKeyWasDown;
-    private boolean toggleKeyWasDown;
-    private boolean menuKeyWasDown;
     /**
      * -Dafterglow.packScreen=open shows the shader pack screen a few seconds into the world, and
      * -Dafterglow.packScreen=pick:NAME makes the choice that screen would, without anyone at the keyboard.
@@ -91,6 +87,15 @@ public final class PackManager {
     private boolean redirectSeen;
     private boolean redirectWarned;
     private String frameFailure;
+    /** Notices the game dying while a pack loads (see CrashGuard); a safe start runs without shaders. */
+    private final dev.afterglow.core.CrashGuard crashGuard;
+    /** Messages for chat, translated; shown once the player is in a world. */
+    private final List<Component> pendingNotices = new java.util.ArrayList<>();
+    private boolean hintsShown;
+    /** Started with shaders off by CrashGuard: no pack is loaded at all until shaders are turned on again. */
+    private boolean safeStart;
+    /** When the pack in use started loading (System.nanoTime), for settling the crash guard. */
+    private long loadStarted;
     private Throwable frameFailureCause;
 
     PackManager(Path gameDir) {
@@ -107,6 +112,22 @@ public final class PackManager {
         this.irisFile = gameDir.resolve("config").resolve("iris.properties");
         this.patchStore = new dev.afterglow.core.PatchStore(gameDir.resolve("config").resolve("afterglow").resolve("patches"));
         this.standingBy = IrisCompat.irisRunsPacks(gameDir);
+        Keys.register(config, standingBy);
+        this.crashGuard = dev.afterglow.core.CrashGuard.open(gameDir.resolve("config").resolve("afterglow").resolve("crash-guard.txt"));
+        if (crashGuard.tripped() && !standingBy) {
+            // In memory only: the next start runs the pack again, and the on/off key or the screen turns it back on now.
+            config.enabled = false;
+            safeStart = true;
+            AfterglowMod.LOGGER.warn("The game ended {} times in a row while loading shader pack {}: starting with shaders off",
+                dev.afterglow.core.CrashGuard.LIMIT, crashGuard.pack());
+            pendingNotices.add(Component.translatable("afterglow.safeStart",
+                crashGuard.pack().isEmpty() ? Component.translatable("afterglow.safeStart.unknownPack") : Component.literal(crashGuard.pack())));
+            try {
+                crashGuard.reset();
+            } catch (IOException e) {
+                AfterglowMod.LOGGER.warn("Could not clear {}", "config/afterglow/crash-guard.txt", e);
+            }
+        }
         if (standingBy) {
             AfterglowMod.LOGGER.info("Iris is installed and running: it draws the shader pack, and Afterglow stands by. "
                 + "With the game set to Vulkan, Afterglow runs the pack chosen in Iris.");
@@ -192,6 +213,11 @@ public final class PackManager {
             pollIris();
         }
         if (!packName.isEmpty() && !currentDimension().equals(loadedDimension)) {
+            reloadRequested = true;
+        }
+        if (safeStart && on()) {
+            // Turned on again (key, screen or Iris's file): the pack loads now, as on any start.
+            safeStart = false;
             reloadRequested = true;
         }
         if (reloadRequested) {
@@ -302,6 +328,10 @@ public final class PackManager {
                 AfterglowMod.LOGGER.warn("The hand hook has not run in 600 frames; if the hand has been on screen, the game is drawing it and the pack cannot tell it from the world");
             }
         }
+        // Settled once the pack has drawn for a while: 300 frames, or on a slow device 10 frames and 30 seconds.
+        if (runner == null || framesWithPack >= 300 || framesWithPack >= 10 && System.nanoTime() - loadStarted > 30_000_000_000L) {
+            settleCrashGuard();
+        }
         if (runner != null && on() && depthCaptured) {
             try {
                 if (handDepth != null) {
@@ -345,9 +375,7 @@ public final class PackManager {
     }
 
     private void pollKeys() {
-        boolean reloadDown = InputConstants.isKeyDown(config.reloadKey);
-        boolean toggleDown = InputConstants.isKeyDown(config.toggleKey);
-        if (reloadDown && !reloadKeyWasDown) {
+        if (Keys.reloadPressed()) {
             AfterglowConfig fresh = AfterglowConfig.load(configFile);
             configUnreadable = fresh == null;
             if (fresh == null) {
@@ -362,7 +390,7 @@ public final class PackManager {
                 requestReload();
             }
         }
-        if (toggleDown && !toggleKeyWasDown) {
+        if (Keys.togglePressed()) {
             config.enabled = !config.enabled;
             if (!configUnreadable) {
                 config.save(configFile);
@@ -375,10 +403,9 @@ public final class PackManager {
                 BlockIds.clear();
             }
         }
-        boolean menuDown = InputConstants.isKeyDown(config.menuKey);
         boolean testOpens = !SCREEN_TEST.isEmpty() && ++framesForScreenTest == 300;
         Minecraft mc = Minecraft.getInstance();
-        if ((menuDown && !menuKeyWasDown || testOpens && SCREEN_TEST.equals("open")) && mc.gui.screen() == null) {
+        if ((Keys.menuPressed() || testOpens && SCREEN_TEST.equals("open")) && mc.gui.screen() == null) {
             mc.gui.setScreen(new PackScreen(null, this));
         }
         if (testOpens && SCREEN_TEST.startsWith("pick:")) {
@@ -413,9 +440,6 @@ public final class PackManager {
             values.put(pair[0], pair[1]);
             applyOptions(values);
         }
-        reloadKeyWasDown = reloadDown;
-        toggleKeyWasDown = toggleDown;
-        menuKeyWasDown = menuDown;
     }
 
     // ---- the shader pack screen ----
@@ -424,17 +448,75 @@ public final class PackManager {
      * Opens the shader pack screen over a menu outside the level (the title screen, the pause menu) when the
      * menu key is what was pressed; in a world with no screen open, the key is polled each frame instead.
      */
-    public boolean menuKeyPressed(net.minecraft.client.gui.screens.Screen over) {
-        if (!InputConstants.isKeyDown(config.menuKey)) {
+    public boolean menuKeyPressed(net.minecraft.client.gui.screens.Screen over, net.minecraft.client.input.KeyEvent event) {
+        // With Iris running packs (OpenGL) the key is Iris's alone.
+        if (standingBy || !Keys.isMenuKey(event)) {
             return false;
         }
         Minecraft.getInstance().gui.setScreen(new PackScreen(over, this));
         return true;
     }
 
+    /** True when Iris is installed and runs packs (OpenGL): its screens and keys are the ones in use. */
+    public boolean irisRunsPacks() {
+        return standingBy;
+    }
+
     /** True when Iris is installed but stood aside for Vulkan: Afterglow's screens then stand in for Iris's. */
     public boolean replacesIris() {
         return IrisCompat.INSTALLED && !standingBy;
+    }
+
+    /** "Vulkan" or "OpenGL", and the graphics card: for bug reports and the F3 screen. */
+    public String rendererName() {
+        String api = dev.afterglow.mod.vulkan.VulkanExtras.device() != null ? "Vulkan" : "OpenGL";
+        try {
+            com.mojang.renderpearl.api.device.DeviceInfo info = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo();
+            return api + " (" + info.name() + ", driver " + info.driverInfo() + ")";
+        } catch (RuntimeException | LinkageError e) {
+            return api;
+        }
+    }
+
+    /**
+     * Lines for the F3 screen: the pack and whether it runs, the renderer, the render scale, the native passes, and
+     * with -Dafterglow.frameTimes the last averages. Nothing while Iris runs packs (OpenGL): Iris shows its own.
+     */
+    public List<String> debugLines() {
+        if (standingBy) {
+            return List.of();
+        }
+        List<String> lines = new java.util.ArrayList<>();
+        String pack = packName.isEmpty() ? "none" : dev.afterglow.core.BuiltinPack.isBuiltin(packName) ? "Afterglow Default" : packName;
+        String state = !on() ? "off" : problem() != null ? (runner != null ? "fallback" : "not running") : runner != null ? "on" : "idle";
+        lines.add("[Afterglow] " + pack + " (" + state + ")" + (safeStart ? ", safe start" : ""));
+        lines.add("[Afterglow] " + (dev.afterglow.mod.vulkan.VulkanExtras.device() != null ? "Vulkan" : "OpenGL")
+            + (dev.afterglow.mod.vulkan.VulkanExtras.supported() ? ", pack images available" : ""));
+        if (runner != null && on()) {
+            double scale = renderScale();
+            if (scale < 1) {
+                lines.add(String.format(java.util.Locale.ROOT, "[Afterglow] render scale %.2f%s", scale, taauActive() ? ", TAAU" : ""));
+            }
+            List<String> running = runner.passesRunning();
+            if (!running.isEmpty()) {
+                lines.add("[Afterglow] native passes: " + String.join(", ", running));
+            }
+            if (!runner.passesNotMade().isEmpty()) {
+                lines.add("[Afterglow] passes off: " + String.join(", ", runner.passesNotMade()));
+            }
+        }
+        if (FrameTimer.ENABLED) {
+            String times = timer.lastReport();
+            if (times != null) {
+                lines.add("[Afterglow] " + times);
+            }
+        }
+        return lines;
+    }
+
+    /** Whether the screen is the shader pack screen. */
+    public boolean isPackScreen(net.minecraft.client.gui.screens.Screen screen) {
+        return screen instanceof PackScreen;
     }
 
     /** The shader pack screen, for a button on another screen. */
@@ -777,7 +859,8 @@ public final class PackManager {
         loadLog = new LoadLog(packName);
         // The built-in pack runs on Vulkan only: chosen on OpenGL (a new install's default), it is no pack.
         boolean vulkan = dev.afterglow.mod.vulkan.VulkanExtras.device() != null;
-        if (dev.afterglow.core.BuiltinPack.runnable(packName, vulkan).isEmpty() || standingBy) {
+        if (dev.afterglow.core.BuiltinPack.runnable(packName, vulkan).isEmpty() || standingBy || safeStart && !on()) {
+            // After a safe start the pack is not even compiled: compiling may be what took the game down.
             activeTable = BlockProperties.EMPTY;
             BlockIds.clear();
             return;
@@ -797,6 +880,12 @@ public final class PackManager {
         boolean customImages = supported && !imagesRefused;
         packUsesImages = false;
         packWantsBuffers = false;
+        loadStarted = System.nanoTime();
+        try {
+            crashGuard.loading(packName);
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not write config/afterglow/crash-guard.txt", e);
+        }
         try {
             loadPack(packName, options, dimension, customImages);
             String trouble = customImages ? imagesTrouble() : null;
@@ -1129,6 +1218,12 @@ public final class PackManager {
 
     /** Runs the built-in pack in place of the chosen one that failed for reason; if it fails too, no pack runs. */
     private void runFallback(String dimension, String reason) {
+        loadStarted = System.nanoTime();
+        try {
+            crashGuard.loading(dev.afterglow.core.BuiltinPack.NAME);
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not write config/afterglow/crash-guard.txt", e);
+        }
         try {
             loadPack(dev.afterglow.core.BuiltinPack.NAME, java.util.Map.of(), dimension, dev.afterglow.mod.vulkan.VulkanExtras.supported());
             fallback = true;
@@ -1182,8 +1277,67 @@ public final class PackManager {
         }
     }
 
+    private void settleCrashGuard() {
+        try {
+            crashGuard.settled();
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not clear config/afterglow/crash-guard.txt", e);
+        }
+    }
+
+    /** The game is quitting normally (Minecraft.stop): a pack still loading did not take it down. */
+    public void quitting() {
+        try {
+            crashGuard.quit();
+        } catch (IOException e) {
+            AfterglowMod.LOGGER.warn("Could not clear config/afterglow/crash-guard.txt", e);
+        }
+    }
+
+    /**
+     * Once per install, in the first world: where the shader pack screen is, and on OpenGL that Vulkan runs more of
+     * Afterglow. With Iris running packs (OpenGL) Iris has the keys and the screen, so neither is shown.
+     */
+    private void showHints(Minecraft mc) {
+        // In the world itself: not under the loading screen (where a toast would run out unseen) or a menu.
+        if (hintsShown || mc.player == null || mc.gui.screen() != null || standingBy || AutoScreenshot.ENABLED
+                || !SCREEN_TEST.isEmpty()) {
+            return;
+        }
+        hintsShown = true;
+        boolean changed = false;
+        if (!config.welcomeShown) {
+            config.welcomeShown = true;
+            changed = true;
+            Component key = Keys.menuKeyName();
+            mc.gui.toastManager().addToast(new net.minecraft.client.gui.components.toasts.SystemToast(
+                new net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId(8000L),
+                Component.translatable("afterglow.hint.welcome.title"),
+                key == null ? Component.translatable("afterglow.hint.welcome.noKey")
+                    : Component.translatable("afterglow.hint.welcome", key)));
+        }
+        if (!config.openGlHintShown && dev.afterglow.mod.vulkan.VulkanExtras.device() == null) {
+            config.openGlHintShown = true;
+            changed = true;
+            mc.gui.toastManager().addToast(new net.minecraft.client.gui.components.toasts.SystemToast(
+                new net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId(12000L),
+                Component.translatable("afterglow.hint.openGl.title"), Component.translatable("afterglow.hint.openGl")));
+            pendingNotices.add(Component.translatable("afterglow.hint.openGl.chat"));
+        }
+        if (changed && !configUnreadable) {
+            config.save(configFile);
+        }
+    }
+
     private void showPendingMessage() {
         Minecraft mc = Minecraft.getInstance();
+        showHints(mc);
+        if (mc.player != null && !pendingNotices.isEmpty()) {
+            for (Component notice : pendingNotices) {
+                mc.gui.hud.getChat().addClientSystemMessage(Component.literal("[Afterglow] ").append(notice));
+            }
+            pendingNotices.clear();
+        }
         if (pendingMessage != null && mc.player != null) {
             mc.gui.hud.getChat().addClientSystemMessage(Component.literal("[Afterglow] " + pendingMessage));
             pendingMessage = null;

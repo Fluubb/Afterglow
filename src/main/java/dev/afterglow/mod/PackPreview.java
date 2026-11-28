@@ -9,6 +9,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
@@ -141,8 +142,8 @@ final class PackPreview {
         int textY = layout.textY() + slide + Math.round((1 - t) * 4);
         float textIn = in * Math.max(0.15f, t);
         if (empty) {
-            graphics.text(font, "No shader packs yet", layout.textX(), textY, Motion.fade(0xFFFFFFFF, in));
-            graphics.text(font, fit("Drop one on this window, or add it to the folder", layout.textWidth()), layout.textX(),
+            graphics.text(font, I18n.get("afterglow.preview.empty"), layout.textX(), textY, Motion.fade(0xFFFFFFFF, in));
+            graphics.text(font, fit(I18n.get("afterglow.preview.empty.hint"), layout.textWidth()), layout.textX(),
                 textY + 12, Motion.fade(0xFF8A8A8A, in));
             return;
         }
@@ -156,7 +157,7 @@ final class PackPreview {
         } else {
             drawPackHeader(graphics, textY, textIn, inUse, problem, mouseX, mouseY);
         }
-        String label = lines.isEmpty() ? "Load log" : "Changes and load log";
+        String label = I18n.get(lines.isEmpty() ? "afterglow.log.title" : "afterglow.log.titlePatch");
         Status status = logLines(shadersOn, inUse, problem, log, lines);
         drawLog(graphics, lines, label, status, log, slide, textIn, mouseX, mouseY);
     }
@@ -182,16 +183,24 @@ final class PackPreview {
             graphics.text(font, fit(current.byline, width), x, lineY, Motion.fade(0xFFB4B4B4, textIn));
             lineY += 12;
         }
-        String meta = current.missing ? "Not in the shaderpacks folder" : current.meta;
+        String meta = current.missing ? I18n.get("afterglow.preview.missing") : current.meta;
         graphics.text(font, fit(meta, width), x, lineY, Motion.fade(current.missing ? PackList.PROBLEM : 0xFF707070, textIn));
         if (inUse && !current.missing) {
-            String state = problem != null ? "Not running" : "In use";
+            String state = I18n.get(problem != null ? "afterglow.preview.notRunning" : "afterglow.preview.inUse");
             int colour = problem != null ? PackList.PROBLEM : PackList.ACCENT;
             int stateX = x + Math.min(font.width(meta), width) + 8;
             if (stateX + 6 + font.width(state) <= x + width) {
                 graphics.fill(stateX, lineY + 3, stateX + 3, lineY + 6, Motion.fade(colour, textIn));
                 graphics.text(font, state, stateX + 6, lineY, Motion.fade(colour, textIn));
+                problemTip(problem, stateX, lineY, font.width(state) + 6, graphics, mouseX, mouseY);
             }
+        }
+    }
+
+    /** The whole problem as a tooltip while the pointer is on "Not running". */
+    private void problemTip(String problem, int tx, int ty, int tw, GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        if (problem != null && mouseX >= tx && mouseX < tx + tw && mouseY >= ty - 1 && mouseY < ty + 9) {
+            graphics.setTooltipForNextFrame(font.split(Component.literal(problem), 300), mouseX, mouseY);
         }
     }
 
@@ -206,13 +215,14 @@ final class PackPreview {
         int tagX = x + font.width(name) + 6;
         graphics.outline(tagX, textY - 2, tag, 11, Motion.fade(PackList.ACCENT, textIn));
         graphics.text(font, "PATCH", tagX + 4, textY, Motion.fade(PackList.ACCENT, textIn));
-        graphics.text(font, fit("Patch of " + current.shownName, width), x, textY + 12, Motion.fade(0xFFB4B4B4, textIn));
-        String count = patch.count() == 0 ? "Every option at its default"
-            : "Sets " + patch.count() + (patch.count() == 1 ? " option" : " options");
+        graphics.text(font, fit(I18n.get("afterglow.preview.patchOf", current.shownName), width), x, textY + 12, Motion.fade(0xFFB4B4B4, textIn));
+        String count = patch.count() == 0 ? I18n.get("afterglow.preview.allDefault")
+            : I18n.get(patch.count() == 1 ? "afterglow.preview.setsOne" : "afterglow.preview.sets", patch.count());
         int lineY = textY + 24;
         graphics.text(font, fit(count, width), x, lineY, Motion.fade(0xFF707070, textIn));
         if (inUse) {
-            String state = problem != null ? "Not running" : modified ? "Modified" : "In use";
+            String state = I18n.get(problem != null ? "afterglow.preview.notRunning"
+                : modified ? "afterglow.preview.modified" : "afterglow.preview.inUse");
             int colour = problem != null ? PackList.PROBLEM : PackList.ACCENT;
             int stateX = x + Math.min(font.width(count), width) + 8;
             if (stateX + 6 + font.width(state) <= x + width) {
@@ -222,10 +232,10 @@ final class PackPreview {
                     graphics.fill(stateX, lineY + 3, stateX + 3, lineY + 6, Motion.fade(colour, textIn));
                 }
                 graphics.text(font, state, stateX + 6, lineY, Motion.fade(colour, textIn));
-                if (modified && mouseX >= stateX && mouseX < stateX + 6 + font.width(state) && mouseY >= lineY - 1
+                problemTip(problem, stateX, lineY, font.width(state) + 6, graphics, mouseX, mouseY);
+                if (modified && problem == null && mouseX >= stateX && mouseX < stateX + 6 + font.width(state) && mouseY >= lineY - 1
                         && mouseY < lineY + 9) {
-                    graphics.setTooltipForNextFrame(font.split(Component.literal("The options have changed since this patch "
-                        + "was applied. Update Patch keeps them in it; Apply puts the patch's back."), 240), mouseX, mouseY);
+                    graphics.setTooltipForNextFrame(font.split(Component.translatable("afterglow.preview.modified.tip"), 240), mouseX, mouseY);
                 }
             }
         }
@@ -237,20 +247,19 @@ final class PackPreview {
     /** What a patch sets, ahead of the load log. */
     private void patchLines(PatchView patch, List<Line> lines) {
         if (patch.unreadable()) {
-            entry(lines, WARN, "The pack's options could not be read");
+            entry(lines, WARN, I18n.get("afterglow.preview.unreadable"));
         } else if (!patch.changes().isEmpty()) {
-            lines.add(new Line(Component.literal("Sets").getVisualOrderText(), 0xFF8A8A8A, 0, true));
+            lines.add(new Line(Component.translatable("afterglow.log.sets").getVisualOrderText(), 0xFF8A8A8A, 0, true));
             for (String change : patch.changes()) {
                 entry(lines, INFO, change);
             }
         }
         if (patch.missing() > 0) {
-            entry(lines, WARN, patch.missing() == 1 ? "1 option is not in this version of the pack"
-                : patch.missing() + " options are not in this version of the pack");
+            entry(lines, WARN, I18n.get(patch.missing() == 1 ? "afterglow.log.missingOne" : "afterglow.log.missing", patch.missing()));
         }
         if (!lines.isEmpty()) {
             lines.add(new Line(FormattedCharSequence.EMPTY, 0, 0, false));
-            lines.add(new Line(Component.literal("Load log").getVisualOrderText(), 0xFF8A8A8A, 0, true));
+            lines.add(new Line(Component.translatable("afterglow.log.title").getVisualOrderText(), 0xFF8A8A8A, 0, true));
         }
     }
 
@@ -260,27 +269,28 @@ final class PackPreview {
     /** The load log's lines; returns what the bar says of them. */
     private Status logLines(boolean shadersOn, boolean inUse, String problem, LoadLog log, List<Line> lines) {
         if (!shadersOn) {
-            entry(lines, INFO, "Shader Toggle is off");
-            return new Status("Shader Toggle is off", INFO, false);
+            entry(lines, INFO, I18n.get("afterglow.preview.off"));
+            return new Status(I18n.get("afterglow.preview.off"), INFO, false);
         }
         if (!inUse) {
-            entry(lines, INFO, "Not loaded: press Apply to load it");
-            return new Status("Not loaded", INFO, false);
+            entry(lines, INFO, I18n.get("afterglow.log.notLoaded.detail"));
+            return new Status(I18n.get("afterglow.log.notLoaded"), INFO, false);
         }
         if (log == null && problem == null) {
             // In use, but no load has run yet: before a world opens, or for a frame or two after Apply.
-            entry(lines, INFO, "Not loaded yet: packs load in a world");
-            return new Status("Not loaded yet", INFO, false);
+            entry(lines, INFO, I18n.get("afterglow.log.notLoadedYet.detail"));
+            return new Status(I18n.get("afterglow.log.notLoadedYet"), INFO, false);
         }
         if (log == null) {
             entry(lines, PackList.PROBLEM, problem);
             boolean failed = problem.startsWith("Failed");
-            return new Status(failed ? "Failed" : "Runs with problems", failed ? PackList.PROBLEM : WARN, failed);
+            return new Status(I18n.get(failed ? "afterglow.log.failed" : "afterglow.log.problems"), failed ? PackList.PROBLEM : WARN,
+                failed);
         }
         List<LoadLog.Entry> entries = log.entries();
         if (entries.isEmpty()) {
-            entry(lines, INFO, "Nothing to report");
-            return new Status("Nothing to report", INFO, false);
+            entry(lines, INFO, I18n.get("afterglow.log.nothing"));
+            return new Status(I18n.get("afterglow.log.nothing"), INFO, false);
         }
         // The headline (the failure, else "Loaded with ...") first, the rest in the order they came.
         LoadLog.Entry headline = log.headline();
@@ -294,18 +304,18 @@ final class PackPreview {
                 entry(lines, colour(e.level()), e.text());
             }
         }
-        entry(lines, INFO, "Full details in logs/latest.log");
+        entry(lines, INFO, I18n.get("afterglow.log.details"));
         List<String> parts = new ArrayList<>();
         if (errors > 0) {
-            parts.add(errors + (errors == 1 ? " error" : " errors"));
+            parts.add(I18n.get(errors == 1 ? "afterglow.log.error" : "afterglow.log.errors", errors));
         }
         if (warnings > 0) {
-            parts.add(warnings + (warnings == 1 ? " warning" : " warnings"));
+            parts.add(I18n.get(warnings == 1 ? "afterglow.log.warning" : "afterglow.log.warnings", warnings));
         }
         if (errors > 0) {
             return new Status(String.join(" · ", parts), PackList.PROBLEM, true);
         }
-        return parts.isEmpty() ? new Status("Loaded", OK, false) : new Status(String.join(" · ", parts), WARN, false);
+        return parts.isEmpty() ? new Status(I18n.get("afterglow.log.loaded"), OK, false) : new Status(String.join(" · ", parts), WARN, false);
     }
 
     private static int colour(LoadLog.Level level) {

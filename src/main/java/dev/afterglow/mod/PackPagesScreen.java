@@ -49,7 +49,7 @@ final class PackPagesScreen extends Screen {
     private net.minecraft.client.gui.components.StringWidget heading;
 
     PackPagesScreen(Screen parent, OptionEdits edits, String pageName) {
-        super(Component.literal(pageName.equals(PackScreens.MAIN) ? "Options of " + edits.shownName : edits.labels.screen(pageName)));
+        super(pageName.equals(PackScreens.MAIN) ? Component.translatable("afterglow.options.title", edits.shownName) : Component.literal(edits.labels.screen(pageName)));
         this.parent = parent;
         this.edits = edits;
         this.page = edits.screens.page(pageName);
@@ -63,13 +63,13 @@ final class PackPagesScreen extends Screen {
         grid = layout.addToContents(new Grid(minecraft));
         LinearLayout buttons = layout.addToFooter(LinearLayout.horizontal().spacing(8));
         if (main) {
-            buttons.addChild(FlatWidgets.button(Component.literal("All Options"),
+            buttons.addChild(FlatWidgets.button(Component.translatable("afterglow.options.all"),
                 button -> minecraft.gui.setScreen(new PackOptionsScreen(this, edits, false)), 90));
-            buttons.addChild(FlatWidgets.button(Component.literal("Reset All"), button -> {
+            buttons.addChild(FlatWidgets.button(Component.translatable("afterglow.options.resetAll"), button -> {
                 edits.resetAll();
                 refresh();
             }, 90));
-            apply = buttons.addChild(FlatWidgets.accentButton(Component.literal("Apply"), button -> {
+            apply = buttons.addChild(FlatWidgets.accentButton(Component.translatable("afterglow.screen.apply"), button -> {
                 edits.apply();
                 refresh();
             }, 90));
@@ -116,7 +116,7 @@ final class PackPagesScreen extends Screen {
             apply.active = pending;
         }
         if (heading != null) {
-            heading.setMessage(main && pending ? title.copy().append(Component.literal(" (not applied)").withColor(OptionEdits.CHANGED)) : title);
+            heading.setMessage(main && pending ? title.copy().append(Component.translatable("afterglow.options.notApplied").withColor(OptionEdits.CHANGED)) : title);
         }
         peek = null;
         for (OptionSlider slider : sliders) {
@@ -172,7 +172,7 @@ final class PackPagesScreen extends Screen {
                             edits.nextProfile();
                             refresh();
                         }, MAX_CELL);
-                        refreshers.add(() -> button.setMessage(Component.literal("Profile: " + edits.profileText())));
+                        refreshers.add(() -> button.setMessage(Component.translatable("afterglow.options.profile", edits.profileText())));
                         cells.add(button);
                     }
                 }
