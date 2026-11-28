@@ -176,8 +176,8 @@ final class PackScreen extends Screen implements PackList.Host {
         list.place(left, top, listWidth, bottom - top);
         int previewX = left + listWidth + GUTTER;
         preview.place(previewX, top, right - previewX, bottom - top);
-        settings.setPosition(previewX, preview.belowText());
-        savePatch.setPosition(previewX + settings.getWidth() + 4, preview.belowText());
+        settings.setPosition(previewX, preview.buttonsY());
+        savePatch.setPosition(previewX + settings.getWidth() + 4, preview.buttonsY());
         toggle.setPosition(right - toggle.getWidth(), 7);
         if (hide != null) {
             hide.setPosition(toggle.getX() - hide.getWidth() - 4, 7);
@@ -289,6 +289,15 @@ final class PackScreen extends Screen implements PackList.Host {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        // The load log scrolls under the pointer; everywhere else, as the screen would.
+        if (!hidden && menu == null && preview != null && preview.scrolled(mouseX, mouseY, scrollY)) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         // The rows and buttons under an open menu do not light up for the pointer.
         int pointerX = menu != null ? -1 : mouseX;
@@ -306,8 +315,10 @@ final class PackScreen extends Screen implements PackList.Host {
         String patch = list.selectedPatch();
         boolean inUse = packs.shadersOn() && selected != null && selected.equals(applied)
             && (patch == null || patch.equals(activePatch));
-        String problem = inUse && on && applied.equals(packs.currentPack()) ? packs.problem() : null;
-        preview.draw(graphics, on, inUse, patch != null && modified, problem, list.isEmpty(), patchView(selected, patch),
+        boolean loaded = inUse && on && applied.equals(packs.currentPack());
+        String problem = loaded ? packs.problem() : null;
+        preview.draw(graphics, on, inUse, patch != null && modified, problem, loaded ? packs.loadLog() : null, list.isEmpty(),
+            patchView(selected, patch),
             Motion.easeOut(openedAt, 120, 380), pointerX, pointerY);
 
         // The foot: a notice for a moment when there is one, fading out, and otherwise the version, faintly.
