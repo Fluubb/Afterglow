@@ -222,3 +222,11 @@ Controls search. Registering KeyMappings is out of scope unless asked (see the q
 keys from `config/afterglow.json`). Registering the three keys as game key bindings named "Shader Toggle", "Reload
 Shader Pack" and "Shader Pack Screen" would make them searchable and rebindable in Controls — a separate small task,
 not in this plan unless you want it.
+
+## Addendum (2026-11-28): the log folds away
+
+Asked after Task 5, to keep the screen less cluttered: the load log is a bar ("▸ Load log", with a few words on how
+the load went at its right: Loaded, 4 warnings, 1 error, Not loaded) that opens to the entries when clicked, and
+opens by itself when the pack failed to load (an ERROR entry, or a "Failed" problem). A failure the player closes
+stays closed until the next load. The rule is `core/.../LogDisclosure.java` (`LogDisclosureTest`); the bar is drawn
+by `PackPreview.drawLog`, clicked through `PackScreen.mouseClicked`.

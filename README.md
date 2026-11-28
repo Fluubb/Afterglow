@@ -41,8 +41,9 @@ Change the keys with `menuKey`, `reloadKey` and `toggleKey` in `config/afterglow
   (red if it isn't running), and the **Shader Toggle** switch at the top right turns shaders on and off.
 - Nothing changes until **Apply** (screen stays open) or **Done**/**Escape** (closes). **Cancel** discards changes.
   Double-click or Enter applies a pack.
-- The selected pack's logo and name are at the top right; below them, the **Load log** says whether the pack in use
-  loaded and lists its warnings and errors (scroll it with the mouse wheel; the full details are in `logs/latest.log`).
+- The selected pack's logo and name are at the top right. Below them, the **Load log** bar says in a few words how
+  the pack in use loaded; click it to open its warnings and errors (it opens by itself when the pack fails to load;
+  scroll it with the mouse wheel; the full details are in `logs/latest.log`).
 - **+ Add packs...** opens the `shaderpacks/` folder.
 
 ### Pack settings

@@ -232,6 +232,9 @@ final class PackScreen extends Screen implements PackList.Host {
             undoDelete();
             return true;
         }
+        if (!hidden && preview != null && preview.clicked(event.x(), event.y())) {
+            return true;
+        }
         return super.mouseClicked(event, doubleClick);
     }
 

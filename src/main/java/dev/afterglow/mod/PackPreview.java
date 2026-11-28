@@ -1,6 +1,7 @@
 package dev.afterglow.mod;
 
 import dev.afterglow.core.LoadLog;
+import dev.afterglow.core.LogDisclosure;
 import dev.afterglow.core.PreviewLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,8 +14,9 @@ import net.minecraft.util.FormattedCharSequence;
 
 /**
  * The selected pack: its picture as a small square logo (or its colours and initial when it has none) with its name
- * and what it is beside it, the buttons under that row (placed by the screen), and below them the load log: whether
- * the pack loaded, and its warnings and errors. A newly selected pack fades in over the last one, and the logo dims
+ * and what it is beside it, the buttons under that row (placed by the screen), and below them the load log: a bar
+ * saying in a few words how the load went, which opens to the warnings and errors. It opens by itself when the pack
+ * failed to load. A newly selected pack fades in over the last one, and the logo dims
  * while the Shader Toggle is off.
  */
 final class PackPreview {
@@ -39,6 +41,8 @@ final class PackPreview {
     private int maxScroll;
     /** The log last shown: a new one (a reload) starts at the top again. */
     private LoadLog shownLog;
+    /** Whether the log is open: closed until the bar is clicked, or the pack fails to load. */
+    private final LogDisclosure disclosure = new LogDisclosure();
 
     PackPreview(Font font) {
         this.font = font;
@@ -74,6 +78,20 @@ final class PackPreview {
         current = pack;
         change.snap(0);
         change.set(1);
+    }
+
+    /** A click on the log's bar opens or closes it; true when it was on the bar. */
+    boolean clicked(double mouseX, double mouseY) {
+        if (!layout.logFits() || !overBar(mouseX, mouseY)) {
+            return false;
+        }
+        disclosure.toggle();
+        return true;
+    }
+
+    private boolean overBar(double mouseX, double mouseY) {
+        return mouseX >= layout.logX() && mouseX < layout.logX() + layout.logWidth() && mouseY >= layout.logY()
+            && mouseY < layout.logY() + HEADING;
     }
 
     /** The mouse wheel over the log box scrolls it; true when it did. */
@@ -138,8 +156,9 @@ final class PackPreview {
         } else {
             drawPackHeader(graphics, textY, textIn, inUse, problem, mouseX, mouseY);
         }
-        String summary = logLines(shadersOn, inUse, problem, log, lines);
-        drawLog(graphics, lines, summary, log, slide, textIn, mouseX, mouseY);
+        String label = lines.isEmpty() ? "Load log" : "Changes and load log";
+        Status status = logLines(shadersOn, inUse, problem, log, lines);
+        drawLog(graphics, lines, label, status, log, slide, textIn, mouseX, mouseY);
     }
 
     /** The name, the version and author when the pack gives them, and what it is, beside the logo. */
@@ -235,29 +254,33 @@ final class PackPreview {
         }
     }
 
-    /** The load log's lines; returns the summary for the box's heading ("4 warnings"), or null. */
-    private String logLines(boolean shadersOn, boolean inUse, String problem, LoadLog log, List<Line> lines) {
+    /** How the load went in a few words, for the bar ("Loaded", "4 warnings"), and whether the pack failed to load. */
+    private record Status(String text, int colour, boolean failed) {}
+
+    /** The load log's lines; returns what the bar says of them. */
+    private Status logLines(boolean shadersOn, boolean inUse, String problem, LoadLog log, List<Line> lines) {
         if (!shadersOn) {
             entry(lines, INFO, "Shader Toggle is off");
-            return null;
+            return new Status("Shader Toggle is off", INFO, false);
         }
         if (!inUse) {
             entry(lines, INFO, "Not loaded: press Apply to load it");
-            return null;
+            return new Status("Not loaded", INFO, false);
         }
         if (log == null && problem == null) {
-            // In use, but no load has run yet: packs load when a world opens.
-            entry(lines, INFO, "Not loaded yet: it loads when a world opens");
-            return null;
+            // In use, but no load has run yet: before a world opens, or for a frame or two after Apply.
+            entry(lines, INFO, "Not loaded yet: packs load in a world");
+            return new Status("Not loaded yet", INFO, false);
         }
         if (log == null) {
             entry(lines, PackList.PROBLEM, problem);
-            return null;
+            boolean failed = problem.startsWith("Failed");
+            return new Status(failed ? "Failed" : "Runs with problems", failed ? PackList.PROBLEM : WARN, failed);
         }
         List<LoadLog.Entry> entries = log.entries();
         if (entries.isEmpty()) {
             entry(lines, INFO, "Nothing to report");
-            return null;
+            return new Status("Nothing to report", INFO, false);
         }
         // The headline (the failure, else "Loaded with ...") first, the rest in the order they came.
         LoadLog.Entry headline = log.headline();
@@ -279,7 +302,10 @@ final class PackPreview {
         if (warnings > 0) {
             parts.add(warnings + (warnings == 1 ? " warning" : " warnings"));
         }
-        return parts.isEmpty() ? "Loaded" : String.join(" · ", parts);
+        if (errors > 0) {
+            return new Status(String.join(" · ", parts), PackList.PROBLEM, true);
+        }
+        return parts.isEmpty() ? new Status("Loaded", OK, false) : new Status(String.join(" · ", parts), WARN, false);
     }
 
     private static int colour(LoadLog.Level level) {
@@ -304,17 +330,21 @@ final class PackPreview {
         return layout.logWidth() - 2 * PAD - INDENT - 4;
     }
 
-    /** The box: a heading with the summary at its right, then the lines, clipped and scrolled, with a scrollbar. */
-    private void drawLog(GuiGraphicsExtractor graphics, List<Line> lines, String summary, LoadLog log, int slide, float textIn,
-            int mouseX, int mouseY) {
+    /**
+     * The bar: an arrow and the label, and how the load went at its right; open, the lines under it, clipped and
+     * scrolled, with a scrollbar.
+     */
+    private void drawLog(GuiGraphicsExtractor graphics, List<Line> lines, String label, Status status, LoadLog log, int slide,
+            float textIn, int mouseX, int mouseY) {
         int bx = layout.logX();
         int by = layout.logY() + slide;
         int bw = layout.logWidth();
         int bh = layout.logHeight();
         if (!layout.logFits()) {
             // No room for the box (a small window at a large GUI scale): its first line alone, so a failure still shows.
-            Line first = lines.stream().filter(l -> l.dot() != 0).findFirst().orElse(null);
-            if (first != null && bh >= 0) {
+            // Only a failure, as the closed bar would say nothing more.
+            Line first = lines.stream().filter(l -> l.dot() != 0 && l.colour() == PackList.PROBLEM).findFirst().orElse(null);
+            if (first != null && status.failed() && bh >= 0) {
                 String text = firstText(lines, first);
                 String shown = fit(text, bw);
                 graphics.text(font, shown, bx, by, Motion.fade(first.colour(), textIn));
@@ -328,12 +358,22 @@ final class PackPreview {
             shownLog = log;
             scroll = 0;
         }
-        graphics.fill(bx, by, bx + bw, by + bh, Motion.fade(0x60000000, textIn));
-        graphics.outline(bx, by, bw, bh, Motion.fade(0x30FFFFFF, textIn));
-        graphics.text(font, "Load log", bx + PAD + 1, by + 4, Motion.fade(INFO, textIn));
-        if (summary != null) {
-            int colour = summary.contains("error") ? PackList.PROBLEM : 0xFF8A8A8A;
-            graphics.text(font, summary, bx + bw - PAD - 1 - font.width(summary), by + 4, Motion.fade(colour, textIn));
+        boolean open = disclosure.open(log, status.failed());
+        boolean hover = overBar(mouseX, mouseY);
+        int boxHeight = open ? bh : HEADING;
+        graphics.fill(bx, by, bx + bw, by + boxHeight, Motion.fade(hover ? 0x78000000 : 0x60000000, textIn));
+        graphics.outline(bx, by, bw, boxHeight, Motion.fade(hover ? 0x60FFFFFF : 0x30FFFFFF, textIn));
+        arrow(graphics, bx + PAD + 1, by + 4, open, Motion.fade(hover ? 0xFFFFFFFF : INFO, textIn));
+        int labelX = bx + PAD + 9;
+        int statusWidth = Math.min(font.width(status.text()), Math.max(0, bw - 2 * PAD - 9 - font.width(label) - 8));
+        String statusText = fit(status.text(), statusWidth);
+        graphics.text(font, fit(label, bw - 2 * PAD - 9), labelX, by + 4, Motion.fade(hover ? 0xFFFFFFFF : INFO, textIn));
+        if (statusWidth > font.width("...")) {
+            graphics.text(font, statusText, bx + bw - PAD - 1 - font.width(statusText), by + 4, Motion.fade(status.colour(), textIn));
+        }
+        if (!open) {
+            maxScroll = 0;
+            return;
         }
         graphics.fill(bx + 1, by + HEADING - 2, bx + bw - 1, by + HEADING - 1, Motion.fade(0x18FFFFFF, textIn));
 
@@ -361,6 +401,17 @@ final class PackPreview {
             int barX = bx + bw - 3;
             graphics.fill(barX, top, barX + 2, top + room, Motion.fade(0x14FFFFFF, textIn));
             graphics.fill(barX, barY, barX + 2, barY + barHeight, Motion.fade(overLog(mouseX, mouseY) ? 0x80FFFFFF : 0x50FFFFFF, textIn));
+        }
+    }
+
+    /** A small triangle: pointing right when closed, down when open. */
+    private static void arrow(GuiGraphicsExtractor graphics, int x, int y, boolean open, int colour) {
+        for (int i = 0; i < 4; i++) {
+            if (open) {
+                graphics.fill(x + i, y + 2 + i, x + 7 - i, y + 3 + i, colour);
+            } else {
+                graphics.fill(x + 1 + i, y + i, x + 2 + i, y + 7 - i, colour);
+            }
         }
     }
 
