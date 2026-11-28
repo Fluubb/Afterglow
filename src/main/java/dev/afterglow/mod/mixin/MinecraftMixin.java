@@ -17,4 +17,12 @@ abstract class MinecraftMixin {
             AfterglowMod.packs().requestReload();
         }
     }
+
+    /** Quitting normally: a pack that was still loading did not end the game (see CrashGuard). Optional. */
+    @Inject(method = "stop()V", at = @At("HEAD"), require = 0)
+    private void afterglow$stopping(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if (AfterglowMod.packs() != null) {
+            AfterglowMod.packs().quitting();
+        }
+    }
 }

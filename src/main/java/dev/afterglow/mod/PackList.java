@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -105,7 +106,7 @@ final class PackList extends AbstractScrollArea {
     private record Placed(Row row, float top, float open) {}
 
     PackList(Minecraft minecraft, Host host, Path folder) {
-        super(0, 0, 0, 0, Component.literal("Shader packs"), defaultSettings(ROW));
+        super(0, 0, 0, 0, Component.translatable("afterglow.list.title"), defaultSettings(ROW));
         this.minecraft = minecraft;
         this.font = minecraft.font;
         this.host = host;
@@ -249,7 +250,7 @@ final class PackList extends AbstractScrollArea {
         if (pack == null) {
             return new Pack(name, true, "", -1, null, 0, 0);
         }
-        String kind = builtin ? "Built-in" : java.nio.file.Files.isDirectory(pack) ? "Folder" : "ZIP";
+        String kind = builtin ? I18n.get("afterglow.list.builtin") : java.nio.file.Files.isDirectory(pack) ? I18n.get("afterglow.list.folder") : "ZIP";
         long size = PackDetails.size(pack);
         Identifier thumbnail = null;
         int thumbWidth = 0;

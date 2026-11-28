@@ -17,7 +17,7 @@ abstract class MenuScreenMixin {
     private void afterglow$menuKey(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
         Screen self = (Screen) (Object) this;
         if ((self instanceof TitleScreen || self instanceof PauseScreen) && AfterglowMod.packs() != null
-                && AfterglowMod.packs().menuKeyPressed(self)) {
+                && AfterglowMod.packs().menuKeyPressed(self, event)) {
             cir.setReturnValue(true);
         }
     }

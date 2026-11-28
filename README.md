@@ -1,4 +1,10 @@
+<p align="center"><img src="branding/afterglow-logo.png" alt="Afterglow" width="160"></p>
+
 # Afterglow
+
+[![Build](https://github.com/Fluubb/Afterglow/actions/workflows/build.yml/badge.svg)](https://github.com/Fluubb/Afterglow/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/Fluubb/Afterglow?include_prereleases&sort=semver)](https://github.com/Fluubb/Afterglow/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Run OptiFine/Iris-format shader packs on Minecraft Java Edition's **Vulkan** renderer. It also works when the game
 runs on OpenGL, except for features that need Vulkan (a pack's own images and compute programs, used for
@@ -18,8 +24,8 @@ Afterglow comes with its own pack, **Afterglow Default**, and has been tested wi
 
 ## Getting started
 
-1. Put the Afterglow jar in your `mods/` folder. Each push to `main` builds one: download it from the run's
-   artifacts on the repository's Actions tab, or build it yourself (see below).
+1. Download the jar from [Releases](https://github.com/Fluubb/Afterglow/releases) and put it in your `mods/` folder.
+   (Every push to `main` also builds one, on the repository's Actions tab, for trying the latest changes.)
 2. Put a shader pack (zip or folder) in `shaderpacks/` in the game directory — or drop it onto the shader pack
    screen.
 3. Open the shader pack screen with **F8** (or **Shader Packs...** at the end of Video Settings), pick a pack and
@@ -32,8 +38,14 @@ Afterglow comes with its own pack, **Afterglow Default**, and has been tested wi
 | F10 | Turn shaders on/off |
 | F1 | Hide the pack screen to look at the world (Escape brings it back) |
 
-Change the keys with `menuKey`, `reloadKey` and `toggleKey` in `config/afterglow.json` (SDL scancodes: 65 = F8,
-66 = F9, 67 = F10).
+Change the keys in **Options > Controls > Key Binds**, under **Afterglow**.
+
+**With Iris installed** there is one set of keys, Iris's, under **Iris** in Controls: on OpenGL they open and control
+Iris, on Vulkan the same keys open and control Afterglow. Iris's defaults are **I** (shader pack screen), **K**
+(on/off) and **R** (reload). Iris's reload key only works on OpenGL when Iris's debug options are on; on Vulkan it
+always reloads.
+
+[Mod Menu](https://modrinth.com/mod/modmenu)'s **Configure** button on Afterglow opens the shader pack screen too.
 
 ## The shader pack screen
 
@@ -42,6 +54,8 @@ Change the keys with `menuKey`, `reloadKey` and `toggleKey` in `config/afterglow
 - Nothing changes until **Apply** (screen stays open) or **Done**/**Escape** (closes). **Cancel** discards changes.
   Double-click or Enter applies a pack.
 - If the pack failed to load, or runs without some of its parts, the reason appears in red in the preview.
+  **Copy Error** copies it (with your Afterglow version and graphics card) for a bug report, and **Open Log** opens
+  the game's log, which has the details.
 - **+ Add packs...** opens the `shaderpacks/` folder.
 
 ### Pack settings
@@ -82,10 +96,17 @@ locks one kind of day. The game's own rain always wins.
 
 ## Using other packs
 
-- **Complementary Reimagined** works on Vulkan at its default settings, including colored lighting (Very High
-  profile) and world-space reflections (Ultra profile). These use a lot of video memory at high settings. On OpenGL
-  it only loads with shadows off (`"options": {"SHADOW_QUALITY": "-1"}`).
-- **BSL** works on Vulkan. Its rain and clouds are drawn by the game.
+| Pack | Vulkan | OpenGL | Notes |
+| --- | --- | --- | --- |
+| Afterglow Default | ✅ Works | — | Vulkan only |
+| Complementary Reimagined r5.9.3 | ✅ Works | ⚠️ Shadows off only | Colored lighting (Very High) and world-space reflections (Ultra) work on Vulkan; they use a lot of video memory at high settings. On OpenGL: `"options": {"SHADOW_QUALITY": "-1"}` |
+| BSL v10.1.8 | ✅ Works | Not tried | Its rain and clouds are drawn by the game |
+| Bliss, MakeUp Ultra Fast, Miniature, Nostalgia, Vanilla Plus, Super Duper Vanilla | ❔ Compile | ❔ | Checked without the game only; not yet seen running |
+| Sildur's Vibrant, Insanity | ⚠️ Partly | ❔ | Their world programs are refused (checked without the game), so only their post-processing runs |
+| Photon, Mellow, Solas | ❌ Not yet | ❌ | Need raw 3D textures (Photon, Mellow) or image samplers where Afterglow refuses them (Solas) |
+
+✅ seen in the game · ⚠️ works with limits · ❔ not yet seen in the game · ❌ does not load. A pack that is not
+listed may well work: try it, and if it doesn't, open a **Shader pack problem** issue.
 
 Some effects are still drawn by the game rather than the pack: enchantment glint, beacon beams, lightning,
 block outlines, glowing mob eyes, and the End's sky. Packs can't use normal or specular (PBR) maps yet. While a pack
@@ -114,13 +135,17 @@ Settings live in `config/afterglow.json`:
 }
 ```
 
-After a pack loads, its options are listed in `config/afterglow-options.txt`. Edit `"options"` and press F9 to
-apply. Unknown option names or values are reported in chat.
+After a pack loads, its options are listed in `config/afterglow-options.txt`. Edit `"options"` and press the reload
+key (F9) to apply. Unknown option names or values are reported in chat.
 
 ## Troubleshooting
 
 - **A pack fails to load:** chat says why and Afterglow Default runs instead (on OpenGL, the game renders
-  normally). Details are in the log.
+  normally). The shader pack screen shows the reason; **Copy Error** and **Open Log** are under it.
+- **The game crashes while a pack loads:** after it closes unexpectedly twice in a row while loading a pack, the next
+  start runs with shaders off and says so in chat. Turn them back on with the on/off key or the shader pack screen.
+- **What is running?** The F3 screen shows Afterglow's lines: the pack, Vulkan or OpenGL, render scale and native
+  passes (turn them off in F3+F6 like any other F3 entry).
 - **Terrain looks wrong on your GPU:** start the game with `-Dafterglow.noQuadFetch=true`.
 - **Translucent blocks, clouds or weather look wrong** with a pack that has deferred programs: try
   `-Dafterglow.noPassSplit=true`.
@@ -147,4 +172,9 @@ See `CLAUDE.md` for what is supported and how it works.
     ./gradlew :core:test   # tests that run without the game
     ./gradlew runClient    # start the game with the mod
 
-Developer notes, debug flags and test packs: `CLAUDE.md`. Design docs: `docs/superpowers/specs/`.
+Developer notes, debug flags and test packs: `CLAUDE.md`. Design docs: `docs/superpowers/specs/`. How to contribute:
+`CONTRIBUTING.md`; what changed: `CHANGELOG.md`.
+
+## License
+
+[MIT](LICENSE).

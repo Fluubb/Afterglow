@@ -835,6 +835,11 @@ public final class PassRunner implements AutoCloseable {
         return passesNotMade;
     }
 
+    /** The native passes running (bloom, exposure, …), for the F3 screen. */
+    java.util.List<String> passesRunning() {
+        return nativePasses == null ? java.util.List.of() : nativePasses.running();
+    }
+
     /** Why the native passes that are off are off, or null. */
     String nativePassFailure() {
         return nativePassFailure;

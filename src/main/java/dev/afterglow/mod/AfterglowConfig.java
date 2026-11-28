@@ -20,10 +20,13 @@ public final class AfterglowConfig {
     /** With Iris installed: the built-in pack was chosen here, and Iris's own choice is left for OpenGL. */
     public boolean builtinOverIris = false;
     public boolean enabled = true;
-    /** Key codes as used by InputConstants (SDL scancodes). 66 is F9, 67 is F10. */
+    /**
+     * The keys' defaults, as SDL scancodes (65 = F8, 66 = F9, 67 = F10). The keys themselves are set in
+     * Options > Controls (saved in options.txt); these only say what "Reset" there goes back to. Not used with Iris
+     * installed: the keys are then Iris's.
+     */
     public int reloadKey = 66;
     public int toggleKey = 67;
-    /** Opens the shader pack screen. 65 is F8. */
     public int menuKey = 65;
     /** Shader pack option overrides, by option name. See config/afterglow-options.txt for the loaded pack's options. */
     public Map<String, String> options = new LinkedHashMap<>();
@@ -32,6 +35,9 @@ public final class AfterglowConfig {
     /** Extra macros to define for pack sources, and standard macros to leave out. For experiments. */
     public Map<String, String> defines = new LinkedHashMap<>();
     public List<String> undefines = new ArrayList<>();
+    /** The one-time hints (where the shader pack screen is; Vulkan runs more than OpenGL) have been shown. */
+    public boolean welcomeShown = false;
+    public boolean openGlHintShown = false;
     /** The patch last applied, by its name, and the pack it is for; empty for none. */
     public String patch = "";
     public String patchPack = "";
