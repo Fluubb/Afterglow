@@ -311,7 +311,17 @@ final class PackPreview {
         int by = layout.logY() + slide;
         int bw = layout.logWidth();
         int bh = layout.logHeight();
-        if (bh < HEADING + LINE) {
+        if (!layout.logFits()) {
+            // No room for the box (a small window at a large GUI scale): its first line alone, so a failure still shows.
+            Line first = lines.stream().filter(l -> l.dot() != 0).findFirst().orElse(null);
+            if (first != null && bh >= 0) {
+                String text = firstText(lines, first);
+                String shown = fit(text, bw);
+                graphics.text(font, shown, bx, by, Motion.fade(first.colour(), textIn));
+                if (!shown.equals(text) && mouseX >= bx && mouseX < bx + bw && mouseY >= by - 1 && mouseY < by + 9) {
+                    graphics.setTooltipForNextFrame(font.split(Component.literal(text), 300), mouseX, mouseY);
+                }
+            }
             return;
         }
         if (log != shownLog) {
@@ -352,6 +362,24 @@ final class PackPreview {
             graphics.fill(barX, top, barX + 2, top + room, Motion.fade(0x14FFFFFF, textIn));
             graphics.fill(barX, barY, barX + 2, barY + barHeight, Motion.fade(overLog(mouseX, mouseY) ? 0x80FFFFFF : 0x50FFFFFF, textIn));
         }
+    }
+
+    /** The whole text of the entry that starts at first: its wrapped lines joined again. */
+    private static String firstText(List<Line> lines, Line first) {
+        StringBuilder text = new StringBuilder();
+        int start = lines.indexOf(first);
+        for (int i = start; i < lines.size() && (i == start || lines.get(i).dot() == 0 && !lines.get(i).heading()); i++) {
+            StringBuilder part = new StringBuilder();
+            lines.get(i).text().accept((index, style, codePoint) -> {
+                part.appendCodePoint(codePoint);
+                return true;
+            });
+            if (part.isEmpty()) {
+                break;
+            }
+            text.append(text.isEmpty() ? "" : " ").append(part.toString().strip());
+        }
+        return text.toString();
     }
 
     private String fit(String text, int room) {

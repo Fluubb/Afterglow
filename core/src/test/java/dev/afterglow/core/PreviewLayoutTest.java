@@ -43,4 +43,13 @@ class PreviewLayoutTest {
         assertEquals(260, l.logY() + l.logHeight());
         assertEquals(0, PreviewLayout.of(0, 0, 300, 40).logHeight());
     }
+
+    @Test
+    void aShortPaneHasNoRoomForTheLogBox() {
+        // 854x480 at GUI scale 3: the preview pane is 122 by 82.
+        assertFalse(PreviewLayout.of(148, 40, 122, 82).logFits());
+        assertTrue(PreviewLayout.of(0, 0, 300, 260).logFits());
+        assertFalse(PreviewLayout.of(0, 0, 320, 64 + 8 + 20 + 8 + PreviewLayout.MIN_LOG_HEIGHT - 1).logFits());
+        assertTrue(PreviewLayout.of(0, 0, 320, 64 + 8 + 20 + 8 + PreviewLayout.MIN_LOG_HEIGHT).logFits());
+    }
 }

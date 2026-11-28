@@ -865,6 +865,8 @@ public final class PackManager {
         boolean buffers = packWantsBuffers;
         AfterglowMod.LOGGER.warn("Pack {} runs without its own images: {}", packName, reason);
         problem = null;
+        // The first attempt's lines ("Loaded with ...", what it ran without) no longer hold: the log starts again.
+        loadLog = new LoadLog(packName);
         try {
             loadPack(packName, options, dimension, false);
             pendingMessage = withoutImagesNote(reason, buffers);
@@ -889,6 +891,7 @@ public final class PackManager {
         refusedPasses.addAll(notMade);
         AfterglowMod.LOGGER.warn("Pack {} runs without Afterglow's {} pass{}: {}", packName, String.join(", ", notMade),
             notMade.size() == 1 ? "" : "es", reason);
+        loadLog = new LoadLog(packName);
         try {
             loadPack(packName, options, dimension, customImages);
             pendingMessage = "loaded " + packName + " without Afterglow's " + String.join(", ", notMade) + " pass"

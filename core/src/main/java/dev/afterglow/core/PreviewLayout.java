@@ -11,6 +11,8 @@ public record PreviewLayout(int logoX, int logoY, int logoSize, int textX, int t
     static final int LOGO_GAP = 8;
     static final int ROW_GAP = 8;
     static final int BUTTON_HEIGHT = 20;
+    /** The log box's heading and one line: a shorter box is not drawn, and one line of status takes its place. */
+    public static final int MIN_LOG_HEIGHT = 26;
 
     /** The layout of a pane at x, y that is width wide and height high. */
     public static PreviewLayout of(int x, int y, int width, int height) {
@@ -21,5 +23,10 @@ public record PreviewLayout(int logoX, int logoY, int logoSize, int textX, int t
         int logY = buttonsY + BUTTON_HEIGHT + ROW_GAP;
         return new PreviewLayout(x, y, logo, x + logo + LOGO_GAP, Math.max(y, textY), width - logo - LOGO_GAP, buttonsY,
             x, logY, width, Math.max(0, y + height - logY));
+    }
+
+    /** Whether the log box has room; otherwise the preview shows its headline as one line at logY. */
+    public boolean logFits() {
+        return logHeight >= MIN_LOG_HEIGHT;
     }
 }
