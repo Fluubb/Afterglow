@@ -76,9 +76,21 @@ class ImageDirectivesTest {
     }
 
     @Test
+    void relativeBuffersFollowTheScreenAndALaterLineWins() throws Exception {
+        // Shrimple: bufferObject.5=0 first, a relative bufferObject.5 later; Iris keeps the last line of a key.
+        ImageDirectives d = ImageDirectives.parse("bufferObject.5 = 0\nbufferObject.2 = 64\nbufferObject.2 = 32\n"
+            + "bufferObject.5 = 8 true 0.125 0.125\nbufferObject.7 = 16\nbufferObject.7 = 0\n");
+        assertEquals(java.util.List.of(new ImageDirectives.Buffer(2, 32), new ImageDirectives.Buffer(5, 8, true, 0.125f, 0.125f)),
+            d.buffers());
+        assertEquals(8L * 240 * 135, d.buffers().get(1).bytes(1920, 1080));
+        assertEquals(32L, d.buffers().get(0).bytes(1920, 1080));
+        assertEquals(8L, d.buffers().get(1).bytes(1, 1));
+    }
+
+    @Test
     void badBufferLinesFail() {
-        for (String line : java.util.List.of("bufferObject.0 = 0", "bufferObject.0 = lots", "bufferObject.16 = 64",
-                "bufferObject.0 = 64 true 1.0 1.0", "bufferObject.1 = 64\nbufferObject.1 = 32")) {
+        for (String line : java.util.List.of("bufferObject.0 = -1", "bufferObject.0 = lots", "bufferObject.16 = 64",
+                "bufferObject.0 = 64 true 0 1.0", "bufferObject.0 = 64 maybe 1.0 1.0", "bufferObject.0 = 64 true 1.0")) {
             assertThrows(PackException.class, () -> ImageDirectives.parse(line + "\n"), line);
         }
     }

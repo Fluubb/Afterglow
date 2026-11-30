@@ -242,6 +242,21 @@ class GlslRewriterTest {
     }
 
     @Test
+    void overloadsForBothSamplerKindsStayApart() throws Exception {
+        // BSL Classic: texture2DShadow(sampler2D, vec3) filters by hand, texture2DShadow(sampler2DShadow, vec3) compares.
+        Result f = GlslRewriter.rewrite("uniform sampler2DShadow shadowtex0;\nuniform sampler2D shadowcolor0;\n"
+            + "float texture2DShadow(sampler2D s, vec3 p) { return texture2D(s, p.xy).x; }\n"
+            + "float texture2DShadow(sampler2DShadow s, vec3 p) { return shadow2D(s, p).x; }\n"
+            + "void main() { gl_FragColor = vec4(texture2DShadow(shadowtex0, vec3(0.5)), texture2DShadow(shadowcolor0, vec3(0.5)), 0.0, 1.0); }\n",
+            Stage.FRAGMENT, 1);
+        String b = body(f);
+        assertTrue(b.contains("float texture2DShadow(sampler2D s, vec3 p)"), b);
+        assertTrue(b.contains("float texture2DShadow_afterglowCompare(sampler2D s, vec3 p)"), b);
+        assertTrue(b.contains("texture2DShadow_afterglowCompare(shadowtex0, vec3(0.5))"), b);
+        assertTrue(b.contains("texture2DShadow(shadowcolor0, vec3(0.5))"), b);
+    }
+
+    @Test
     void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
         Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
             Stage.VERTEX, 0);

@@ -44,6 +44,18 @@ public final class ConditionExpression {
         }
     }
 
+    /** True when the expression's parentheses do not match (comments left out). */
+    public static boolean unbalanced(String expression) {
+        int depth = 0;
+        for (char c : expression.replaceAll("/\\*.*?\\*/", " ").replaceAll("//.*", " ").toCharArray()) {
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth < 0) {
+                return true;
+            }
+        }
+        return depth != 0;
+    }
+
     private static List<String> tokenize(String s) {
         String text = s.replaceAll("/\\*.*?\\*/", " ").replaceAll("//.*", " ");
         List<String> out = new ArrayList<>();

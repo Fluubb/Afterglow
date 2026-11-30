@@ -91,6 +91,9 @@ public final class Preprocessor {
                             keep = false;
                         } else {
                             Long value = condition(name, rest, macros);
+                            if (value == null && name.equals("if") && ConditionExpression.unbalanced(rest)) {
+                                value = malformed(warnings, label, first, rest);
+                            }
                             if (value == null) {
                                 warnings.add(label + ":" + (first + 1) + ": condition not evaluated, block left as it is: " + rest);
                                 passDepth = 1;
@@ -112,6 +115,9 @@ public final class Preprocessor {
                                 keep = false;
                             } else {
                                 Long value = ConditionExpression.evaluate(rest, macros);
+                                if (value == null && ConditionExpression.unbalanced(rest)) {
+                                    value = malformed(warnings, label, first, rest);
+                                }
                                 if (value == null) {
                                     // Every earlier branch was false, so the chain from here is an #if of its own.
                                     warnings.add(label + ":" + (first + 1) + ": condition not evaluated, block left as it is: " + rest);
@@ -197,6 +203,15 @@ public final class Preprocessor {
     private static boolean imbalance(List<String> warnings, String label, int line, String what) {
         warnings.add(label + ":" + (line + 1) + ": " + what + "; the rest of the file is left as it is");
         return true;
+    }
+
+    /**
+     * A condition whose parentheses do not match (Pastel: `#if (in(biome, BIOME_SOUL_SAND_VALLEY)`) is false: the
+     * game's compiler refuses it, while Iris's preprocessor goes on without taking the block.
+     */
+    private static Long malformed(List<String> warnings, String label, int line, String rest) {
+        warnings.add(label + ":" + (line + 1) + ": malformed condition taken as false: " + rest);
+        return 0L;
     }
 
     private static Long condition(String directive, String rest, MacroTable macros) {

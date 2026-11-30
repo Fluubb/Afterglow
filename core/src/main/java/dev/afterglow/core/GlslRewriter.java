@@ -4,6 +4,7 @@ import dev.afterglow.core.GlslLexer.Kind;
 import dev.afterglow.core.GlslLexer.Token;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,6 +43,8 @@ public final class GlslRewriter {
 
     /** gl_FogFragCoord: a value the vertex stage hands to the fragment stage, which Vulkan GLSL has no built-in for. */
     private static final String FOG_COORD = "afterglow_FogFragCoord";
+    /** gl_FrontColor written by the vertex stage, read as gl_Color by the fragment stage (RedHat's shadow program). */
+    private static final String FRONT_COLOR = "afterglow_FrontColor";
 
     /**
      * Built-in functions newer than the GLSL many packs are written in. A pack that defines one of these itself
@@ -77,7 +80,7 @@ public final class GlslRewriter {
         // Colour buffer 0 cannot be read while geometry is drawn into it: under these names a geometry program
         // gets texture unit 0, the texture being drawn, from OptiFine and from Iris.
         "gcolor", "Sampler0", "colortex0", "Sampler0");
-    private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in",
+    private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in", "gl_Color", FRONT_COLOR,
         // Packs keep functions that use the fixed-function matrices in libraries every stage includes (Bloop).
         "gl_ModelViewProjectionMatrix", "afterglow_MVP", "gl_ProjectionMatrix", "afterglow_Projection",
         "gl_ModelViewMatrix", "afterglow_ModelView", "gl_NormalMatrix", "afterglow_NormalMatrix");
@@ -100,7 +103,7 @@ public final class GlslRewriter {
             + view + ")\n";
     }
     private static final Map<String, String> VERTEX_ONLY = Map.ofEntries(
-        Map.entry("varying", "out"), Map.entry("attribute", "in"),
+        Map.entry("varying", "out"), Map.entry("attribute", "in"), Map.entry("gl_FrontColor", FRONT_COLOR),
         Map.entry("gl_VertexID", "gl_VertexIndex"), Map.entry("gl_InstanceID", "gl_InstanceIndex"),
         Map.entry("gl_Vertex", "afterglow_Vertex"), Map.entry("gl_MultiTexCoord0", "afterglow_MultiTexCoord0"),
         Map.entry("gl_Color", "afterglow_Color"), Map.entry("ftransform", "afterglow_ftransform"),
@@ -461,7 +464,9 @@ public final class GlslRewriter {
         }
         boolean storageBuffers = placeStorageBuffers(tokens, images);
         Set<String> comparisonUniforms = new LinkedHashSet<>();
+        Set<String> splitOverloads = splitComparisonOverloads(tokens);
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
+        renameComparisonCalls(tokens, splitOverloads, comparisonSamplers);
         Map<String, String> renames = new HashMap<>(COMMON);
         renames.putAll(stage == Stage.VERTEX ? VERTEX_ONLY : stage == Stage.FRAGMENT ? FRAGMENT_ONLY : Map.of());
         for (String name : packDefinedBuiltins(tokens)) {
@@ -587,6 +592,20 @@ public final class GlslRewriter {
         } else if (fogCoord && upstream.locations().containsKey(FOG_COORD)) {
             fogLocation = upstream.locations().get(FOG_COORD);
         }
+        boolean frontColor = false;
+        for (Token t : tokens) {
+            frontColor |= (t.kind() == Kind.IDENT && t.text().equals(FRONT_COLOR))
+                || (t.kind() == Kind.DIRECTIVE && t.text().contains(FRONT_COLOR));
+        }
+        int frontColorLocation = -1;
+        if (frontColor && stage == Stage.VERTEX) {
+            frontColorLocation = varyings.next();
+            Map<String, Integer> withColor = new LinkedHashMap<>(varyings.locations());
+            withColor.put(FRONT_COLOR, frontColorLocation);
+            varyings = new Varyings(Map.copyOf(withColor), frontColorLocation + 1);
+        } else if (frontColor && upstream.locations().containsKey(FRONT_COLOR)) {
+            frontColorLocation = upstream.locations().get(FRONT_COLOR);
+        }
         // An entity-format vertex carries a code for entityId and blockEntityId: the vertex stage always hands it
         // on, after the pack's own varyings, and either stage reads the two uniforms from it.
         boolean carriesCode = layout != null && layout.kind().entityFormat() && !layout.ownDepth();
@@ -706,6 +725,13 @@ public final class GlslRewriter {
         } else if (fogCoord) {
             // Nothing upstream writes it.
             header.append("float ").append(FOG_COORD).append(" = 0.0;\n");
+        }
+        if (frontColor && stage != Stage.COMPUTE && frontColorLocation >= 0) {
+            header.append("layout(location = ").append(frontColorLocation).append(stage == Stage.VERTEX ? ") out" : ") in")
+                .append(" vec4 ").append(FRONT_COLOR).append(";\n");
+        } else if (frontColor) {
+            // Nothing upstream writes it: white, which leaves what it multiplies alone.
+            header.append("vec4 ").append(FRONT_COLOR).append(" = vec4(1.0);\n");
         }
         if (stage == Stage.VERTEX) {
             header.append(layout == null ? VERTEX_PRELUDE : layout.vertexPrelude());
@@ -1323,6 +1349,68 @@ public final class GlslRewriter {
     }
 
     /** The first argument of the call whose name is tokens[i], when it is a single identifier; otherwise null. */
+    /**
+     * The names of functions defined twice, once with a sampler2DShadow first parameter and once with a sampler2D
+     * one (BSL Classic's texture2DShadow): once comparison samplers are ordinary samplers the two would be one
+     * function defined twice. The comparison one is renamed here; calls whose first argument is a comparison
+     * sampler are sent to it by renameComparisonCalls.
+     */
+    private static Set<String> splitComparisonOverloads(List<Token> tokens) {
+        Map<String, List<Integer>> comparing = new HashMap<>();
+        Set<String> plain = new HashSet<>();
+        int braces = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (isPunct(t, "{")) {
+                braces++;
+            } else if (isPunct(t, "}")) {
+                braces--;
+            }
+            if (braces != 0 || t.kind() != Kind.IDENT || !nextIsPunct(tokens, i, "(")) {
+                continue;
+            }
+            String firstType = null;
+            for (int j = i + 1; j < tokens.size(); j++) {
+                Token p = tokens.get(j);
+                if (p.kind() == Kind.IDENT && !PRECISION.contains(p.text()) && !p.text().equals("in")
+                        && !p.text().equals("const")) {
+                    firstType = p.text();
+                    break;
+                }
+                if (isPunct(p, ")") || isPunct(p, ",")) {
+                    break;
+                }
+            }
+            if ("sampler2DShadow".equals(firstType)) {
+                comparing.computeIfAbsent(t.text(), k -> new ArrayList<>()).add(i);
+            } else if ("sampler2D".equals(firstType)) {
+                plain.add(t.text());
+            }
+        }
+        Set<String> split = new LinkedHashSet<>();
+        for (Map.Entry<String, List<Integer>> entry : comparing.entrySet()) {
+            if (plain.contains(entry.getKey())) {
+                split.add(entry.getKey());
+                for (int i : entry.getValue()) {
+                    tokens.set(i, new Token(Kind.IDENT, entry.getKey() + COMPARISON_OVERLOAD));
+                }
+            }
+        }
+        return split;
+    }
+
+    private static final String COMPARISON_OVERLOAD = "_afterglowCompare";
+
+    /** Calls of a split function (see splitComparisonOverloads) whose first argument is a comparison sampler. */
+    private static void renameComparisonCalls(List<Token> tokens, Set<String> split, Set<String> comparisonSamplers) {
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (t.kind() == Kind.IDENT && split.contains(t.text()) && comparisonSamplers.contains(firstArgumentName(tokens, i))) {
+                tokens.set(i, new Token(Kind.IDENT, t.text() + COMPARISON_OVERLOAD));
+            }
+        }
+    }
+
     private static String firstArgumentName(List<Token> tokens, int i) {
         int[] found = new int[2];
         int count = 0;

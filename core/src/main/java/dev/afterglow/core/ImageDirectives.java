@@ -25,8 +25,24 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
     /** How many storage buffers a pack may have, as in Iris: bufferObject.0 to bufferObject.15. */
     public static final int MAX_BUFFERS = 16;
 
-    /** A storage buffer: index is the binding the pack declares it at, size its bytes. */
-    public record Buffer(int index, long size) {}
+    /**
+     * A storage buffer: index is the binding the pack declares it at, size its bytes; a relative one
+     * (`bufferObject.N = SIZE true SCALE_X SCALE_Y`, as in Iris) has size bytes for each pixel of the screen scaled by
+     * scaleX and scaleY, and is made anew, zeroed, when the screen's size changes.
+     */
+    public record Buffer(int index, long size, boolean relative, float scaleX, float scaleY) {
+        public Buffer(int index, long size) {
+            this(index, size, false, 1f, 1f);
+        }
+
+        /** Its bytes for a screen of this size. */
+        public long bytes(int screenWidth, int screenHeight) {
+            if (!relative) {
+                return size;
+            }
+            return size * Math.max(1, (long) Math.ceil(screenWidth * scaleX)) * Math.max(1, (long) Math.ceil(screenHeight * scaleY));
+        }
+    }
 
     /** sampler is null when the pack named none. depth is 1 for a 2D image. index is the image's place in the list. */
     public record Image(int index, String name, String sampler, ImageFormat format, boolean clear, boolean relative,
@@ -68,10 +84,12 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
             Matcher b = BUFFER.matcher(line);
             if (b.matches()) {
                 Buffer buffer = parseBuffer(b.group(1), b.group(2).strip().split("\\s+"), macros, i + 1);
-                if (buffers.stream().anyMatch(other -> other.index() == buffer.index())) {
-                    throw fail(i + 1, BUFFER_PREFIX + buffer.index() + " is given twice");
+                // As for any key of shaders.properties in Iris, a later line replaces an earlier one (Shrimple sets
+                // bufferObject.5=0, then a relative bufferObject.5); a size of 0 is no buffer.
+                buffers.removeIf(other -> other.index() == Integer.parseInt(b.group(1)));
+                if (buffer != null) {
+                    buffers.add(buffer);
                 }
-                buffers.add(buffer);
                 continue;
             }
             Matcher m = IMAGE.matcher(line);
@@ -105,19 +123,34 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
         if (index >= MAX_BUFFERS) {
             throw fail(line, name + ": a pack has bufferObject.0 to bufferObject." + (MAX_BUFFERS - 1));
         }
-        if (t.length > 1) {
-            throw fail(line, name + ": screen-relative storage buffers are not supported yet");
+        boolean relative = false;
+        float scaleX = 1f;
+        float scaleY = 1f;
+        if (t.length == 4) {
+            relative = bool(t[1], line, name);
+            try {
+                scaleX = Float.parseFloat(macros.getOrDefault(t[2], t[2]).strip());
+                scaleY = Float.parseFloat(macros.getOrDefault(t[3], t[3]).strip());
+            } catch (NumberFormatException e) {
+                throw fail(line, name + " has a scale that is not a number");
+            }
+            if (relative && (scaleX <= 0f || scaleY <= 0f)) {
+                throw fail(line, name + " has a scale that is not above zero");
+            }
+        } else if (t.length != 1) {
+            throw fail(line, name + " needs a size, or a size, relative and two scales");
         }
         String value = macros.getOrDefault(t[0], t[0]).strip();
+        long size;
         try {
-            long size = Long.parseLong(value);
-            if (size <= 0) {
-                throw fail(line, name + " has a size that is not above zero");
-            }
-            return new Buffer(index, size);
+            size = Long.parseLong(value);
         } catch (NumberFormatException e) {
             throw fail(line, name + " has a size that is not a number");
         }
+        if (size < 0) {
+            throw fail(line, name + " has a size below zero");
+        }
+        return size == 0 ? null : new Buffer(index, size, relative, scaleX, scaleY);
     }
 
     private static Image parseImage(int index, String name, String[] t, int line) throws PackException {
@@ -127,8 +160,8 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
         String sampler = t[0].equals("none") ? null : t[0];
         ImageFormat format = ImageFormat.byName(t[2]).orElseThrow(() -> fail(line, "image." + name + " has the format "
             + t[2] + ", which an image cannot have (three-component formats have no image form)"));
-        boolean clear = bool(t[4], line, name);
-        boolean relative = bool(t[5], line, name);
+        boolean clear = bool(t[4], line, "image." + name);
+        boolean relative = bool(t[5], line, "image." + name);
         int sizes = t.length - 6;
         try {
             if (relative) {
@@ -161,7 +194,7 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
         return switch (value) {
             case "true" -> true;
             case "false" -> false;
-            default -> throw fail(line, "image." + name + ": '" + value + "' is not true or false");
+            default -> throw fail(line, name + ": '" + value + "' is not true or false");
         };
     }
 
@@ -186,11 +219,12 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
             total += image.bytes(screenWidth, screenHeight);
         }
         for (Buffer buffer : buffers) {
-            if (buffer.size() > maxBufferRange) {
-                return Optional.of(BUFFER_PREFIX + buffer.index() + " is " + (buffer.size() >> 20) + " MiB, larger than the "
+            long bytes = buffer.bytes(screenWidth, screenHeight);
+            if (bytes > maxBufferRange) {
+                return Optional.of(BUFFER_PREFIX + buffer.index() + " is " + (bytes >> 20) + " MiB, larger than the "
                     + (maxBufferRange >> 20) + " MiB a storage buffer may have on this graphics card");
             }
-            total += buffer.size();
+            total += bytes;
         }
         if (total > budget) {
             return Optional.of("the pack's images and buffers need " + (total >> 20) + " MiB, more than the " + (budget >> 20)

@@ -65,4 +65,26 @@ class FragmentMatricesCompileTest {
             assertTrue(e.getMessage().contains("final.fsh:5"), e.getMessage());
         }
     }
+
+    @Test
+    void theFrontColourReachesTheFragmentStage(@TempDir Path tmp) throws Exception {
+        // RedHat's shadow program writes gl_FrontColor; a fragment stage reads it as gl_Color.
+        ShadowCompileTest.write(tmp, "shaders/final.fsh", ShadowCompileTest.FINAL);
+        ShadowCompileTest.write(tmp, "shaders/shadow.vsh", "void main() { gl_Position = ftransform(); gl_FrontColor = gl_Color; }\n");
+        ShadowCompileTest.write(tmp, "shaders/shadow.fsh", "void main() { gl_FragData[0] = gl_Color; }\n");
+        ShadowCompileTest.write(tmp, "shaders/gbuffers_terrain.vsh", ShadowCompileTest.VERTEX);
+        ShadowCompileTest.write(tmp, "shaders/gbuffers_terrain.fsh", "void main() { gl_FragData[0] = gl_Color; }\n");
+        CompiledPack pack;
+        try (PackFiles files = PackFiles.open(tmp)) {
+            pack = PackCompiler.compile(ShaderPackLoader.load("p", files), validator, VanillaStandIns.INCLUDES);
+        }
+        assertNull(pack.shadowError(), pack.shadowError());
+        assertNull(pack.gbufferError(), pack.gbufferError());
+        GlslRewriter.Result v = GlslRewriter.rewrite("void main() { gl_FrontColor = vec4(1.0, 0.0, 0.0, 1.0); }", GlslRewriter.Stage.VERTEX, 0);
+        GlslRewriter.Result f = GlslRewriter.rewrite("void main() { gl_FragColor = gl_Color; }", GlslRewriter.Stage.FRAGMENT, 1, v.varyings());
+        assertTrue(v.source().contains("layout(location = 0) out vec4 afterglow_FrontColor;"), v.source());
+        assertTrue(f.source().contains("layout(location = 0) in vec4 afterglow_FrontColor;"), f.source());
+        GlslRewriter.Result alone = GlslRewriter.rewrite("void main() { gl_FragColor = gl_Color; }", GlslRewriter.Stage.FRAGMENT, 1);
+        assertTrue(alone.source().contains("vec4 afterglow_FrontColor = vec4(1.0);"), alone.source());
+    }
 }

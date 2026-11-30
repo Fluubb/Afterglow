@@ -70,6 +70,14 @@ class PreprocessorTest {
     }
 
     @Test
+    void aConditionWithUnmatchedParenthesesIsFalse() {
+        Preprocessor.Result r = Preprocessor.process("#if (in(biome, X)\nno\n#elif ((1)\nno\n#else\nyes\n#endif\n",
+            new MacroTable(), "f.glsl");
+        assertEquals("\n\n\n\n\nyes\n\n", r.text());
+        assertEquals(2, r.warnings().size(), r.warnings().toString());
+    }
+
+    @Test
     void defineValuesIgnoreTrailingComments() {
         String r = out("#define QUALITY 2 //[0 1 2 3]\n#if QUALITY >= 2\nhigh\n#endif\n");
         assertEquals("#define QUALITY 2 //[0 1 2 3]\n\nhigh\n\n", r);

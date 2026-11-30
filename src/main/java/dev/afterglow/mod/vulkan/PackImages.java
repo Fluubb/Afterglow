@@ -140,7 +140,8 @@ public final class PackImages implements AutoCloseable {
         if (set != 0 && screenWidth == width && screenHeight == height) {
             return false;
         }
-        boolean anyRelative = directives.images().stream().anyMatch(ImageDirectives.Image::relative);
+        boolean anyRelative = directives.images().stream().anyMatch(ImageDirectives.Image::relative)
+            || directives.buffers().stream().anyMatch(ImageDirectives.Buffer::relative);
         if (set != 0 && !anyRelative) {
             width = screenWidth;
             height = screenHeight;
@@ -157,13 +158,16 @@ public final class PackImages implements AutoCloseable {
                 images.add(makeImage(stack, image, image.size(screenWidth, screenHeight), commands));
                 bytes += image.bytes(screenWidth, screenHeight);
             }
-            if (buffers.isEmpty()) {
-                for (ImageDirectives.Buffer buffer : directives.buffers()) {
-                    buffers.add(makeBuffer(stack, buffer, commands));
+            // Fixed-size buffers keep what they hold across a resize; relative ones are made anew for the new size.
+            for (int b = 0; b < directives.buffers().size(); b++) {
+                ImageDirectives.Buffer buffer = directives.buffers().get(b);
+                if (b >= buffers.size()) {
+                    buffers.add(makeBuffer(stack, buffer, screenWidth, screenHeight, commands));
+                } else if (buffer.relative()) {
+                    releaseBuffer(buffers.get(b));
+                    buffers.set(b, makeBuffer(stack, buffer, screenWidth, screenHeight, commands));
                 }
-            }
-            for (ImageDirectives.Buffer buffer : directives.buffers()) {
-                bytes += buffer.size();
+                bytes += buffer.bytes(screenWidth, screenHeight);
             }
             makeSet(stack);
         }
@@ -245,18 +249,26 @@ public final class PackImages implements AutoCloseable {
     }
 
     /** A storage buffer, zeroed: packs count on a buffer starting at zero, as on Iris. */
-    private long[] makeBuffer(MemoryStack stack, ImageDirectives.Buffer buffer, VkCommandBuffer commands) throws PackException {
+    private long[] makeBuffer(MemoryStack stack, ImageDirectives.Buffer buffer, int screenWidth, int screenHeight,
+                              VkCommandBuffer commands) throws PackException {
         LongBuffer handle = stack.mallocLong(1);
         PointerBuffer allocation = stack.mallocPointer(1);
-        int result = Vma.vmaCreateBuffer(device.vma(), VkBufferCreateInfo.calloc(stack).sType$Default().size(buffer.size())
+        long size = buffer.bytes(screenWidth, screenHeight);
+        int result = Vma.vmaCreateBuffer(device.vma(), VkBufferCreateInfo.calloc(stack).sType$Default().size(size)
                 .usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE),
             VmaAllocationCreateInfo.calloc(stack).usage(Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE), handle, allocation, null);
         if (result != VK_SUCCESS) {
-            throw new PackException(ImageDirectives.BUFFER_PREFIX + buffer.index() + " (" + (buffer.size() >> 20)
+            throw new PackException(ImageDirectives.BUFFER_PREFIX + buffer.index() + " (" + (size >> 20)
                 + " MiB) could not be made: Vulkan error " + result, null, 0);
         }
         vkCmdFillBuffer(commands, handle.get(0), 0, VK_WHOLE_SIZE, 0);
         return new long[] {handle.get(0), allocation.get(0)};
+    }
+
+    /** Destroys a buffer once the frames that may still use it are done. */
+    private void releaseBuffer(long[] buffer) {
+        long vma = device.vma();
+        VulkanExtras.destroyLater(() -> Vma.vmaDestroyBuffer(vma, buffer[0], buffer[1]));
     }
 
     private void makeSet(MemoryStack stack) throws PackException {
