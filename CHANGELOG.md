@@ -28,9 +28,8 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 - Packs that require compute shaders (Noble, Rethinking Voxels, Shrimple) are no longer refused for that on Vulkan;
   they still stop later, see the pack status notes.
 - A pack asking for a shadow map larger than 8192 gets an 8192 one instead of failing to load.
-- More packs load: BSL Classic, Pastel, RedHat, Sildur's Vibrant and Insanity whole (their geometry programs no
-  longer dropped), Photon, Hysteria and Kappa (3D noise and lookup textures), and Mellow, Bloop, Lite and I Like
-  Vanilla with parts left out. BSL's own rain is now drawn by the pack. These were checked by compiling the packs
+- More packs load: BSL Classic, Pastel, RedHat, Sildur's Vibrant, Insanity, Lite, Mellow, I Like Vanilla, Hysteria,
+  Kappa and Noble whole; Photon, Rethinking Voxels and Bloop with a few programs left out. BSL's own rain is now drawn by the pack. These were checked by compiling the packs
   outside the game, not yet by playing with them.
 
 ### Project

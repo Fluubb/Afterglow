@@ -227,8 +227,9 @@ Unattended screenshots:
 - A geometry program may sample a colour buffer its own stage writes (`readsWhileWritten`): it reads the back
   texture, a copy taken as the stage's pass opens (cleared instead when that opening clears the buffer), so it sees
   earlier stages' writes and not its own stage's (Iris samples the texture being drawn). A translucent or hand stage
-  program reading `depthtex0` gets the depth captured before translucents; the sky and opaque stages still may not
-  read depth. Survey and unit tests only: the copies have not run in the game or on any device.
+  program reading `depthtex0` gets the depth captured before translucents; the sky and opaque stages cannot
+  read depth from a capture: they read the far plane. Survey and unit tests only: the copies have not run in the game
+  or on any device.
 - Far land (built-in pack): the edge of the loaded world fades into the sky as `gbuffers_skybasic` draws it, and with
   Far Horizon into the far surface below that surface's edge (`worldEdgeColor`), not the haze's colour; `deferred2`
   lays the clouds behind land over that share and leans the haze over land toward them by its share squared
@@ -582,25 +583,35 @@ OpenGL.
 
 **Surveyed only** (put through `PackSurvey`, the real loader and compiler with no game; none seen in the game).
 Last survey 2026-11-30: 30 Modrinth packs (latest versions), each at its defaults and at every profile it has
-(`AFTERGLOW_SURVEY_PROFILE`), 179 runs, Overworld only; 154 load. Older handoff: `docs/superpowers/plans/2026-11-13-more-packs-handoff.md`.
-- Load whole at every profile: Astralex (all 9), Bliss, BSL (MINIMUM–ULTRA; `gbuffers_weather` now used), BSL Classic,
-  Complementary Reimagined and Unbound r5.10 (POTATO–ULTRA), Spooklementary, Hysteria, Kappa, Insanity, MakeUp Ultra
-  Fast (all 8), Miniature, Nostalgia, Pastel (all 12), RedHat, Sildur's Vibrant, Super Duper Vanilla, Vanilla Plus,
-  Potato Shaders, Vanillaa.
-- Load with parts left out: Photon (all profiles; `deferred4_a.csh` writes `colorimg4`, a colour buffer as an image,
-  not supported); without geometry programs because terrain/entities read depth in the opaque stage: Lite, I Like
-  Vanilla, Mellow (FABULOUS loads whole), Bloop (also without its shadow program: the pack's own `world0/shadow.vsh`
-  uses an undeclared `lmtexcoord`); Solas at LOW/MEDIUM (without geometry, shadow, shadowcomp).
+(`AFTERGLOW_SURVEY_PROFILE`), 179 runs, Overworld only; 167 load (98 before this round of work). Older handoff:
+`docs/superpowers/plans/2026-11-13-more-packs-handoff.md`.
+- Load whole at every profile: Astralex, Bliss, BSL, BSL Classic, Complementary Reimagined and Unbound r5.10,
+  Spooklementary, Hysteria, Kappa, I Like Vanilla, Insanity, Lite, MakeUp Ultra Fast, Mellow, Miniature, Noble,
+  Nostalgia, Pastel, RedHat, Sildur's Vibrant, Super Duper Vanilla, Vanilla Plus, Potato Shaders, Vanillaa.
+- Load with parts left out: Photon and Rethinking Voxels (compute/prepare programs that write a colour buffer as an
+  image, `colorimgN`: not supported, as the game's textures cannot be storage images); Bloop (its own
+  `world0/shadow.vsh` uses an undeclared `lmtexcoord`); Solas at LOW/MEDIUM and Shrimple at one profile (geometry,
+  shadow programs).
 - Do not load:
-  - Integer colour buffer formats (`RGBA32UI`, `R32UI`): Noble, Rethinking Voxels (whose HIGH+ also reads `voxelCols`
-    declared under a branch the survey does not take), Shrimple.
+  - Shrimple (4 of 5 profiles): images it declares but makes only with other options (`imgLocalBlockMask`), and
+    `lpv.glsl` declaring an image format on a non-image. A placeholder image is not given: see "Placeholders".
   - Solas at defaults/HIGH/ULTRA: its images are declared under `#ifdef VX_SUPPORT` in shaders.properties, a macro its
-    GLSL defines, so no image is made and `composite1`'s `sampler3D floodfillSampler` has nothing to bind. How Iris
-    reads that is not known.
-  - Visual Vibrance: requires Iris's `SEPARATE_HARDWARE_SAMPLERS` and `BLOCK_EMISSION_ATTRIBUTE`.
+    GLSL defines, so none is made, and its sampler is passed to a function (no placeholder). How Iris reads that is
+    not known.
+  - Visual Vibrance: requires Iris's `SEPARATE_HARDWARE_SAMPLERS` and `BLOCK_EMISSION_ATTRIBUTE` (per-block emission in
+    the vertex data, which Afterglow's meshing does not carry).
 - Read as Iris is thought to (from what the packs need; Iris itself not run): `#if` takes a float's whole part, an
-  expression broken only by an empty macro is false, unmatched parentheses are false; a changed `#define` gets an
-  `#undef` before it; `profile.X = NAME:value`; an option's own default is always allowed.
+  expression broken only by an empty macro or by unmatched parentheses is false; a changed `#define` gets an
+  `#undef` before it; `profile.X = NAME:value`; an option's own default is always allowed; `texture` as a variable in
+  full-screen programs; fixed-function matrices and `gl_FrontColor`/`gl_Color` in fragment stages; struct, array-typed
+  and interface-block varyings; integer colour buffers (sampled nearest, never blended, no mipmaps; `colortex0` keeps
+  a colour format); macros naming samplers and legacy samplers in `#define` bodies; memory qualifiers before an image
+  type.
+- Placeholders: a 3D sampler a program declares that the pack makes no image for here reads as zero (a one-voxel
+  image), but only when every use is the first argument of `texture()` and its kin: the game's device has no robust
+  image access, so anything that could index past one texel gets none.
+- Geometry programs reading depth in the sky/opaque stages read the far plane (a white texture); in the translucent and
+  hand stages the depth captured before translucents. Iris samples the depth being drawn.
 - Profile values still refused (left at the pack's value): values outside an option's list and options Afterglow does
   not find (Bloop, I Like Vanilla, Hysteria ULTRA, Kappa, Pastel's Y profiles, RedHat, Vanilla Plus). Not checked
   against Iris.
