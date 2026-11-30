@@ -15,6 +15,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import java.util.Map;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.VkBufferImageCopy;
+import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.util.vma.Vma;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
@@ -58,6 +62,8 @@ public final class PackImages implements AutoCloseable {
     private final long setLayout;
     private final long nearest;
     private final long linear;
+    /** For the pack's raw 3D textures: noise, which packs read past its edges expecting it to wrap. */
+    private final long linearRepeat;
     /** {image, allocation, view} per directive, in the directives' order. */
     private final List<long[]> images = new ArrayList<>();
     /** {buffer, allocation} per buffer directive, in the directives' order; empty until the first allocate. */
@@ -99,17 +105,17 @@ public final class PackImages implements AutoCloseable {
                 VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
                 "its descriptor set layout");
             setLayout = out.get(0);
-            nearest = sampler(stack, VK_FILTER_NEAREST);
-            linear = sampler(stack, VK_FILTER_LINEAR);
+            nearest = sampler(stack, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+            linear = sampler(stack, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+            linearRepeat = sampler(stack, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT);
         }
     }
 
-    private long sampler(MemoryStack stack, int filter) throws PackException {
+    private long sampler(MemoryStack stack, int filter, int address) throws PackException {
         LongBuffer out = stack.mallocLong(1);
         check(vkCreateSampler(device.vkDevice(), VkSamplerCreateInfo.calloc(stack).sType$Default()
             .magFilter(filter).minFilter(filter).mipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST)
-            .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-            .addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE).maxLod(0f), null, out), "a sampler");
+            .addressModeU(address).addressModeV(address).addressModeW(address).maxLod(0f), null, out), "a sampler");
         return out.get(0);
     }
 
@@ -157,6 +163,14 @@ public final class PackImages implements AutoCloseable {
             for (ImageDirectives.Image image : directives.images()) {
                 images.add(makeImage(stack, image, image.size(screenWidth, screenHeight), commands));
                 bytes += image.bytes(screenWidth, screenHeight);
+            }
+            if (!directives.uploads().isEmpty()) {
+                // The raw 3D textures are filled after their clears, each time the images are made.
+                VulkanExtras.barrier(commands);
+                for (Map.Entry<Integer, byte[]> upload : directives.uploads().entrySet()) {
+                    upload(stack, directives.images().get(upload.getKey()), images.get(upload.getKey())[0], upload.getValue(),
+                        commands);
+                }
             }
             // Fixed-size buffers keep what they hold across a resize; relative ones are made anew for the new size.
             for (int b = 0; b < directives.buffers().size(); b++) {
@@ -265,6 +279,36 @@ public final class PackImages implements AutoCloseable {
         return new long[] {handle.get(0), allocation.get(0)};
     }
 
+    /**
+     * Copies data into a 3D image in the general layout, through a host-visible staging buffer destroyed once the
+     * frame is done.
+     */
+    private void upload(MemoryStack stack, ImageDirectives.Image image, long vkImage, byte[] data, VkCommandBuffer commands)
+            throws PackException {
+        LongBuffer handle = stack.mallocLong(1);
+        PointerBuffer allocation = stack.mallocPointer(1);
+        VmaAllocationInfo info = VmaAllocationInfo.calloc(stack);
+        int result = Vma.vmaCreateBuffer(device.vma(), VkBufferCreateInfo.calloc(stack).sType$Default().size(data.length)
+                .usage(VK_BUFFER_USAGE_TRANSFER_SRC_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE),
+            VmaAllocationCreateInfo.calloc(stack).usage(Vma.VMA_MEMORY_USAGE_AUTO)
+                .flags(Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | Vma.VMA_ALLOCATION_CREATE_MAPPED_BIT),
+            handle, allocation, info);
+        if (result != VK_SUCCESS) {
+            throw new PackException("the texture of " + image.sampler() + " (" + (data.length >> 10)
+                + " KiB) could not be uploaded: Vulkan error " + result, null, 0);
+        }
+        long staging = handle.get(0);
+        long stagingAllocation = allocation.get(0);
+        MemoryUtil.memByteBuffer(info.pMappedData(), data.length).put(data);
+        Vma.vmaFlushAllocation(device.vma(), stagingAllocation, 0, VK_WHOLE_SIZE);
+        VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
+        region.get(0).imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        region.get(0).imageExtent().set(image.width(), image.height(), image.depth());
+        vkCmdCopyBufferToImage(commands, staging, vkImage, VK_IMAGE_LAYOUT_GENERAL, region);
+        long vma = device.vma();
+        VulkanExtras.destroyLater(() -> Vma.vmaDestroyBuffer(vma, staging, stagingAllocation));
+    }
+
     /** Destroys a buffer once the frames that may still use it are done. */
     private void releaseBuffer(long[] buffer) {
         long vma = device.vma();
@@ -301,7 +345,8 @@ public final class PackImages implements AutoCloseable {
                 .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                 .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
             if (image.sampler() != null) {
-                long sampler = image.format().kind() == ImageFormat.Kind.FLOAT ? linear : nearest;
+                long sampler = directives.uploads().containsKey(image.index()) ? linearRepeat
+                    : image.format().kind() == ImageFormat.Kind.FLOAT ? linear : nearest;
                 writes.get().sType$Default().dstSet(set).dstBinding(2 * image.index() + 1).descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                     .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(sampler).imageView(view)
@@ -398,6 +443,7 @@ public final class PackImages implements AutoCloseable {
         long layout = setLayout;
         long a = nearest;
         long b = linear;
+        long c = linearRepeat;
         List<long[]> oldBuffers = new ArrayList<>(buffers);
         buffers.clear();
         long vma = device.vma();
@@ -408,6 +454,7 @@ public final class PackImages implements AutoCloseable {
             vkDestroyDescriptorSetLayout(vk, layout, null);
             vkDestroySampler(vk, a, null);
             vkDestroySampler(vk, b, null);
+            vkDestroySampler(vk, c, null);
         });
     }
 

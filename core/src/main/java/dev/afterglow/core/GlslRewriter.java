@@ -1047,6 +1047,7 @@ public final class GlslRewriter {
      * name. Declarations that already have a layout qualifier, and interface blocks, are left alone.
      */
     private static Varyings locateVaryings(List<Token> tokens, String keyword, Varyings upstream) {
+        Map<String, Integer> structs = structSlots(tokens);
         Map<String, Integer> locations = new LinkedHashMap<>(upstream.locations());
         int next = upstream.next();
         int braces = 0;
@@ -1141,7 +1142,7 @@ public final class GlslRewriter {
                 Integer location = locations.get(names.get(k));
                 if (location == null) {
                     location = next;
-                    next += slots(baseType, suffixes.get(k));
+                    next += slots(baseType, suffixes.get(k), structs);
                     locations.put(names.get(k), location);
                 }
                 replacement.append(k == 0 ? "" : " ").append("layout(location = ").append(location).append(") ")
@@ -1155,8 +1156,70 @@ public final class GlslRewriter {
         return new Varyings(Map.copyOf(locations), next);
     }
 
+    /**
+     * How many locations each struct the source defines occupies as a varying: the sum of its members' (Photon passes
+     * `flat in CloudsParameters clouds_params;` between stages). A member of a type not known here counts as one.
+     */
+    static Map<String, Integer> structSlots(List<Token> tokens) {
+        Map<String, Integer> structs = new HashMap<>();
+        List<String> words = new ArrayList<>();
+        for (Token t : tokens) {
+            if (t.kind() == Kind.IDENT || t.kind() == Kind.PUNCT || t.kind() == Kind.NUMBER) {
+                words.add(t.text());
+            }
+        }
+        for (int i = 0; i + 2 < words.size(); i++) {
+            if (!words.get(i).equals("struct") || !words.get(i + 2).equals("{")) {
+                continue;
+            }
+            String name = words.get(i + 1);
+            int total = 0;
+            List<String> member = new ArrayList<>();
+            int j = i + 3;
+            for (; j < words.size() && !words.get(j).equals("}"); j++) {
+                if (!words.get(j).equals(";")) {
+                    member.add(words.get(j));
+                    continue;
+                }
+                total += memberSlots(member, structs);
+                member.clear();
+            }
+            structs.put(name, Math.max(1, total));
+            i = j;
+        }
+        return structs;
+    }
+
+    /** `[precision] type name[N], name2;` as words, without the semicolon. */
+    private static int memberSlots(List<String> words, Map<String, Integer> structs) {
+        String type = null;
+        int total = 0;
+        for (int k = 0; k < words.size(); k++) {
+            String w = words.get(k);
+            if (type == null) {
+                if (!PRECISION.contains(w) && !w.equals("flat") && !w.equals("smooth") && !w.equals("noperspective")) {
+                    type = w;
+                }
+                continue;
+            }
+            if (w.equals(",") || w.equals("[") || w.equals("]") || w.matches("\\d+")) {
+                continue;
+            }
+            String suffix = k + 2 < words.size() && words.get(k + 1).equals("[")
+                ? "[" + words.get(k + 2) + "]" : "";
+            total += slots(type, suffix, structs);
+        }
+        return total;
+    }
+
     /** How many locations a declaration of this type occupies. */
-    private static int slots(String type, String arraySuffix) {
+    private static int slots(String type, String arraySuffix, Map<String, Integer> structs) {
+        Matcher arraySize = ARRAY_SIZE.matcher(arraySuffix);
+        int count = arraySize.matches() ? Math.max(1, Integer.parseInt(arraySize.group(1))) : 1;
+        Integer struct = structs.get(type);
+        if (struct != null) {
+            return struct * count;
+        }
         int columns = type.startsWith("mat") && type.length() >= 4 ? type.charAt(3) - '0' : 1;
         Matcher size = ARRAY_SIZE.matcher(arraySuffix);
         return columns * (size.matches() ? Math.max(1, Integer.parseInt(size.group(1))) : 1);

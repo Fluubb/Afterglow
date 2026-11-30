@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -16,8 +17,63 @@ import java.util.regex.Pattern;
  * other is two sizes (2D) or three (3D). The sampler name is `none` for an image read only as an image.
  * buffers are the pack's storage buffers, `bufferObject.N = SIZE` in bytes, bound after the images in the same set.
  */
-public record ImageDirectives(List<Image> images, List<Buffer> buffers) {
+public record ImageDirectives(List<Image> images, List<Buffer> buffers, Map<String, Map<String, Integer>> stageSamplers,
+                              Map<Integer, byte[]> uploads) {
     public static final ImageDirectives NONE = new ImageDirectives(List.of(), List.of());
+
+    public ImageDirectives(List<Image> images, List<Buffer> buffers) {
+        this(images, buffers, Map.of(), Map.of());
+    }
+
+    /**
+     * These images and the pack's raw 3D textures, each one more image: not cleared, filled once made from uploads (by
+     * image index), and sampled under the pack's sampler name in the programs of its stage only (stageSamplers: stage,
+     * then sampler, then image index; the stage "*" is every stage). Two lines naming the same file and format share
+     * an image.
+     */
+    public ImageDirectives withRawTextures(List<PackTextures.RawTexture> raw) {
+        if (raw.isEmpty()) {
+            return this;
+        }
+        List<Image> all = new ArrayList<>(images);
+        Map<String, Map<String, Integer>> samplers = new LinkedHashMap<>();
+        Map<Integer, byte[]> data = new LinkedHashMap<>();
+        Map<String, Integer> byFile = new HashMap<>();
+        for (PackTextures.RawTexture texture : raw) {
+            String file = texture.path() + " " + texture.format();
+            Integer index = byFile.get(file);
+            if (index == null) {
+                index = all.size();
+                String name = "afterglow_raw" + index;
+                all.add(new Image(index, name, name + "_sampler", texture.format(), false, false, 3, texture.width(),
+                    texture.height(), texture.depth(), 1f, 1f));
+                byFile.put(file, index);
+                data.put(index, texture.data());
+            }
+            samplers.computeIfAbsent(texture.stage() == null ? "*" : texture.stage(), k -> new LinkedHashMap<>())
+                .put(texture.sampler(), index);
+        }
+        return new ImageDirectives(List.copyOf(all), buffers, Map.copyOf(samplers), Map.copyOf(data));
+    }
+
+    /**
+     * bindings(), with the raw 3D textures of this stage's programs (gbuffers, deferred, composite, prepare, begin)
+     * under the names the pack samples them by.
+     */
+    public Map<String, Binding> bindings(String stage) {
+        Map<String, Binding> bindings = bindings();
+        if (stageSamplers.isEmpty()) {
+            return bindings;
+        }
+        Map<String, Binding> withRaw = new LinkedHashMap<>(bindings);
+        for (String key : List.of("*", stage)) {
+            stageSamplers.getOrDefault(key, Map.of()).forEach((sampler, index) -> {
+                int binding = 2 * index + 1;
+                withRaw.put(sampler, new Binding(binding, false, "layout(set = " + SET + ", binding = " + binding + ")"));
+            });
+        }
+        return withRaw;
+    }
     /** The descriptor set the images are bound in, in every program and in compute programs. */
     public static final int SET = 1;
     /** What a storage buffer is called among the bindings: the pack's binding number follows it. */

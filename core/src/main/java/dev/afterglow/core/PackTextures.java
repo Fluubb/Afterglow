@@ -17,8 +17,21 @@ import java.util.regex.Pattern;
  * colour buffer while one stage's programs read it. Core holds the PNG bytes; decoding is the mod's job.
  */
 public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byStage, Map<String, CustomTexture> custom,
-                           List<String> warnings) {
+                           List<String> warnings, List<RawTexture> raw) {
     public record Texture(String path, byte[] png) {}
+
+    /**
+     * A raw 3D texture, `texture.STAGE.SAMPLER = path TEXTURE_3D FORMAT W H D PIXEL_FORMAT PIXEL_TYPE` (Photon,
+     * Mellow, Kappa, Bloop): the file's texels, widened to format when the file has three channels. stage is null for
+     * a customTexture line (every stage). On Vulkan it becomes one of the pack's images (ImageDirectives.withRawTextures).
+     */
+    public record RawTexture(String stage, String sampler, String path, ImageFormat format, int width, int height,
+                             int depth, byte[] data) {}
+
+    public PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byStage, Map<String, CustomTexture> custom,
+                        List<String> warnings) {
+        this(noise, byStage, custom, warnings, List.of());
+    }
 
     /**
      * A customTexture.NAME line: a texture bound under NAME in every program. png is a file of the pack, or
@@ -40,6 +53,7 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
         Map<String, Map<Integer, Texture>> byStage = new HashMap<>();
         Map<String, CustomTexture> custom = new HashMap<>();
         List<String> warnings = new ArrayList<>();
+        List<RawTexture> raw = new ArrayList<>();
         String[] lines = properties.replace("\r\n", "\n").split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             Matcher m = LINE.matcher(lines[i].strip());
@@ -49,6 +63,11 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
             String where = "shaders.properties:" + (i + 1) + ": ";
             String key = m.group(2);
             boolean isCustom = m.group(1).equals("customTexture");
+            String[] parts = m.group(3).strip().split("\\s+");
+            if (parts.length > 1 && parts[1].equals("TEXTURE_3D")) {
+                readRaw(where, key, isCustom, parts, files, raw, warnings);
+                continue;
+            }
             if (isCustom) {
                 String value = m.group(3).strip();
                 if (value.split("\\s+").length > 1) {
@@ -106,7 +125,101 @@ public record PackTextures(Texture noise, Map<String, Map<Integer, Texture>> byS
         }
         Map<String, Map<Integer, Texture>> frozen = new HashMap<>();
         byStage.forEach((stage, textures) -> frozen.put(stage, Map.copyOf(textures)));
-        return new PackTextures(noise, Map.copyOf(frozen), Map.copyOf(custom), List.copyOf(warnings));
+        return new PackTextures(noise, Map.copyOf(frozen), Map.copyOf(custom), List.copyOf(warnings), List.copyOf(raw));
+    }
+
+    /** The texture formats a raw 3D texture may have, by the internal format named, and its channels' bytes. */
+    private static final Map<String, ImageFormat> RAW_FORMATS = Map.ofEntries(
+        Map.entry("R8", ImageFormat.R8), Map.entry("RG8", ImageFormat.RG8), Map.entry("RGB8", ImageFormat.RGBA8),
+        Map.entry("RGBA8", ImageFormat.RGBA8), Map.entry("R16F", ImageFormat.R16F), Map.entry("RG16F", ImageFormat.RG16F),
+        Map.entry("RGB16F", ImageFormat.RGBA16F), Map.entry("RGBA16F", ImageFormat.RGBA16F),
+        Map.entry("R32F", ImageFormat.R32F), Map.entry("RG32F", ImageFormat.RG32F), Map.entry("RGB32F", ImageFormat.RGBA32F),
+        Map.entry("RGBA32F", ImageFormat.RGBA32F));
+    private static final Map<String, Integer> PIXEL_CHANNELS = Map.of("RED", 1, "RG", 2, "RGB", 3, "RGBA", 4);
+    private static final Map<String, Integer> PIXEL_BYTES = Map.of("UNSIGNED_BYTE", 1, "HALF_FLOAT", 2, "FLOAT", 4);
+
+    private static void readRaw(String where, String key, boolean isCustom, String[] parts, PackFiles files,
+                                List<RawTexture> raw, List<String> warnings) throws IOException {
+        String stage = null;
+        String sampler = key;
+        if (!isCustom) {
+            int dot = key.indexOf('.');
+            stage = dot < 0 ? key : key.substring(0, dot);
+            sampler = dot < 0 ? "" : key.substring(dot + 1);
+            if (!STAGES.contains(stage)) {
+                warnings.add(where + "textures for the " + stage + " stage are not supported yet");
+                return;
+            }
+        }
+        // Photon writes texture.deferred.colortex6.1; read as colortex6 (what the number means to Iris is not checked).
+        sampler = sampler.replaceFirst("\\.\\d+$", "");
+        if (!sampler.matches("[A-Za-z_]\\w*")) {
+            warnings.add(where + "'" + sampler + "' is not a sampler name");
+            return;
+        }
+        if (parts.length != 8) {
+            warnings.add(where + "a TEXTURE_3D line needs a path, TEXTURE_3D, a format, three sizes, a pixel format and a type");
+            return;
+        }
+        ImageFormat format = RAW_FORMATS.get(parts[2]);
+        Integer channels = PIXEL_CHANNELS.get(parts[6]);
+        Integer bytes = PIXEL_BYTES.get(parts[7]);
+        int formatChannels = format == null ? 0 : parts[2].startsWith("RGBA") || parts[2].startsWith("RGB")
+            ? (parts[2].startsWith("RGBA") ? 4 : 3) : parts[2].startsWith("RG") ? 2 : 1;
+        int componentBytes = format == null ? 0 : parts[2].endsWith("32F") ? 4 : parts[2].endsWith("16F") ? 2 : 1;
+        if (format == null || channels == null || bytes == null || channels != formatChannels || bytes != componentBytes) {
+            warnings.add(where + "raw texture format " + parts[2] + " " + parts[6] + " " + parts[7] + " is not supported yet");
+            return;
+        }
+        int width;
+        int height;
+        int depth;
+        try {
+            width = Integer.parseInt(parts[3]);
+            height = Integer.parseInt(parts[4]);
+            depth = Integer.parseInt(parts[5]);
+        } catch (NumberFormatException e) {
+            warnings.add(where + "a raw texture's sizes are not whole numbers");
+            return;
+        }
+        if (width <= 0 || height <= 0 || depth <= 0) {
+            warnings.add(where + "a raw texture's sizes must be above zero");
+            return;
+        }
+        Optional<String> path = insideShaders(parts[0]);
+        if (path.isEmpty()) {
+            warnings.add(where + "texture path leaves the shaders folder: " + parts[0]);
+            return;
+        }
+        Optional<byte[]> file = files.readBytes(path.get());
+        if (file.isEmpty()) {
+            warnings.add(where + "texture file not found: " + path.get());
+            return;
+        }
+        long texels = (long) width * height * depth;
+        if (file.get().length != texels * channels * bytes) {
+            warnings.add(where + path.get() + " has " + file.get().length + " bytes, not the " + texels * channels * bytes
+                + " its line describes");
+            return;
+        }
+        raw.add(new RawTexture(stage, sampler, path.get(), format, width, height, depth,
+            widened(file.get(), texels, channels, bytes)));
+    }
+
+    /** Three channels become four, alpha one: images have no three-channel formats. Others are left as they are. */
+    static byte[] widened(byte[] data, long texels, int channels, int bytes) {
+        if (channels != 3) {
+            return data;
+        }
+        byte[] out = new byte[(int) (texels * 4 * bytes)];
+        // One in the component's own encoding, little-endian as the file is: 0xFF, half 0x3C00, float 0x3F800000.
+        byte[] one = bytes == 1 ? new byte[] {(byte) 0xFF} : bytes == 2 ? new byte[] {0x00, 0x3C}
+            : new byte[] {0x00, 0x00, (byte) 0x80, 0x3F};
+        for (long t = 0; t < texels; t++) {
+            System.arraycopy(data, (int) (t * 3 * bytes), out, (int) (t * 4 * bytes), 3 * bytes);
+            System.arraycopy(one, 0, out, (int) (t * 4 * bytes + 3 * bytes), bytes);
+        }
+        return out;
     }
 
     /** The textures that replace colour buffers for one stage's programs, by buffer index. */

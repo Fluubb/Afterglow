@@ -184,9 +184,9 @@ public final class PackCompiler {
 
         List<CompiledProgram> deferred =
             compilePost(pack.deferredPrograms(), validator, macros, formats, unknown, shadowPass, warnings,
-                pack.customUniforms().slots(), pack.images().bindings());
+                pack.customUniforms().slots(), pack.images().bindings("deferred"));
         List<CompiledProgram> programs = compilePost(pack.programs(), validator, macros, formats, unknown, shadowPass, warnings,
-            pack.customUniforms().slots(), pack.images().bindings());
+            pack.customUniforms().slots(), pack.images().bindings("composite"));
         // The programs at the start of the frame stand or fall together, and take nothing else down with them.
         List<CompiledProgram> beginFragment = List.of();
         List<CompiledProgram> prepare = List.of();
@@ -197,9 +197,9 @@ public final class PackCompiler {
             List<String> stageWarnings = new ArrayList<>();
             try {
                 beginFragment = compilePost(pack.beginFragmentPrograms(), validator, macros, stageFormats, stageUnknown,
-                    shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
+                    shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings("begin"));
                 prepare = compilePost(pack.preparePrograms(), validator, macros, stageFormats, stageUnknown,
-                    shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings());
+                    shadowPass, stageWarnings, pack.customUniforms().slots(), pack.images().bindings("prepare"));
                 Map<String, List<ComputeProgram>> prepareCompute = new java.util.LinkedHashMap<>();
                 for (Map.Entry<String, List<ShaderPack.ComputeSource>> pass : pack.passComputePrograms().entrySet()) {
                     if (pass.getKey().startsWith("prepare")) {
@@ -429,6 +429,16 @@ public final class PackCompiler {
             vertex.source().contains("mc_Entity = "), blends, new int[0]);
     }
 
+    /** The stage whose texture.STAGE.NAME lines a compute program sees: that of the pass it runs before, or none. */
+    private static String textureStage(String program) {
+        for (String stage : List.of("deferred", "composite", "prepare", "begin")) {
+            if (program.startsWith(stage)) {
+                return stage;
+            }
+        }
+        return "";
+    }
+
     /** One stage's compute programs, rewritten and validated in order; the first that fails leaves them all out. */
     private static List<ComputeProgram> compileCompute(ShaderPack pack, List<ShaderPack.ComputeSource> sources,
                                                        Validator validator, String macros,
@@ -440,7 +450,7 @@ public final class PackCompiler {
             ComputeDispatch dispatch;
             try {
                 result = GlslRewriter.rewriteCompute(program.source().text(), pack.customUniforms().slots(),
-                    pack.images().bindings());
+                    pack.images().bindings(textureStage(program.name())));
                 dispatch = ComputeDispatch.parse(program.source().text());
             } catch (PackException e) {
                 throw new PackException(e.getMessage(), file, 0);
@@ -771,13 +781,13 @@ public final class PackCompiler {
             GlslRewriter.Result fragment;
             try {
                 vertex = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX, layout, new int[0],
-                    GlslRewriter.Varyings.NONE, pack.customUniforms().slots(), pack.images().bindings());
+                    GlslRewriter.Varyings.NONE, pack.customUniforms().slots(), pack.images().bindings("gbuffers"));
             } catch (PackException e) {
                 throw new PackException(e.getMessage(), vertexFile, 0);
             }
             try {
                 fragment = GlslRewriter.rewriteGbuffer(program.fragment().text(), Stage.FRAGMENT, layout, slots,
-                    vertex.varyings(), pack.customUniforms().slots(), pack.images().bindings());
+                    vertex.varyings(), pack.customUniforms().slots(), pack.images().bindings("gbuffers"));
             } catch (PackException e) {
                 throw new PackException(e.getMessage(), fragmentFile, 0);
             }
@@ -877,7 +887,7 @@ public final class PackCompiler {
                 try {
                     fetch = GlslRewriter.rewriteGbuffer(program.vertex().text(), Stage.VERTEX,
                         VertexLayout.terrainQuadFetch(kind), new int[0], GlslRewriter.Varyings.NONE,
-                        pack.customUniforms().slots(), pack.images().bindings());
+                        pack.customUniforms().slots(), pack.images().bindings("gbuffers"));
                 } catch (PackException e) {
                     throw new PackException(e.getMessage(), vertexFile, 0);
                 }

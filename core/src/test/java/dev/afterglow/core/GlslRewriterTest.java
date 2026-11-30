@@ -257,6 +257,16 @@ class GlslRewriterTest {
     }
 
     @Test
+    void aStructVaryingTakesALocationPerMember() throws Exception {
+        // Photon: `flat in CloudsParameters clouds_params;` followed by more varyings.
+        String structs = "struct Inner { vec3 a; mat3 m; };\nstruct Params { float x, y; Inner inner; vec2 v[2]; };\n";
+        Result v = GlslRewriter.rewrite(structs + "flat out Params p;\nout vec2 uv;\nvoid main() {}", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) flat out Params p;"), body(v));
+        // 2 floats + (1 + 3) + 2 = 8
+        assertTrue(body(v).contains("layout(location = 8) out vec2 uv;"), body(v));
+    }
+
+    @Test
     void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
         Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
             Stage.VERTEX, 0);

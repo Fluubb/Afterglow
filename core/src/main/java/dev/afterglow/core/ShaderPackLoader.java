@@ -280,6 +280,13 @@ public final class ShaderPackLoader {
             textures = PackTextures.parse(processedProperties, files);
             warnings.addAll(textures.warnings());
         }
+        if (customImages) {
+            images = images.withRawTextures(textures.raw());
+        } else {
+            for (PackTextures.RawTexture raw : textures.raw()) {
+                warnings.add(raw.path() + " (a raw 3D texture) is ignored: it is one of the pack's own images, which are off here");
+            }
+        }
 
         files.setTransform(null);
         return new ShaderPack(name, List.copyOf(deferred), List.copyOf(programs), List.copyOf(gbuffers), blockProperties,
