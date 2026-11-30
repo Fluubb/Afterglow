@@ -127,10 +127,11 @@ class SkyHandStageTest {
     }
 
     @Test
-    void aSkyProgramMayNotReadDepth(@TempDir Path tmp) throws Exception {
+    void aSkyProgramReadsDepthAsTheFarPlane(@TempDir Path tmp) throws Exception {
         program(tmp, "gbuffers_skybasic", GbufferSamplersTest.fragment("0", "depthtex1"));
-        PackException e = assertThrows(PackException.class, () -> compile(tmp));
-        assertTrue(e.getMessage().contains("reads the depth buffer"), e.getMessage());
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.contains("reads depthtex1 as the far plane")), pack.warnings().toString());
     }
 
     @Test

@@ -25,6 +25,15 @@ class GbufferRewriteTest {
     }
 
     @Test
+    void aMacroNamingALegacySamplerReadsTheTextureBeingDrawn() throws Exception {
+        // I Like Vanilla: uniform sampler2D tex; #define MAIN_TEXTURE tex
+        Result r = frag("uniform sampler2D texture;\nuniform sampler2D tex;\n#define MAIN_TEXTURE tex\n#define tex2 tex\n"
+            + "void main() { gl_FragData[0] = texture2D(MAIN_TEXTURE, vec2(0.5)); }");
+        assertTrue(r.source().contains("#define MAIN_TEXTURE Sampler0"), r.source());
+        assertTrue(r.source().contains("#define tex2 Sampler0"), r.source());
+    }
+
+    @Test
     void terrainVertexReadsVanillaAttributesAndBlocks() throws Exception {
         Result r = vert(TERRAIN, "void main() { gl_Position = ftransform(); }");
         String s = r.source();

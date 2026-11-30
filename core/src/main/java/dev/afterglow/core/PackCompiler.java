@@ -835,14 +835,16 @@ public final class PackCompiler {
                     }
                     continue;
                 }
-                // A stage after the opaque one may read the depth captured before it, as depthtex0 too (BSL's rain, which
-                // on Iris samples the depth being drawn); the sky and opaque stages may not read the depth being written.
+                // The depth being drawn cannot be read (on Iris these sample it). A stage after the opaque one reads the
+                // depth captured before it, as depthtex0 too (BSL's rain); the sky and opaque stages read the depth they
+                // begin with, the far plane (Lite's, Mellow's and I Like Vanilla's terrain include libraries that read it).
                 boolean captured = slot == SamplerNames.DEPTH_NO_TRANSLUCENTS || slot == SamplerNames.DEPTH_NO_HAND;
                 if ((slot == SamplerNames.DEPTH || captured) && !kind.stage().afterOpaque()) {
-                    throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
-                        fragmentFile, 0);
-                }
-                if (slot == SamplerNames.DEPTH) {
+                    String warning = program.name() + " reads " + sampler + " as the far plane: the depth being drawn cannot be read";
+                    if (!warnings.contains(warning)) {
+                        warnings.add(warning);
+                    }
+                } else if (slot == SamplerNames.DEPTH) {
                     String warning = program.name() + " reads " + sampler + " as the depth before translucents were drawn";
                     if (!warnings.contains(warning)) {
                         warnings.add(warning);

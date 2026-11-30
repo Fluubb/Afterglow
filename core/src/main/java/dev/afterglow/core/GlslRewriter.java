@@ -454,6 +454,26 @@ public final class GlslRewriter {
 
     static final String PACK_TEXTURE = "afterglow_pack_texture";
 
+    private static final Pattern DEFINE_BODY = Pattern.compile("^\\s*#\\s*define\\s+\\w+(\\([^)]*\\))?");
+
+    /** The body of a #define with each declared legacy sampler name replaced; the macro's own name is left alone. */
+    private static String aliasInDefineBody(String directive, Map<String, String> aliases) {
+        if (aliases.isEmpty()) {
+            return directive;
+        }
+        Matcher head = DEFINE_BODY.matcher(directive);
+        if (!head.find()) {
+            return directive;
+        }
+        String body = directive.substring(head.end());
+        for (Map.Entry<String, String> alias : aliases.entrySet()) {
+            // `texture` is also the sampling function: only a use that is not a call is the sampler.
+            String pattern = alias.getKey().equals("texture") ? "\\btexture\\b(?!\\s*\\()" : "\\b" + Pattern.quote(alias.getKey()) + "\\b";
+            body = body.replaceAll(pattern, Matcher.quoteReplacement(alias.getValue()));
+        }
+        return directive.substring(0, head.end()) + body;
+    }
+
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                   Varyings upstream, Map<String, Integer> customSlots,
                                   Map<String, ImageDirectives.Binding> images) throws PackException {
@@ -513,7 +533,15 @@ public final class GlslRewriter {
                     extensions.add(t.text().replace("\\\n", " "));
                     tokens.set(i, blank(t.text()));
                 } else {
-                    tokens.set(i, new Token(Kind.DIRECTIVE, renameDirective(t.text(), renames, stage, outputs, comparisonSamplers)));
+                    String text = renameDirective(t.text(), renames, stage, outputs, comparisonSamplers);
+                    if (layout != null && DEFINE_BODY.matcher(text).find()) {
+                        // A macro naming a legacy sampler (I Like Vanilla: #define MAIN_TEXTURE tex) reads what the name does.
+                        if (aliases == null) {
+                            aliases = declaredSamplerAliases(tokens);
+                        }
+                        text = aliasInDefineBody(text, aliases);
+                    }
+                    tokens.set(i, new Token(Kind.DIRECTIVE, text));
                 }
             } else if (t.kind() == Kind.IDENT) {
                 if (COMPARING_CALLS.containsKey(t.text()) && comparisonSamplers.contains(firstArgumentName(tokens, i))) {

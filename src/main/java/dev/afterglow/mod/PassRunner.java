@@ -1941,10 +1941,14 @@ public final class PassRunner implements AutoCloseable {
                 pass.setUniform(sampler, frontView[buffer], linear);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
+            } else if ((buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
+                    || buffer == SamplerNames.DEPTH_NO_HAND) && !program.kind().stage().afterOpaque()) {
+                // The sky and opaque stages begin with nothing drawn: the far plane (1 in the legacy convention).
+                pass.setUniform(sampler, whiteView, nearest);
             } else if (buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
                     || buffer == SamplerNames.DEPTH_NO_HAND) {
-                // Only a program of a stage after the opaque one gets this far with a depth sampler. The hand's pass
-                // of a pack with no split reads the depth captured when the level ended.
+                // A stage after the opaque one reads the depth captured before it. The hand's pass of a pack with no
+                // split reads the depth captured when the level ended.
                 pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
             } else if (SamplerNames.isShadow(buffer)) {
                 // Depth is compared texel by texel in the shader; colour is filtered.

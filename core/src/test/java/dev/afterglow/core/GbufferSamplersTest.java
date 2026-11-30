@@ -124,9 +124,13 @@ class GbufferSamplersTest {
     }
 
     @Test
-    void depthCannotBeSampledInAGbufferProgram(@TempDir Path tmp) throws Exception {
+    void depthInTheOpaqueStageIsTheFarPlane(@TempDir Path tmp) throws Exception {
+        // The depth being drawn cannot be read; the stage begins with nothing drawn (Lite, Mellow, I Like Vanilla).
         program(tmp, "gbuffers_terrain", fragment("0", "depthtex1"));
-        assertRejected(tmp, "depthtex1", "depth buffer");
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.contains("gbuffers_terrain reads depthtex1 as the far plane")),
+            pack.warnings().toString());
     }
 
     @Test

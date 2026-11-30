@@ -130,8 +130,9 @@ class TranslucentStageTest {
         assertNull(current.gbufferError());
         assertTrue(current.warnings().stream().anyMatch(w -> w.contains("gbuffers_water reads depthtex0 as the depth before translucents")),
             current.warnings().toString());
+        // In the opaque stage it is the far plane.
         program(c, "gbuffers_terrain", fragment("0", "depthtex1"));
-        assertThrows(PackException.class, () -> compile(c));
+        assertTrue(compile(c).warnings().stream().anyMatch(w -> w.contains("as the far plane")));
     }
 
     @Test
