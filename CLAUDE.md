@@ -224,6 +224,11 @@ Unattended screenshots:
   `GLINT`, `EMISSIVE`, `DISSOLVE`, `APPLY_TEXTURE_MATRIX`). They then get tone-mapped as if lit by the pack.
 - A new program kind that would write a colour buffer an older program of the same stage reads is left to the game,
   with a warning.
+- A geometry program may sample a colour buffer its own stage writes (`readsWhileWritten`): it reads the back
+  texture, a copy taken as the stage's pass opens (cleared instead when that opening clears the buffer), so it sees
+  earlier stages' writes and not its own stage's (Iris samples the texture being drawn). A translucent or hand stage
+  program reading `depthtex0` gets the depth captured before translucents; the sky and opaque stages still may not
+  read depth. Survey and unit tests only: the copies have not run in the game or on any device.
 - Far land (built-in pack): the edge of the loaded world fades into the sky as `gbuffers_skybasic` draws it, and with
   Far Horizon into the far surface below that surface's edge (`worldEdgeColor`), not the haze's colour; `deferred2`
   lays the clouds behind land over that share and leans the haze over land toward them by its share squared
@@ -317,10 +322,16 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   screen-relative; Iris formats minus three-component; macro sizes). Cleared images are cleared each frame before
   the shadow pass. Writable as images from any stage incl. the shadow vertex stage.
 - Storage buffers: `bufferObject.N = SIZE` (N 0–15) for `layout(std430, binding = N) buffer`; zero-initialised,
-  persistent across frames and resizes. A block without a matching line fails the program. Screen-relative buffers
-  not supported.
+  persistent across frames and resizes. A block without a matching line fails the program. A later line replaces an
+  earlier one, size 0 is no buffer, and `SIZE true SCALE_X SCALE_Y` is screen-relative (SIZE bytes a scaled pixel,
+  remade zeroed on a resize; compiled only, not run).
 - `customTexture.NAME = path` (pack PNG) or `namespace:path` (game texture, e.g. the block atlas as it is when the
-  program runs); wins over a built-in sampler name. Raw textures unsupported. `atlasSize` provided.
+  program runs); wins over a built-in sampler name. `atlasSize` provided. Raw 2D textures unsupported.
+- Raw 3D textures, `texture.STAGE.SAMPLER = path TEXTURE_3D FORMAT W H D PIXEL_FORMAT TYPE` (R8–RGBA32F, three
+  channels widened to four; Photon's `colortex6.1` read as `colortex6`, unverified): with images available, one more
+  pack image each (not cleared, filled from a staging buffer whenever the images are made, linear repeat sampler),
+  bound under the pack's name in that stage's programs only (`ImageDirectives.bindings(stage)`). Unit tests only;
+  the upload has not run on any device.
 - With images available Afterglow defines `IRIS_FEATURE_CUSTOM_IMAGES`, `IRIS_FEATURE_SSBO`, and presents itself as
   Iris (`IS_IRIS`, `IRIS_VERSION` 11107), so BSL/Photon take Iris paths. If the pack fails or loses part of itself
   with these on, or images/buffers can't be created (too large, >3/4 VRAM, unsupported format, over max SSBO size),
@@ -571,32 +582,28 @@ OpenGL.
 
 **Surveyed only** (put through `PackSurvey`, the real loader and compiler with no game; none seen in the game).
 Last survey 2026-11-30: 30 Modrinth packs (latest versions), each at its defaults and at every profile it has
-(`AFTERGLOW_SURVEY_PROFILE`), 180 runs, Overworld only. Older handoff: `docs/superpowers/plans/2026-11-13-more-packs-handoff.md`.
-- Load at every profile: Astralex (all 9 incl. its OLDTV/PLAYSTATION looks), Bliss, BSL (MINIMUM–ULTRA),
-  Complementary Reimagined and Unbound r5.10 (POTATO–ULTRA), Spooklementary, MakeUp Ultra Fast (all 8), Miniature,
-  Nostalgia, Vanilla Plus, Super Duper Vanilla (POTATO–ULTRA), Potato Shaders, Vanillaa.
-- Load without their geometry programs: Sildur's Vibrant (`gbuffers_water` reads `colortex4`), Insanity
-  (`gbuffers_skytextured` reads `gaux1`), Lite Shaders (`gbuffers_terrain` reads `gaux1`): a geometry program that
-  reads a colour buffer its own stage writes is refused. BSL Classic (all but MINIMUM): its two `texture2DShadow`
-  overloads (`sampler2D`, `sampler2DShadow`) collide once comparison samplers are lowered to `sampler2D`.
-- Load without the shadow program: RedHat (`shadow.vsh` writes `gl_FrontColor`, which no program supports yet).
-- Solas loads at LOW and MEDIUM without geometry, shadow and shadowcomp (3D samplers/images refused there); at its
-  defaults, HIGH and ULTRA `composite1` reads `floodfillSampler` (sampler3D) and it does not load.
-- Do not load, any profile:
-  - Raw 3D textures (`texture.<stage>.<sampler> = ... TEXTURE_3D ...`): Photon, Mellow, Hysteria, Kappa.
+(`AFTERGLOW_SURVEY_PROFILE`), 179 runs, Overworld only; 154 load. Older handoff: `docs/superpowers/plans/2026-11-13-more-packs-handoff.md`.
+- Load whole at every profile: Astralex (all 9), Bliss, BSL (MINIMUM–ULTRA; `gbuffers_weather` now used), BSL Classic,
+  Complementary Reimagined and Unbound r5.10 (POTATO–ULTRA), Spooklementary, Hysteria, Kappa, Insanity, MakeUp Ultra
+  Fast (all 8), Miniature, Nostalgia, Pastel (all 12), RedHat, Sildur's Vibrant, Super Duper Vanilla, Vanilla Plus,
+  Potato Shaders, Vanillaa.
+- Load with parts left out: Photon (all profiles; `deferred4_a.csh` writes `colorimg4`, a colour buffer as an image,
+  not supported); without geometry programs because terrain/entities read depth in the opaque stage: Lite, I Like
+  Vanilla, Mellow (FABULOUS loads whole), Bloop (also without its shadow program: the pack's own `world0/shadow.vsh`
+  uses an undeclared `lmtexcoord`); Solas at LOW/MEDIUM (without geometry, shadow, shadowcomp).
+- Do not load:
   - Integer colour buffer formats (`RGBA32UI`, `R32UI`): Noble, Rethinking Voxels (whose HIGH+ also reads `voxelCols`
-    declared under a branch the survey does not take).
-  - Shrimple: `bufferObject.5=0`, then a screen-relative `bufferObject.5` (neither supported).
-  - I Like Vanilla: `uniform sampler2D texture;` beside calls of `texture(...)` in its post programs, and `#if` on a
-    float macro (`AMBIENT_CEL_AMOUNT 0.0`) at VERY_LOW and POTATO.
-  - Bloop: reads `gl_ProjectionMatrix` in fragment and full-screen programs, and scalar swizzles.
-  - Pastel (all 12): `#if (in(biome, BIOME_SOUL_SAND_VALLEY)` in `lib/atmospherics/fog.glsl`, reached in the Overworld.
-    How Iris passes this is not known.
+    declared under a branch the survey does not take), Shrimple.
+  - Solas at defaults/HIGH/ULTRA: its images are declared under `#ifdef VX_SUPPORT` in shaders.properties, a macro its
+    GLSL defines, so no image is made and `composite1`'s `sampler3D floodfillSampler` has nothing to bind. How Iris
+    reads that is not known.
   - Visual Vibrance: requires Iris's `SEPARATE_HARDWARE_SAMPLERS` and `BLOCK_EMISSION_ATTRIBUTE`.
-- Profile values still refused (left at the pack's value): values outside an option's list (Bloop `SSR_STEPS=3`, I
-  Like Vanilla, Hysteria ULTRA) and options Afterglow does not find (Bloop `NORMAL_MAPS`, `CLOUDS`, ...; Kappa
-  `cloudVolumeEnabled`; RedHat `RAIN_DROPS`; Vanilla Plus `cloudVolumeFastMultiscatter`). Whether Iris applies them
-  is not checked.
+- Read as Iris is thought to (from what the packs need; Iris itself not run): `#if` takes a float's whole part, an
+  expression broken only by an empty macro is false, unmatched parentheses are false; a changed `#define` gets an
+  `#undef` before it; `profile.X = NAME:value`; an option's own default is always allowed.
+- Profile values still refused (left at the pack's value): values outside an option's list and options Afterglow does
+  not find (Bloop, I Like Vanilla, Hysteria ULTRA, Kappa, Pastel's Y profiles, RedHat, Vanilla Plus). Not checked
+  against Iris.
 - `AFTERGLOW_SURVEY_OUT=/abs/out.txt` writes the report elsewhere; `AFTERGLOW_SURVEY_DUMP=folder` writes each
   program as the rewriter gets it; `AFTERGLOW_SURVEY_IRIS=false` reads the pack without the Iris macros;
   `AFTERGLOW_SURVEY_PROFILE=NAME` applies a profile (options in `AFTERGLOW_SURVEY_OPTIONS` win over it).

@@ -98,7 +98,9 @@ class ConditionExpressionTest {
         MacroTable m = new MacroTable(Map.of("EMPTY", "", "FLOATY", "1.5", "SELF", "SELF + 1", "WORDS", "vec3(1.0)"));
         m.markUnknown("MAYBE");
         assertEquals(0L, eval("EMPTY", m), "a macro with no value, alone, is false (Bloop's #if TAA_USE_YCOCG)");
-        assertNull(eval("EMPTY > 1", m), "a macro with no value has no number");
+        assertEquals(0L, eval("EMPTY > 1", m), "broken only by a macro with no value: false");
+        assertEquals(0L, eval("!EMPTY", m), "Bloop's #if !TAA_FAST");
+        assertNull(eval("MAYBE && !EMPTY", m), "an unknown macro reached first still leaves it unknown");
         assertNull(eval("SELF", m), "recursive macro");
         assertNull(eval("WORDS", m));
         assertNull(eval("MAYBE > 1", m));

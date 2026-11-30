@@ -22,6 +22,10 @@ public final class ConditionExpression {
     private final MacroTable macros;
     private int pos;
     private int expansions;
+    private boolean sawEmpty;
+    private boolean sawUnknown;
+    /** The parser of the evaluation running on this thread, for its catch block. */
+    private static final ThreadLocal<ConditionExpression> parserState = new ThreadLocal<>();
 
     private ConditionExpression(List<String> tokens, MacroTable macros) {
         this.tokens = tokens;
@@ -31,6 +35,7 @@ public final class ConditionExpression {
     public static Long evaluate(String expression, MacroTable macros) {
         try {
             ConditionExpression parser = new ConditionExpression(tokenize(expression), macros);
+            parserState.set(parser);
             if (parser.tokens.isEmpty()) {
                 throw new Unknown();
             }
@@ -40,7 +45,11 @@ public final class ConditionExpression {
             }
             return value;
         } catch (Unknown e) {
-            return null;
+            // An expression broken only by a macro with no text (`#if !TAA_FAST` with `#define TAA_FAST`, Bloop) is
+            // false: the game's compiler refuses it, and Iris's preprocessor goes on without the block.
+            return parserState.get() != null && parserState.get().sawEmpty && !parserState.get().sawUnknown ? 0L : null;
+        } finally {
+            parserState.remove();
         }
     }
 
@@ -285,6 +294,7 @@ public final class ConditionExpression {
             }
             if (macros.isUnknown(name)) {
                 if (live) {
+                    sawUnknown = true;
                     throw new Unknown();
                 }
                 return 0;
@@ -300,10 +310,12 @@ public final class ConditionExpression {
         }
         if (peek().equals("(")) {
             // A macro that takes arguments: not evaluated here.
+            sawUnknown = true;
             throw new Unknown();
         }
         if (macros.isUnknown(token)) {
             if (live) {
+                sawUnknown = true;
                 throw new Unknown();
             }
             return 0;
@@ -312,11 +324,13 @@ public final class ConditionExpression {
         if (text == null) {
             return 0;
         }
-        if (text.isBlank() && tokens.size() == 1) {
-            // `#define TAA_USE_YCOCG` then `#if TAA_USE_YCOCG` (Bloop): an error in C, and the game's compiler refuses
-            // it; Iris's preprocessor goes on, the block not taken. Only alone: inside an expression it stays unknown.
-            pos = tokens.size();
-            return 0;
+        if (text.isBlank()) {
+            // `#define TAA_USE_YCOCG` then `#if TAA_USE_YCOCG` (Bloop): an error in C; see evaluate.
+            sawEmpty = true;
+            if (tokens.size() == 1) {
+                pos = tokens.size();
+                return 0;
+            }
         }
         if (!live) {
             return 0;
