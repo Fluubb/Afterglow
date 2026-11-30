@@ -83,15 +83,24 @@ class GbufferSamplersTest {
     }
 
     @Test
-    void aGbufferProgramCannotSampleWhatThePassWrites(@TempDir Path a, @TempDir Path b, @TempDir Path c) throws Exception {
+    void aGbufferProgramReadsACopyOfWhatItsStageWrites(@TempDir Path a, @TempDir Path b, @TempDir Path c) throws Exception {
+        // Sildur's, Insanity, Lite, I Like Vanilla, Pastel: the copy is taken as the stage's pass opens.
         program(a, "gbuffers_terrain", fragment("02", "colortex2"));
-        assertRejected(a, "colortex2", "colour buffer 2");
-        // The same buffer under its legacy name: the check goes by buffer, not by name.
+        assertReadsCopy(compile(a), 2, "colortex2");
+        // The same buffer under its legacy name: it goes by buffer, not by name.
         program(b, "gbuffers_terrain", fragment("02", "gnormal"));
-        assertRejected(b, "gnormal", "colour buffer 2");
-        // Buffer 0 is not refused: `gcolor` and `colortex0` are the texture being drawn (next test).
+        assertReadsCopy(compile(b), 2, "gnormal");
+        // Buffer 0 is not among them: `gcolor` and `colortex0` are the texture being drawn (next test).
         program(c, "gbuffers_terrain", fragment("4", "gaux1"));
-        assertRejected(c, "gaux1", "colour buffer 4");
+        assertReadsCopy(compile(c), 4, "gaux1");
+    }
+
+    static void assertReadsCopy(CompiledPack pack, int buffer, String sampler) {
+        assertNull(pack.gbufferError());
+        assertArrayEquals(new int[] {buffer}, pack.gbufferPrograms().get(0).readsWhileWritten());
+        assertArrayEquals(new int[] {buffer}, pack.readsWhileWritten(dev.afterglow.core.PassStage.OPAQUE));
+        assertTrue(pack.warnings().stream().anyMatch(w -> w.contains("colour buffer " + buffer + " (" + sampler + ")")
+            && w.contains("as it was when opaque drawing began")), pack.warnings().toString());
     }
 
     @Test
@@ -105,10 +114,13 @@ class GbufferSamplersTest {
     }
 
     @Test
-    void aBufferAnotherGbufferProgramWritesCannotBeSampledEither(@TempDir Path tmp) throws Exception {
+    void aBufferAnotherGbufferProgramWritesIsReadAsACopyToo(@TempDir Path tmp) throws Exception {
         program(tmp, "gbuffers_terrain", fragment("0", "colortex3"));
         program(tmp, "gbuffers_entities", fragment("03"));
-        assertRejected(tmp, "colortex3", "colour buffer 3");
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertArrayEquals(new int[] {3}, pack.gbufferPrograms().get(0).readsWhileWritten());
+        assertArrayEquals(new int[0], pack.gbufferPrograms().get(1).readsWhileWritten());
     }
 
     @Test

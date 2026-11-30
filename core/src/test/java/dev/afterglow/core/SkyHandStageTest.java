@@ -118,10 +118,12 @@ class SkyHandStageTest {
     }
 
     @Test
-    void aHandProgramMayNotReadWhatItWrites(@TempDir Path tmp) throws Exception {
+    void aHandProgramReadsACopyOfWhatItWrites(@TempDir Path tmp) throws Exception {
         program(tmp, "gbuffers_hand", GbufferSamplersTest.fragment("05", "colortex5"));
-        PackException e = assertThrows(PackException.class, () -> compile(tmp));
-        assertTrue(e.getMessage().contains("colour buffer 5"), e.getMessage());
+        CompiledPack pack = compile(tmp);
+        assertNull(pack.gbufferError());
+        assertArrayEquals(new int[] {5}, pack.readsWhileWritten(PassStage.HAND));
+        assertArrayEquals(new int[0], pack.readsWhileWritten(PassStage.OPAQUE));
     }
 
     @Test
@@ -161,7 +163,7 @@ class SkyHandStageTest {
         program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
         program(tmp, "gbuffers_entities", GbufferSamplersTest.fragment("0"));
         program(tmp, "gbuffers_water", GbufferSamplersTest.fragment("0"));
-        program(tmp, "gbuffers_textured", GbufferSamplersTest.fragment("03", "depthtex0"));
+        program(tmp, "gbuffers_textured", "/* DRAWBUFFERS:03 */\nvoid main() { gl_FragData[0] = notDeclared; gl_FragData[1] = vec4(0.0); }\n");
         CompiledPack pack = compile(tmp);
         assertNull(pack.gbufferError());
         // The entity program also draws translucent entities; the textured one cannot draw particles or weather either.
@@ -170,7 +172,7 @@ class SkyHandStageTest {
         assertArrayEquals(new int[0], pack.skyTargets());
         assertArrayEquals(new int[0], pack.handTargets());
         assertTrue(pack.warnings().stream().anyMatch(w -> w.startsWith("gbuffers_textured is not used for the hand: ")
-            && w.contains("reads the depth buffer")), pack.warnings().toString());
+            && w.contains("notDeclared")), pack.warnings().toString());
         assertTrue(pack.warnings().stream().anyMatch(w -> w.startsWith("gbuffers_textured is not used for the sun and moon: ")),
             pack.warnings().toString());
     }
@@ -178,7 +180,7 @@ class SkyHandStageTest {
     @Test
     void aHandProgramOfItsOwnThatDoesNotCompileStillFollowsTheGbufferRule(@TempDir Path tmp) throws Exception {
         program(tmp, "gbuffers_terrain", GbufferSamplersTest.fragment("0"));
-        program(tmp, "gbuffers_hand", GbufferSamplersTest.fragment("0", "depthtex0"));
+        program(tmp, "gbuffers_hand", "/* DRAWBUFFERS:0 */\nvoid main() { gl_FragData[0] = notDeclared; }\n");
         Files.writeString(tmp.resolve("shaders/final.fsh"),
             "uniform sampler2D colortex0;\nvarying vec2 texcoord;\nvoid main() { gl_FragColor = texture2D(colortex0, texcoord); }\n");
         CompiledPack pack = compile(tmp);

@@ -34,11 +34,13 @@ public final class PackCompiler {
     /**
      * One pack gbuffer program rewritten for one kind of draw. quadFetchVertexSource is the vertex stage that
      * computes per-quad values from the terrain vertex buffer; it is null when the program does not need it.
+     * readsWhileWritten are the colour buffers it samples that its stage writes, rising: it reads a copy of each as
+     * it was when the stage's pass opened (cleared, when that opening clears it).
      */
     public record GbufferProgram(DrawKind kind, String programName, String vertexSource, String fragmentSource,
                                  int[] drawBuffers, List<String> samplers, boolean usesUniformBlock,
                                  String quadFetchVertexSource, boolean readsBlockId,
-                                 List<GeometryStates.Blend> blends) {}
+                                 List<GeometryStates.Blend> blends, int[] readsWhileWritten) {}
 
     /**
      * A compute program, rewritten: its source has the standard macros, and runs with dispatch's group counts.
@@ -96,6 +98,12 @@ public final class PackCompiler {
                 case TRANSLUCENT -> translucentTargets;
                 case HAND -> handTargets;
             };
+        }
+
+        /** The colour buffers the stage's programs read while the stage writes them, rising: see GbufferProgram. */
+        public int[] readsWhileWritten(PassStage stage) {
+            return gbufferPrograms.stream().filter(p -> p.kind().stage() == stage)
+                .flatMapToInt(p -> java.util.Arrays.stream(p.readsWhileWritten())).distinct().sorted().toArray();
         }
     }
 
@@ -418,7 +426,7 @@ public final class PackCompiler {
         unknown.addAll(fragment.unknownUniforms());
         return new GbufferProgram(DrawKind.TERRAIN, "shadow", vertexSource, fragmentSource, drawBuffers,
             List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
-            vertex.source().contains("mc_Entity = "), blends);
+            vertex.source().contains("mc_Entity = "), blends, new int[0]);
     }
 
     /** One stage's compute programs, rewritten and validated in order; the first that fails leaves them all out. */
@@ -782,6 +790,7 @@ public final class PackCompiler {
             List<GeometryStates.Blend> blends = blendsOf(pack.geometryStates(), program.name(), drawBuffers, warnings);
             Set<String> samplers = new LinkedHashSet<>(vertex.samplers());
             samplers.addAll(fragment.samplers());
+            java.util.TreeSet<Integer> readsWhileWritten = new java.util.TreeSet<>();
             for (String sampler : samplers) {
                 if (sampler.equals("Sampler0") || sampler.equals("Sampler2") || pack.textures().custom().containsKey(sampler)) {
                     continue;
@@ -802,14 +811,32 @@ public final class PackCompiler {
                             }
                         }
                     }
-                    throw new PackException("sampler " + sampler + " reads colour buffer " + slot
-                        + ", which the gbuffer pass is writing", fragmentFile, 0);
+                    if (slot == 0) {
+                        throw new PackException("sampler " + sampler + " reads colour buffer 0, which the gbuffer pass is writing",
+                            fragmentFile, 0);
+                    }
+                    // On Iris the program samples the texture being drawn into. Here it reads a copy taken when the
+                    // stage's pass opened: what earlier stages wrote, without what this stage has drawn so far.
+                    readsWhileWritten.add(slot);
+                    String warning = program.name() + " reads colour buffer " + slot + " (" + sampler + ") as it was when "
+                        + kind.stage().name().toLowerCase(java.util.Locale.ROOT) + " drawing began, not as this stage draws it";
+                    if (!warnings.contains(warning)) {
+                        warnings.add(warning);
+                    }
+                    continue;
                 }
-                // A stage after the opaque one may read the depth captured before it; nothing may read the depth being written.
+                // A stage after the opaque one may read the depth captured before it, as depthtex0 too (BSL's rain, which
+                // on Iris samples the depth being drawn); the sky and opaque stages may not read the depth being written.
                 boolean captured = slot == SamplerNames.DEPTH_NO_TRANSLUCENTS || slot == SamplerNames.DEPTH_NO_HAND;
-                if (slot == SamplerNames.DEPTH || (captured && !kind.stage().afterOpaque())) {
+                if ((slot == SamplerNames.DEPTH || captured) && !kind.stage().afterOpaque()) {
                     throw new PackException("sampler " + sampler + " reads the depth buffer, which the gbuffer pass is writing",
                         fragmentFile, 0);
+                }
+                if (slot == SamplerNames.DEPTH) {
+                    String warning = program.name() + " reads " + sampler + " as the depth before translucents were drawn";
+                    if (!warnings.contains(warning)) {
+                        warnings.add(warning);
+                    }
                 }
                 // Black is what `specular` reads from a resource pack without specular maps: nothing to warn of.
                 if (slot == SamplerNames.UNSUPPORTED && !sampler.equals("specular")) {
@@ -877,7 +904,7 @@ public final class PackCompiler {
             unknown.addAll(fragment.unknownUniforms());
             return new GbufferProgram(kind, program.name(), vertexSource, fragmentSource, drawBuffers,
                 List.copyOf(samplers), vertex.usesUniformBlock() || fragment.usesUniformBlock(), quadFetchVertex,
-                readsBlockId, blends);
+                readsBlockId, blends, readsWhileWritten.stream().mapToInt(Integer::intValue).toArray());
         } catch (PackException e) {
             if (mayBeLeftOut(kind, program.name())) {
                 throw new KindUnusable(kind, program.name() + " is not used for " + kind.description() + ": " + e.getMessage());

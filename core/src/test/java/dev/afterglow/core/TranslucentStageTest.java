@@ -107,24 +107,29 @@ class TranslucentStageTest {
         assertNull(pack.gbufferError());
         assertArrayEquals(new int[] {0, 6}, pack.gbufferTargets());
         assertArrayEquals(new int[] {0, 3}, pack.translucentTargets());
-        // Reads what it writes itself: refused, by buffer and not by name.
+        assertArrayEquals(new int[0], pack.readsWhileWritten(PassStage.TRANSLUCENT));
+        // Reads what it writes itself: a copy, by buffer and not by name.
         program(b, "gbuffers_terrain", fragment("0"));
         program(b, "gbuffers_water", fragment("03", "composite"));
-        PackException own = assertThrows(PackException.class, () -> compile(b));
-        assertTrue(own.getMessage().contains("composite") && own.getMessage().contains("colour buffer 3"), own.getMessage());
-        // The opaque stage still cannot read what the opaque stage writes, whatever the translucent stage does.
+        CompiledPack own = compile(b);
+        assertArrayEquals(new int[] {3}, own.readsWhileWritten(PassStage.TRANSLUCENT));
+        assertArrayEquals(new int[0], own.readsWhileWritten(PassStage.OPAQUE));
+        // The opaque stage reads a copy of what the opaque stage writes, whatever the translucent stage does.
         program(c, "gbuffers_terrain", fragment("06", "colortex6"));
         program(c, "gbuffers_water", fragment("0"));
-        assertThrows(PackException.class, () -> compile(c));
+        assertArrayEquals(new int[] {6}, compile(c).readsWhileWritten(PassStage.OPAQUE));
     }
 
     @Test
     void depthBeforeTranslucentsIsForTheTranslucentStageOnly(@TempDir Path a, @TempDir Path b, @TempDir Path c) throws Exception {
         program(a, "gbuffers_water", fragment("0", "depthtex1", "depthtex2"));
         assertNull(compile(a).gbufferError());
+        // depthtex0 there is the same capture: the depth being drawn cannot be read (BSL's rain reads it).
         program(b, "gbuffers_water", fragment("0", "depthtex0"));
-        PackException current = assertThrows(PackException.class, () -> compile(b));
-        assertTrue(current.getMessage().contains("depthtex0") && current.getMessage().contains("depth buffer"), current.getMessage());
+        CompiledPack current = compile(b);
+        assertNull(current.gbufferError());
+        assertTrue(current.warnings().stream().anyMatch(w -> w.contains("gbuffers_water reads depthtex0 as the depth before translucents")),
+            current.warnings().toString());
         program(c, "gbuffers_terrain", fragment("0", "depthtex1"));
         assertThrows(PackException.class, () -> compile(c));
     }

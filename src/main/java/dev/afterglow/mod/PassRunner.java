@@ -1095,13 +1095,42 @@ public final class PassRunner implements AutoCloseable {
                 + " but the pack's buffers are " + width + "x" + height);
         }
         int[] targets = pack.targets(stage);
+        copyBuffersReadWhileWritten(stage, firstOpen);
         for (int slot = 1; slot < targets.length; slot++) {
-            boolean clear = firstOpen && stage == dev.afterglow.core.PassStage.OPAQUE && !contains(pack.skyTargets(), targets[slot])
-                && !contains(pack.prepareTargets(), targets[slot]);
+            boolean clear = clearsOnOpening(stage, firstOpen, targets[slot]);
             if (clear) {
                 descriptor.withColorAttachment(frontView[targets[slot]], CLEAR_ZERO);
             } else {
                 descriptor.withColorAttachment(frontView[targets[slot]]);
+            }
+        }
+    }
+
+    private boolean clearsOnOpening(dev.afterglow.core.PassStage stage, boolean firstOpen, int buffer) {
+        return firstOpen && stage == dev.afterglow.core.PassStage.OPAQUE && !contains(pack.skyTargets(), buffer)
+            && !contains(pack.prepareTargets(), buffer);
+    }
+
+    /**
+     * A program may read a colour buffer its own stage writes (Sildur's gbuffers_water, colortex4): it reads the back
+     * texture, here made a copy of the buffer as the stage's pass opens, or cleared when that opening clears the
+     * buffer. Called before the pass is created, with no pass open. The back texture is free until the next
+     * full-screen program writes it.
+     */
+    private void copyBuffersReadWhileWritten(dev.afterglow.core.PassStage stage, boolean firstOpen) {
+        int[] buffers = pack.readsWhileWritten(stage);
+        if (buffers.length == 0) {
+            return;
+        }
+        CommandEncoder encoder = device.createCommandEncoder();
+        for (int buffer : buffers) {
+            if (front[buffer] == null || back[buffer] == null) {
+                continue;
+            }
+            if (clearsOnOpening(stage, firstOpen, buffer)) {
+                encoder.clearColorTexture(back[buffer], ZERO);
+            } else {
+                encoder.copyTextureToTexture(front[buffer], back[buffer], 0, 0, 0, 0, 0, width, height);
             }
         }
     }
@@ -1906,11 +1935,14 @@ public final class PassRunner implements AutoCloseable {
             GpuTextureView override = buffer >= 0 ? overrides.get(buffer) : null;
             if (override != null) {
                 pass.setUniform(sampler, override, repeat);
+            } else if (buffer > 0 && contains(program.readsWhileWritten(), buffer) && backView[buffer] != null) {
+                pass.setUniform(sampler, backView[buffer], linear);
             } else if (buffer > 0 && frontView[buffer] != null) {
                 pass.setUniform(sampler, frontView[buffer], linear);
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
-            } else if (buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS || buffer == SamplerNames.DEPTH_NO_HAND) {
+            } else if (buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
+                    || buffer == SamplerNames.DEPTH_NO_HAND) {
                 // Only a program of a stage after the opaque one gets this far with a depth sampler. The hand's pass
                 // of a pack with no split reads the depth captured when the level ended.
                 pass.setUniform(sampler, depthPreValid ? depthPreView : depthCopyView, nearest);
