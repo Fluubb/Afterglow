@@ -78,6 +78,14 @@ class PackScreensTest {
     }
 
     @Test
+    void aProfileMayWriteValuesWithAColon() {
+        // OptiFine's own form, used by Super Duper Vanilla, Shrimple and Visual Vibrance.
+        PackScreens screens = PackScreens.parse("profile.LOW=CLOUD_TYPE:1 shadowMapResolution:512 !AO RAYS=4\n");
+        assertEquals(Map.of("CLOUD_TYPE", "1", "shadowMapResolution", "512", "AO", "false", "RAYS", "4"),
+            screens.profile("LOW"));
+    }
+
+    @Test
     void aProfileThatNamesItselfEnds() {
         PackScreens screens = PackScreens.parse("profile.A=profile.B X\nprofile.B=profile.A Y\n");
         assertEquals(Map.of("X", "true", "Y", "true"), screens.profile("A"));

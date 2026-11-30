@@ -71,8 +71,16 @@ class ShadowSettingsTest {
     }
 
     @Test
+    void aResolutionAboveTheLargestMapIsDrawnAtTheLargest() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        assertEquals(8192, parse(warnings, "const int shadowMapResolution = 12288;\n").resolution());
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("12288") && warnings.get(0).contains("8192"), warnings.get(0));
+    }
+
+    @Test
     void aBadResolutionIsAPackError() {
-        for (String value : List.of("0", "-1024", "16384")) {
+        for (String value : List.of("0", "-1024", "1024.5")) {
             PackException e = assertThrows(PackException.class,
                 () -> parse(new ArrayList<>(), "const int shadowMapResolution = " + value + ";\n"));
             assertTrue(e.getMessage().contains("shadowMapResolution") && e.getMessage().contains(value), e.getMessage());

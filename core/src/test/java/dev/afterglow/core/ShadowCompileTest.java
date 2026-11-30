@@ -148,7 +148,7 @@ class ShadowCompileTest {
 
     @Test
     void aBadShadowResolutionFailsThePack(@TempDir Path tmp) throws Exception {
-        write(tmp, "shaders/final.fsh", "const int shadowMapResolution = 16384;\n" + FINAL);
+        write(tmp, "shaders/final.fsh", "const int shadowMapResolution = 1024.5;\n" + FINAL);
         write(tmp, "shaders/shadow.vsh", VERTEX);
         write(tmp, "shaders/shadow.fsh", "void main() { gl_FragData[0] = vec4(1.0); }\n");
         PackException e = assertThrows(PackException.class, () -> compile(tmp));
@@ -158,7 +158,7 @@ class ShadowCompileTest {
     @Test
     void badShadowSettingsDoNotStopAPackThatHasNoShadowPass(@TempDir Path tmp) throws Exception {
         write(tmp, "shaders/final.fsh", """
-            const int shadowMapResolution = 16384;
+            const int shadowMapResolution = -512;
             /* const int shadowcolor0Format = RGBA7; */
             uniform sampler2D colortex0;
             void main() { gl_FragColor = texture2D(colortex0, vec2(0.5)); }

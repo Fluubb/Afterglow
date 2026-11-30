@@ -381,10 +381,43 @@ public final class GlslRewriter {
         return -1;
     }
 
+    private static final Pattern QUALIFIER_MACRO =
+        Pattern.compile("^\\s*#\\s*define\\s+(\\w+)\\s+(in|out|varying|attribute)\\s*(//.*)?$");
+    private static final Pattern UNDEF = Pattern.compile("^\\s*#\\s*undef\\s+(\\w+)");
+
+    /**
+     * A macro that stands for a storage qualifier (`#define in_out in` in one stage, `out` in the other) is written
+     * out where it is used, so that the varyings it declares get their locations like any others.
+     */
+    static void expandQualifierMacros(List<Token> tokens) {
+        Map<String, String> qualifiers = new HashMap<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (t.kind() == Kind.DIRECTIVE) {
+                Matcher define = QUALIFIER_MACRO.matcher(t.text().strip());
+                if (define.find()) {
+                    qualifiers.put(define.group(1), define.group(2));
+                    tokens.set(i, blank(t.text()));
+                    continue;
+                }
+                Matcher undef = UNDEF.matcher(t.text().strip());
+                if (undef.find()) {
+                    qualifiers.remove(undef.group(1));
+                }
+            } else if (t.kind() == Kind.IDENT && !qualifiers.isEmpty()) {
+                String qualifier = qualifiers.get(t.text());
+                if (qualifier != null) {
+                    tokens.set(i, new Token(Kind.IDENT, qualifier));
+                }
+            }
+        }
+    }
+
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                   Varyings upstream, Map<String, Integer> customSlots,
                                   Map<String, ImageDirectives.Binding> images) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+        expandQualifierMacros(tokens);
         boolean storageBuffers = placeStorageBuffers(tokens, images);
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
@@ -492,7 +525,7 @@ public final class GlslRewriter {
             dropRepeatedSamplers(tokens);
         }
         List<String[]> packInputs = new ArrayList<>();
-        if (layout != null && stage == Stage.VERTEX) {
+        if (stage == Stage.VERTEX) {
             declareAttributes(tokens, layout, packInputs);
         }
         // The outputs a fragment stage declares itself, by their place in the program's draw buffers: {type, name}.
@@ -1129,10 +1162,12 @@ public final class GlslRewriter {
      * The pack's own vertex inputs have no vertex data behind them. Each becomes a global of the declared type.
      * For terrain, mc_Entity is assigned in the generated main; at_tangent and mc_midTexCoord are too when the
      * layout fetches quads, and otherwise get constants. Everything else reads as zero.
-     * packInputs receives {type, name} for each input the generated main must assign.
+     * packInputs receives {type, name} for each input the generated main must assign. layout is null for a
+     * full-screen program, which has no per-vertex data of the pack's (RedHat declares mc_Entity in composite1): its
+     * inputs read as zero too, except Iris's core-profile names (vaPosition, ...), which stay an error.
      */
     private static void declareAttributes(List<Token> tokens, VertexLayout layout, List<String[]> packInputs) {
-        boolean terrain = layout.kind().isTerrain();
+        boolean terrain = layout != null && layout.kind().isTerrain();
         int braces = 0;
         for (int i = 0; i < tokens.size(); i++) {
             Token t = tokens.get(i);
@@ -1161,6 +1196,9 @@ public final class GlslRewriter {
                 continue;
             }
             String type = m.group(3);
+            if (layout == null && java.util.Arrays.stream(m.group(4).split(",")).anyMatch(n -> n.trim().startsWith("va"))) {
+                continue;
+            }
             StringBuilder replacement = new StringBuilder();
             for (String rawName : m.group(4).split(",")) {
                 String name = rawName.trim();

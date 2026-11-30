@@ -17,6 +17,9 @@ public record ShadowSettings(int resolution, float distance, float sunPathRotati
     public static final ShadowSettings DEFAULT =
         new ShadowSettings(1024, 160f, 0f, 2f, -1f, false, BufferFormat.RGBA8_UNORM, BufferFormat.RGBA8_UNORM);
 
+    /** The largest shadow map Afterglow draws. */
+    public static final int MAX_RESOLUTION = 8192;
+
     private static final Pattern CONSTANT = Pattern.compile(
         "const\\s+(?:int|float|bool)\\s+(shadowMapResolution|shadowDistance|sunPathRotation|shadowIntervalSize"
             + "|shadowDistanceRenderMul|shadowHardwareFiltering|shadowcolor0Format|shadowcolor1Format)\\s*=\\s*([^;]*);");
@@ -42,8 +45,13 @@ public record ShadowSettings(int resolution, float distance, float sunPathRotati
         if (declared != null && number(declared, "shadowMapResolution", warnings).isPresent()) {
             float value = number(declared, "shadowMapResolution", warnings).get();
             resolution = (int) value;
-            if (value != resolution || resolution <= 0 || resolution > 8192) {
+            if (value != resolution || resolution <= 0) {
                 throw new PackException("shadowMapResolution " + declared + " is not a whole number from 1 to 8192", null, 0);
+            }
+            if (resolution > MAX_RESOLUTION) {
+                // A pack's "unplayable" preset (I Like Vanilla: 12288) is drawn at the largest map, not refused.
+                warnings.add("shadowMapResolution " + declared + " is more than " + MAX_RESOLUTION + "; using " + MAX_RESOLUTION);
+                resolution = MAX_RESOLUTION;
             }
         }
         return new ShadowSettings(resolution,

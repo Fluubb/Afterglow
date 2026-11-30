@@ -60,7 +60,7 @@ public final class PackOptions {
             for (String line : source.getValue().split("\n", -1)) {
                 Matcher constValue = CONST_VALUE.matcher(line);
                 if (constValue.matches()) {
-                    List<String> allowed = List.of(constValue.group(6).strip().split("\\s+"));
+                    List<String> allowed = withDefault(constValue.group(4), constValue.group(6));
                     if (found.putIfAbsent(constValue.group(2), new Option(constValue.group(2), false,
                             constValue.group(4), allowed, source.getKey())) == null) {
                         consts.add(constValue.group(2));
@@ -78,7 +78,7 @@ public final class PackOptions {
                 }
                 Matcher value = VALUE.matcher(line);
                 if (value.matches()) {
-                    List<String> allowed = List.of(value.group(6).strip().split("\\s+"));
+                    List<String> allowed = withDefault(value.group(4), value.group(6));
                     found.putIfAbsent(value.group(2),
                         new Option(value.group(2), false, value.group(4), allowed, source.getKey()));
                     continue;
@@ -121,6 +121,18 @@ public final class PackOptions {
             }
         }
         return names;
+    }
+
+    /**
+     * The values a comment lists, with the declared value first when the list leaves it out, as Iris does: packs
+     * write `#define COLORED_LIGHTING 0 //[128 192 256]`, where 0 (off) is only the default, and their profiles set it.
+     */
+    private static List<String> withDefault(String declared, String list) {
+        List<String> allowed = new ArrayList<>(List.of(list.strip().split("\\s+")));
+        if (!allowed.contains(declared)) {
+            allowed.add(0, declared);
+        }
+        return List.copyOf(allowed);
     }
 
     public List<Option> options() {

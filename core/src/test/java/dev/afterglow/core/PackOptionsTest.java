@@ -46,6 +46,16 @@ class PackOptionsTest {
     }
 
     @Test
+    void theDeclaredValueIsAllowedWhenTheListLeavesItOut() {
+        // Complementary: 0 (off) is only the default, and its low profiles set COLORED_LIGHTING=0.
+        PackOptions o = PackOptions.discover(Map.of("shaders/lib/common.glsl",
+            "#define COLORED_LIGHTING 0 //[128 192 256]\nconst int shadowMapResolution = 3000; //[1024 2048]\n"), null);
+        assertEquals(List.of("0", "128", "192", "256"), option(o, "COLORED_LIGHTING").allowed());
+        assertEquals(List.of("3000", "1024", "2048"), option(o, "shadowMapResolution").allowed());
+        assertEquals(Map.of("COLORED_LIGHTING", "0"), o.check(Map.of("COLORED_LIGHTING", "0")).accepted());
+    }
+
+    @Test
     void togglesAreTheOnesTheOptionScreensName() {
         PackOptions o = discover(PROPERTIES);
         assertEquals("true", option(o, "BLOOM").defaultValue());

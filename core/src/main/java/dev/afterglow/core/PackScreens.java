@@ -129,7 +129,11 @@ public final class PackScreens {
             } else if (token.startsWith("!")) {
                 into.put(token.substring(1), "false");
             } else {
+                // OptiFine writes a value as NAME:value; NAME=value is also read.
                 int eq = token.indexOf('=');
+                if (eq <= 0) {
+                    eq = token.indexOf(':');
+                }
                 if (eq > 0) {
                     into.put(token.substring(0, eq), token.substring(eq + 1));
                 } else {

@@ -15,6 +15,8 @@ public record IrisFeatures(List<String> required, List<String> optional) {
     public static final String PREFIX = "IRIS_FEATURE_";
     public static final String CUSTOM_IMAGES = PREFIX + "CUSTOM_IMAGES";
     public static final String SSBO = PREFIX + "SSBO";
+    /** Compute programs run where images do: both are made directly on the game's Vulkan device. */
+    public static final String COMPUTE_SHADERS = PREFIX + "COMPUTE_SHADERS";
 
     private static final Pattern LINE = Pattern.compile("^iris\\.features\\.(required|optional)\\s*=\\s*(.*)$");
 
@@ -43,7 +45,8 @@ public record IrisFeatures(List<String> required, List<String> optional) {
      * IRIS_VERSION), as packs only use their images on Iris; elsewhere it adds nothing.
      */
     public static java.util.Map<String, String> macros(boolean customImages) {
-        return customImages ? java.util.Map.of(CUSTOM_IMAGES, "", SSBO, "", "IS_IRIS", "", "IRIS_VERSION", VERSION)
+        return customImages ? java.util.Map.of(CUSTOM_IMAGES, "", SSBO, "", COMPUTE_SHADERS, "", "IS_IRIS", "",
+                "IRIS_VERSION", VERSION)
             : java.util.Map.of();
     }
 

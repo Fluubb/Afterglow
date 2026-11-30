@@ -208,6 +208,29 @@ class GlslRewriterTest {
     }
 
     @Test
+    void aMacroStandingForInOrOutDeclaresVaryings() throws Exception {
+        // I Like Vanilla: `#define in_out out` in the vertex stage, `in` in the fragment stage.
+        Result v = GlslRewriter.rewrite("#define in_out out\nin_out vec2 texcoord;\nvoid main() { texcoord = vec2(0.0); }",
+            Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) out vec2 texcoord;"), body(v));
+        assertFalse(body(v).contains("#define in_out"), body(v));
+        Result f = GlslRewriter.rewrite("#define in_out in\nin_out vec2 texcoord;\nvoid main() { gl_FragColor = vec4(texcoord, 0.0, 1.0); }",
+            Stage.FRAGMENT, 1, v.varyings());
+        assertTrue(body(f).contains("layout(location = 0) in vec2 texcoord;"), body(f));
+        Result undefined = GlslRewriter.rewrite("#define Q out\n#undef Q\nfloat Q;\nvoid main() {}", Stage.VERTEX, 0);
+        assertTrue(body(undefined).contains("float Q;"), body(undefined));
+    }
+
+    @Test
+    void aFullScreenProgramsOwnVertexInputReadsAsZero() throws Exception {
+        // RedHat's composite1 declares the terrain attribute mc_Entity, which a full-screen quad has no data for.
+        Result v = GlslRewriter.rewrite("attribute vec4 mc_Entity;\nvarying vec2 uv;\nvoid main() { uv = mc_Entity.xy; }",
+            Stage.VERTEX, 0);
+        assertTrue(body(v).contains("vec4 mc_Entity = vec4(0);"), body(v));
+        assertFalse(body(v).contains("in vec4 mc_Entity"), body(v));
+    }
+
+    @Test
     void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
         Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
             Stage.VERTEX, 0);
