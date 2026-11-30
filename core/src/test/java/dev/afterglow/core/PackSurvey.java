@@ -23,8 +23,10 @@ import org.junit.jupiter.api.Test;
  * Runs only when AFTERGLOW_SURVEY_PACK names a pack folder or zip:
  *   AFTERGLOW_SURVEY_PACK=run/shaderpacks/Pack.zip ./gradlew :core:test --tests '*PackSurvey*' --rerun
  * Optional: AFTERGLOW_SURVEY_OPTIONS="NAME=value,OTHER=value", AFTERGLOW_SURVEY_DIMENSION, AFTERGLOW_SURVEY_OUT,
- * AFTERGLOW_SURVEY_IRIS=false (read the pack as a device without the pack's own images does), and
- * AFTERGLOW_SURVEY_DUMP=folder (write each program there as the rewriter gets it).
+ * AFTERGLOW_SURVEY_IRIS=false (read the pack as a device without the pack's own images does),
+ * AFTERGLOW_SURVEY_DUMP=folder (write each program there as the rewriter gets it), and
+ * AFTERGLOW_SURVEY_PROFILE=NAME (apply one of the pack's profile.NAME lines as the profile button does; options in
+ * AFTERGLOW_SURVEY_OPTIONS win over it). The report lists the pack's profiles.
  */
 class PackSurvey {
     private static final Pattern POST = Pattern.compile("(composite|deferred)\\d*|final");
@@ -75,6 +77,16 @@ class PackSurvey {
             pack = Path.of("..").resolve(pack);
         }
         try (PackFiles files = PackFiles.open(pack); ShadercValidator validator = new ShadercValidator()) {
+            PackScreens screens = PackScreens.parse(files.read("shaders/shaders.properties").orElse(null));
+            String profile = env("AFTERGLOW_SURVEY_PROFILE", "");
+            if (!profile.isEmpty()) {
+                Assumptions.assumeTrue(screens.profileNames().contains(profile),
+                    "no profile " + profile + " in the pack; it has " + screens.profileNames());
+                Map<String, String> explicit = new LinkedHashMap<>(overrides);
+                overrides.clear();
+                overrides.putAll(screens.profile(profile));
+                overrides.putAll(explicit);
+            }
             long start = System.nanoTime();
             Map<String, String> sources = new LinkedHashMap<>();
             java.util.Set<String> sourcePaths = PackSources.paths(files);
@@ -139,6 +151,8 @@ class PackSurvey {
 
             report.append("Pack survey: ").append(pack.getFileName()).append(" for ").append(dimension)
                 .append(" (folder '").append(folder).append("')\n");
+            report.append("Profiles: ").append(screens.profileNames()).append("; surveyed ")
+                .append(profile.isEmpty() ? "the pack's defaults" : profile).append("\n");
             report.append("Options: ").append(options.options().size()).append(" discovered; overrides accepted ")
                 .append(checked.accepted()).append("; rejected ").append(checked.rejected()).append("\n");
             report.append(String.format("Time: options %d ms, reading+includes+conditionals %d ms, rewriting %d ms, "
