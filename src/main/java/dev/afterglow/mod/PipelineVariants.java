@@ -390,6 +390,10 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
                 variantStates[0] = !written ? new ColorTargetState(base.blendFunction(), format, ColorTargetState.WRITE_NONE)
                     : program == null ? new ColorTargetState(base.blendFunction(), format, base.writeMask())
                     : new ColorTargetState(blendOf(blendFor(program, 0), base.blendFunction()), format, base.writeMask());
+            } else if (integer(formats[targets[slot]])) {
+                // An integer buffer cannot be blended.
+                variantStates[slot] = new ColorTargetState(Optional.empty(), formats[targets[slot]],
+                    written ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE);
             } else if (written && stage == PassStage.TRANSLUCENT) {
                 // A translucent program's extra buffers blend as the frame does unless the pack says otherwise.
                 variantStates[slot] = new ColorTargetState(blendOf(blendFor(program, targets[slot]), states.get(0).blendFunction()),
@@ -508,6 +512,11 @@ public final class PipelineVariants implements VariantSource, AutoCloseable {
     }
 
     /** The blend state for one written attachment: the pack's when it set one, else what the game's pipeline has. */
+    /** True for an integer colour buffer format (Noble's RGBA32UI): never blended, sampled nearest. */
+    static boolean integer(GpuFormat format) {
+        return format != null && (format.name().endsWith("_UINT") || format.name().endsWith("_SINT"));
+    }
+
     static Optional<BlendFunction> blendOf(dev.afterglow.core.GeometryStates.Blend setting, Optional<BlendFunction> vanilla) {
         if (setting == dev.afterglow.core.PackCompiler.KEEP_BLEND) {
             return vanilla;

@@ -267,6 +267,33 @@ class GlslRewriterTest {
     }
 
     @Test
+    void anArraySizeOnTheTypeTakesItsLocations() throws Exception {
+        // Noble: flat in vec3[9] skyIlluminanceCoefficients;
+        Result v = GlslRewriter.rewrite("flat out vec3[9] c;\nout vec2 uv;\nvoid main() {}", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 0) flat out vec3 c[9];"), body(v));
+        assertTrue(body(v).contains("layout(location = 9) out vec2 uv;"), body(v));
+    }
+
+    @Test
+    void anIntegerColourBufferIsReadThroughAnIntegerSampler() throws Exception {
+        Result f = GlslRewriter.rewrite("uniform usampler2D colortex3;\nuniform isampler2D DATA;\n"
+            + "void main() { gl_FragColor = vec4(texelFetch(colortex3, ivec2(0), 0)) + vec4(texelFetch(DATA, ivec2(0), 0)); }",
+            Stage.FRAGMENT, 1);
+        assertTrue(f.samplers().containsAll(List.of("colortex3", "DATA")), f.samplers().toString());
+        assertThrows(PackException.class, () -> GlslRewriter.rewrite("uniform usampler2D depthtex0;\n"
+            + "void main() { gl_FragColor = vec4(texelFetch(depthtex0, ivec2(0), 0)); }", Stage.FRAGMENT, 1));
+    }
+
+    @Test
+    void aSamplerDeclaredUnderAMacroIsDeclaredUnderItsName() throws Exception {
+        // Shrimple: #define BUFFER_DEFERRED_DATA colortex3, then uniform usampler2D BUFFER_DEFERRED_DATA;
+        Result f = GlslRewriter.rewrite("#define BUFFER_DEFERRED_DATA colortex3\nuniform usampler2D BUFFER_DEFERRED_DATA;\n"
+            + "void main() { gl_FragColor = vec4(texelFetch(BUFFER_DEFERRED_DATA, ivec2(0), 0)); }", Stage.FRAGMENT, 1);
+        assertTrue(f.samplers().contains("colortex3"), f.samplers().toString());
+        assertTrue(body(f).contains("uniform usampler2D colortex3;"), body(f));
+    }
+
+    @Test
     void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
         Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
             Stage.VERTEX, 0);

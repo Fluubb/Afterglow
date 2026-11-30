@@ -1292,6 +1292,12 @@ public final class PassRunner implements AutoCloseable {
     // ---- textures ----
 
     /** Remembers which buffers a program reads with mipmaps; a buffer it does not sample needs none. */
+    /** linear, or nearest for an integer colour buffer, which cannot be filtered. */
+    private GpuSampler filterFor(int buffer, GpuSampler linear) {
+        return buffer >= 0 && buffer < formats.length && PipelineVariants.integer(formats[buffer])
+            ? RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST) : linear;
+    }
+
     private void noteMipmaps(CompiledProgram program) {
         List<Integer> wanted = new ArrayList<>();
         for (int buffer : dev.afterglow.core.PassDirectives.mipmapped(program.fragmentSource())) {
@@ -1299,7 +1305,7 @@ public final class PassRunner implements AutoCloseable {
             for (String sampler : program.samplers()) {
                 sampled |= SamplerNames.resolve(sampler, program.samplers()) == buffer;
             }
-            if (sampled && used[buffer]) {
+            if (sampled && used[buffer] && !PipelineVariants.integer(formats[buffer])) {
                 wanted.add(buffer);
                 mipmapped[buffer] = true;
             }
@@ -1818,7 +1824,7 @@ public final class PassRunner implements AutoCloseable {
                 } else if (mipValid[buffer] && contains(currentMips, buffer)) {
                     pass.setUniform(sampler, mipChainView[buffer], RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true));
                 } else {
-                    pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], linear);
+                    pass.setUniform(sampler, buffer == 0 ? colortex0() : frontView[buffer], filterFor(buffer, linear));
                 }
             } else if (buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
                     || buffer == SamplerNames.DEPTH_NO_HAND) {
@@ -1878,7 +1884,7 @@ public final class PassRunner implements AutoCloseable {
             }
             GpuTextureView view = buffer == 0 ? colortex0() : frontView[buffer];
             if (view != null) {
-                return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(view, linear);
+                return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(view, filterFor(buffer, linear));
             }
         } else if (buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS
                 || buffer == SamplerNames.DEPTH_NO_HAND) {
@@ -1905,7 +1911,7 @@ public final class PassRunner implements AutoCloseable {
         GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR);
         int buffer = SamplerNames.resolve(sampler);
         if (buffer >= 0 && frontView[buffer] != null) {
-            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(frontView[buffer], linear);
+            return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(frontView[buffer], filterFor(buffer, linear));
         }
         if (buffer == SamplerNames.NOISE && noiseView != null) {
             return new dev.afterglow.mod.vulkan.ComputePrograms.Texture(noiseView, repeat);
@@ -1936,9 +1942,9 @@ public final class PassRunner implements AutoCloseable {
             if (override != null) {
                 pass.setUniform(sampler, override, repeat);
             } else if (buffer > 0 && contains(program.readsWhileWritten(), buffer) && backView[buffer] != null) {
-                pass.setUniform(sampler, backView[buffer], linear);
+                pass.setUniform(sampler, backView[buffer], filterFor(buffer, linear));
             } else if (buffer > 0 && frontView[buffer] != null) {
-                pass.setUniform(sampler, frontView[buffer], linear);
+                pass.setUniform(sampler, frontView[buffer], filterFor(buffer, linear));
             } else if (buffer == SamplerNames.NOISE && noiseView != null) {
                 pass.setUniform(sampler, noiseView, repeat);
             } else if ((buffer == SamplerNames.DEPTH || buffer == SamplerNames.DEPTH_NO_TRANSLUCENTS

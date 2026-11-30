@@ -265,6 +265,11 @@ public final class PackCompiler {
         boolean readsBlockId = gbuffers.readsBlockId() || (shadowProgram != null && shadowProgram.readsBlockId());
         BlockProperties blockProperties = readsBlockId && !pack.blockProperties().isEmpty()
             ? BlockProperties.parse(pack.blockProperties()) : BlockProperties.EMPTY;
+        if (formats.get(0) != null && formats.get(0).integer()) {
+            // The level is drawn into colour buffer 0, with the game's blending: it stays a colour format.
+            warnings.add("colortex0 is declared " + formats.get(0) + "; an integer format is ignored for it");
+            formats.remove(0);
+        }
         return new CompiledPack(pack.name(), List.copyOf(deferred), List.copyOf(programs), Map.copyOf(formats),
             List.copyOf(unknown), gbuffers.programs(), gbuffers.targets().get(PassStage.OPAQUE), gbufferError, blockProperties,
             List.copyOf(warnings), pack.textures(), shadowProgram, shadowSettings, shadowError,

@@ -35,6 +35,7 @@ public final class GlslRewriter {
     private static final Pattern OPAQUE_TYPE = Pattern.compile("^[iu]?(sampler|image)\\w*$");
     private static final Pattern VALUE_TYPE = Pattern.compile("^(float|int|uint|bool|[biu]?vec[234]|mat[234](x[234])?)$");
     private static final Set<String> PRECISION = Set.of("lowp", "mediump", "highp");
+    private static final Set<String> MEMORY_QUALIFIERS = Set.of("readonly", "writeonly", "restrict", "coherent", "volatile");
     private static final Set<String> SCALAR = Set.of("float", "int", "uint", "bool");
     private static final Set<String> INTERPOLATION = Set.of("flat", "smooth", "noperspective", "centroid", "invariant");
     private static final Pattern ARRAY_SIZE = Pattern.compile("^\\[(\\d+)\\]$");
@@ -474,11 +475,68 @@ public final class GlslRewriter {
         return directive.substring(0, head.end()) + body;
     }
 
+    private static final Pattern NAME_MACRO = Pattern.compile("^\\s*#\\s*define\\s+(\\w+)\\s+([A-Za-z_]\\w*)\\s*(//.*)?$");
+
+    /**
+     * A uniform sampler or image declared under a macro that names another identifier (Shrimple: `#define TEX_CLOUDS
+     * texClouds`, `uniform sampler3D TEX_CLOUDS;`) is declared under that identifier, which is what binding goes by.
+     * Uses keep the macro, which the compiler expands to the same name.
+     */
+    static void resolveSamplerNameMacros(List<Token> tokens) {
+        Map<String, String> names = new HashMap<>();
+        int braces = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (t.kind() == Kind.DIRECTIVE) {
+                Matcher define = NAME_MACRO.matcher(t.text().strip());
+                if (define.find()) {
+                    names.put(define.group(1), define.group(2));
+                }
+                Matcher undef = UNDEF.matcher(t.text().strip());
+                if (undef.find()) {
+                    names.remove(undef.group(1));
+                }
+                continue;
+            }
+            if (isPunct(t, "{")) {
+                braces++;
+            } else if (isPunct(t, "}")) {
+                braces--;
+            }
+            if (names.isEmpty() || braces != 0 || t.kind() != Kind.IDENT || !t.text().equals("uniform")) {
+                continue;
+            }
+            boolean opaque = false;
+            for (int j = i + 1; j < tokens.size() && !isPunct(tokens.get(j), ";"); j++) {
+                Token d = tokens.get(j);
+                if (d.kind() != Kind.IDENT) {
+                    continue;
+                }
+                if (!opaque) {
+                    opaque = d.text().contains("sampler") || d.text().contains("image");
+                    if (!opaque && !PRECISION.contains(d.text()) && !d.text().equals("restrict") && !d.text().equals("coherent")
+                            && !d.text().equals("readonly") && !d.text().equals("writeonly") && !d.text().equals("volatile")) {
+                        break;
+                    }
+                    continue;
+                }
+                String name = d.text();
+                for (int hops = 0; hops < 8 && names.containsKey(name); hops++) {
+                    name = names.get(name);
+                }
+                if (!name.equals(d.text())) {
+                    tokens.set(j, new Token(Kind.IDENT, name));
+                }
+            }
+        }
+    }
+
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                   Varyings upstream, Map<String, Integer> customSlots,
                                   Map<String, ImageDirectives.Binding> images) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         expandQualifierMacros(tokens);
+        resolveSamplerNameMacros(tokens);
         if (layout == null) {
             renameTextureVariable(tokens);
         }
@@ -1130,6 +1188,9 @@ public final class GlslRewriter {
             boolean expectName = false;
             int brackets = 0;
             boolean simple = true;
+            // An array size written on the type (Noble: `flat in vec3[9] coefficients;`) goes to each name.
+            StringBuilder typeSuffix = new StringBuilder();
+            int typeBrackets = 0;
             for (int j = i + 1; j < end && simple; j++) {
                 Token d = tokens.get(j);
                 if (d.kind() == Kind.SPACE || d.kind() == Kind.COMMENT) {
@@ -1142,10 +1203,13 @@ public final class GlslRewriter {
                         baseType = d.text();
                         expectName = true;
                     }
+                } else if (expectName && names.isEmpty() && (isPunct(d, "[") || typeBrackets > 0)) {
+                    typeBrackets += isPunct(d, "[") ? 1 : isPunct(d, "]") ? -1 : 0;
+                    typeSuffix.append(d.text());
                 } else if (expectName) {
                     simple = d.kind() == Kind.IDENT;
                     names.add(d.text());
-                    suffixes.add("");
+                    suffixes.add(typeSuffix.toString());
                     expectName = false;
                 } else if (brackets == 0 && isPunct(d, ",")) {
                     expectName = true;
@@ -1614,7 +1678,9 @@ public final class GlslRewriter {
                 brackets--;
             }
             if (type == null) {
-                if (t.kind() == Kind.IDENT && !PRECISION.contains(t.text())) {
+                // Memory qualifiers (Shrimple: `uniform readonly uimage2D imgLocalBlockMask;`) come before the type; the
+                // image's own declaration replaces them.
+                if (t.kind() == Kind.IDENT && !PRECISION.contains(t.text()) && !MEMORY_QUALIFIERS.contains(t.text())) {
                     type = t.text();
                     expectName = true;
                 }
@@ -1665,8 +1731,13 @@ public final class GlslRewriter {
             }
             boolean anyUsed = names.stream().anyMatch(name -> uses.getOrDefault(name, 0) >= 2);
             if (anyUsed) {
-                if (!type.equals("sampler2D")) {
-                    // Every texture Afterglow can bind is 2D; binding one to another sampler type is undefined.
+                // Every texture Afterglow can bind is 2D; binding one to another sampler type is undefined. An integer
+                // colour buffer is read through usampler2D or isampler2D (Noble, Rethinking Voxels, Shrimple).
+                boolean integerBuffers = (type.equals("usampler2D") || type.equals("isampler2D"))
+                    // A name Afterglow does not know may be a macro for one (Shrimple: BUFFER_DEFERRED_DATA).
+                    && names.stream().allMatch(name -> SamplerNames.resolve(name) >= 0
+                        || SamplerNames.resolve(name) == SamplerNames.UNSUPPORTED);
+                if (!type.equals("sampler2D") && !integerBuffers) {
                     throw new PackException("sampler type " + type + " is not supported yet (" + String.join(", ", names)
                         + ")", null, 0);
                 }
@@ -1684,8 +1755,8 @@ public final class GlslRewriter {
                     for (String name : names) {
                         if (uses.getOrDefault(name, 0) >= 2 && !samplers.contains(name)) {
                             samplers.add(name);
-                            sb.append("layout(set = 0, binding = ").append(samplers.size()).append(") uniform sampler2D ")
-                                .append(name).append("; ");
+                            sb.append("layout(set = 0, binding = ").append(samplers.size()).append(") uniform ").append(type)
+                                .append(' ').append(name).append("; ");
                         }
                     }
                     tokens.subList(start, end + 1).clear();
