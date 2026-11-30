@@ -282,6 +282,26 @@ public final class ShaderPackLoader {
         }
         if (customImages) {
             images = images.withRawTextures(textures.raw());
+            List<String> texts = new ArrayList<>();
+            for (List<ShaderPack.ProgramSource> list : List.of(deferred, programs, gbuffers, beginFragment, prepare, shadowcompFragment)) {
+                for (ShaderPack.ProgramSource program : list) {
+                    if (program.vertex() != null) {
+                        texts.add(program.vertex().text());
+                    }
+                    if (program.fragment() != null) {
+                        texts.add(program.fragment().text());
+                    }
+                }
+            }
+            if (shadow != null && shadow.vertex() != null && shadow.fragment() != null) {
+                texts.add(shadow.vertex().text());
+                texts.add(shadow.fragment().text());
+            }
+            for (List<ShaderPack.ComputeSource> list : List.of(compute, begin, setup)) {
+                list.forEach(c -> texts.add(c.source().text()));
+            }
+            passCompute.values().forEach(list -> list.forEach(c -> texts.add(c.source().text())));
+            images = images.withPlaceholders(texts, warnings);
         } else {
             for (PackTextures.RawTexture raw : textures.raw()) {
                 warnings.add(raw.path() + " (a raw 3D texture) is ignored: it is one of the pack's own images, which are off here");

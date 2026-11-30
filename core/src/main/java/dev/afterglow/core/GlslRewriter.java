@@ -475,6 +475,9 @@ public final class GlslRewriter {
         return directive.substring(0, head.end()) + body;
     }
 
+    /** Marks a location this rewriter put on an interface block. */
+    private static final String BLOCK_MARK = "/* afterglow block */ ";
+
     private static final Pattern NAME_MACRO = Pattern.compile("^\\s*#\\s*define\\s+(\\w+)\\s+([A-Za-z_]\\w*)\\s*(//.*)?$");
 
     /**
@@ -664,6 +667,11 @@ public final class GlslRewriter {
         Map<Integer, String[]> ownOutputs = stage == Stage.FRAGMENT ? placeFragmentOutputs(tokens, outputLocations) : Map.of();
         Varyings varyings = stage == Stage.COMPUTE ? Varyings.NONE
             : locateVaryings(tokens, stage == Stage.VERTEX ? "out" : "in", upstream);
+        // A location on an interface block needs this below GLSL 440.
+        if (tokens.stream().anyMatch(t -> t.kind() == Kind.SPACE && t.text().contains(BLOCK_MARK))
+                && extensions.stream().noneMatch(e -> e.contains("GL_ARB_enhanced_layouts"))) {
+            extensions.add("#extension GL_ARB_enhanced_layouts : enable");
+        }
         boolean fogCoord = false;
         for (Token t : tokens) {
             fogCoord |= (t.kind() == Kind.IDENT && t.text().equals(FOG_COORD))
@@ -1175,6 +1183,49 @@ public final class GlslRewriter {
             int end = i + 1;
             while (end < tokens.size() && !isPunct(tokens.get(end), ";") && !isPunct(tokens.get(end), "{")) {
                 end++;
+            }
+            if (end < tokens.size() && isPunct(tokens.get(end), "{")) {
+                // An interface block (Shrimple: `in VertexData { ... } vIn;`): one location for the block, matched
+                // between stages by its name, its members taking the ones after it.
+                String block = null;
+                boolean plain = true;
+                for (int j = i + 1; j < end; j++) {
+                    Token d = tokens.get(j);
+                    if (d.kind() == Kind.SPACE || d.kind() == Kind.COMMENT) {
+                        continue;
+                    }
+                    plain &= d.kind() == Kind.IDENT && block == null;
+                    block = d.text();
+                }
+                int close = end + 1;
+                int depth = 1;
+                List<String> words = new ArrayList<>();
+                int members = 0;
+                for (; close < tokens.size() && depth > 0; close++) {
+                    Token d = tokens.get(close);
+                    depth += isPunct(d, "{") ? 1 : isPunct(d, "}") ? -1 : 0;
+                    if (depth == 0) {
+                        break;
+                    }
+                    if (isPunct(d, ";")) {
+                        members += memberSlots(words, structs);
+                        words.clear();
+                    } else if (d.kind() == Kind.IDENT || d.kind() == Kind.PUNCT || d.kind() == Kind.NUMBER) {
+                        words.add(d.text());
+                    }
+                }
+                if (plain && block != null && members > 0) {
+                    String key = "block " + block;
+                    Integer location = locations.get(key);
+                    if (location == null) {
+                        location = next;
+                        next += members;
+                        locations.put(key, location);
+                    }
+                    tokens.add(start, new Token(Kind.SPACE, "layout(location = " + location + ") " + BLOCK_MARK));
+                    i = close + 1;
+                }
+                continue;
             }
             if (end >= tokens.size() || !isPunct(tokens.get(end), ";")) {
                 continue;

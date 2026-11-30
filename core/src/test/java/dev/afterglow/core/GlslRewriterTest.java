@@ -294,6 +294,20 @@ class GlslRewriterTest {
     }
 
     @Test
+    void anInterfaceBlockTakesALocationMatchedByName() throws Exception {
+        // Shrimple: out VertexData { vec4 color; vec2 lmcoord; ... } vOut; / in VertexData { ... } vIn;
+        Result v = GlslRewriter.rewrite("out vec2 uv;\nout VertexData {\n vec4 color;\n mat3 m;\n} vOut;\nout float last;\n"
+            + "void main() { vOut.color = vec4(1.0); }", Stage.VERTEX, 0);
+        assertTrue(body(v).contains("layout(location = 1) /* afterglow block */ out VertexData {"), body(v));
+        assertTrue(v.source().contains("#extension GL_ARB_enhanced_layouts : enable"), v.source());
+        assertTrue(body(v).contains("layout(location = 5) out float last;"), body(v));
+        Result f = GlslRewriter.rewrite("in VertexData {\n vec4 color;\n mat3 m;\n} vIn;\nin vec2 uv;\n"
+            + "void main() { gl_FragColor = vIn.color; }", Stage.FRAGMENT, 1, v.varyings());
+        assertTrue(body(f).contains("layout(location = 1) /* afterglow block */ in VertexData {"), body(f));
+        assertTrue(body(f).contains("layout(location = 0) in vec2 uv;"), body(f));
+    }
+
+    @Test
     void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
         Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
             Stage.VERTEX, 0);

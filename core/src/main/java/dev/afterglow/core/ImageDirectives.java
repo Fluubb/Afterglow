@@ -56,6 +56,104 @@ public record ImageDirectives(List<Image> images, List<Buffer> buffers, Map<Stri
         return new ImageDirectives(List.copyOf(all), buffers, Map.copyOf(samplers), Map.copyOf(data));
     }
 
+    private static final Pattern OPAQUE_DECLARATION = Pattern.compile(
+        "(?:layout\\s*\\(([^)]*)\\)\\s*)?uniform\\s+((?:\\w+\\s+)*?)([ui]?)(image2D|image3D|sampler3D)\\s+(\\w+(?:\\s*,\\s*\\w+)*)\\s*;");
+
+    /**
+     * These images and a placeholder for each 3D sampler the programs declare that the pack does not make here
+     * (Solas's floodfillSampler, whose image lines sit under a macro its GLSL defines): one voxel, cleared each frame,
+     * so it reads as zero, as an unbound one does on Iris. Images (Shrimple's imgLocalBlockMask) get none; see below. A colour buffer written as an image (colorimgN, shadowcolorimgN) is not given one: what a
+     * program writes there must reach the buffer, which Afterglow cannot do yet. sources are the programs' texts after
+     * preprocessing; warnings receives a line for each placeholder.
+     */
+    public ImageDirectives withPlaceholders(List<String> sources, List<String> warnings) {
+        Map<String, Binding> known = bindings();
+        Set<String> rawSamplers = new HashSet<>();
+        stageSamplers.values().forEach(m -> rawSamplers.addAll(m.keySet()));
+        List<Image> all = new ArrayList<>(images);
+        Set<String> placed = new HashSet<>();
+        for (String source : sources) {
+            List<GlslLexer.Token> tokens = new ArrayList<>(GlslLexer.lex(source));
+            GlslRewriter.resolveSamplerNameMacros(tokens);
+            StringBuilder text = new StringBuilder();
+            for (GlslLexer.Token t : tokens) {
+                if (t.kind() != GlslLexer.Kind.COMMENT && t.kind() != GlslLexer.Kind.DIRECTIVE) {
+                    text.append(t.text());
+                }
+            }
+            Matcher m = OPAQUE_DECLARATION.matcher(text);
+            while (m.find()) {
+              for (String name : m.group(5).split("\\s*,\\s*")) {
+                if (known.containsKey(name) || rawSamplers.contains(name) || placed.contains(name)
+                        || name.matches("(shadow)?colorimg\\d+") || SamplerNames.resolve(name) != SamplerNames.UNSUPPORTED) {
+                    continue;
+                }
+                boolean image = m.group(4).startsWith("image");
+                // The game's device has no robust image access: a placeholder read or written past its one texel
+                // (imageLoad, imageStore, texelFetch, or a function given the sampler) is undefined, and may fault the
+                // GPU. Only a sampler read with texture() and its kin, whose addressing keeps it in bounds, gets one.
+                if (image || !onlySampled(name, sources)) {
+                    continue;
+                }
+                ImageFormat format = null;
+                if (image && m.group(1) != null) {
+                    for (String part : m.group(1).split(",")) {
+                        format = format != null ? format : ImageFormat.byName(part.strip()).orElse(null);
+                    }
+                } else if (!image) {
+                    format = m.group(3).equals("u") ? ImageFormat.R32UI : m.group(3).equals("i") ? ImageFormat.R32I
+                        : ImageFormat.RGBA8;
+                }
+                if (format == null) {
+                    continue;
+                }
+                boolean three = m.group(4).endsWith("3D");
+                int index = all.size();
+                String storage = image ? name : "afterglow_placeholder" + index;
+                all.add(new Image(index, storage, image ? null : name, format, true, false, three ? 3 : 2, 1, 1, 1, 1f, 1f));
+                placed.add(name);
+                warnings.add((image ? "image " : "sampler ") + name + " is declared but the pack makes no image for it here;"
+                    + " it reads as zero");
+              }
+            }
+        }
+        if (placed.isEmpty()) {
+            return this;
+        }
+        return new ImageDirectives(List.copyOf(all), buffers, stageSamplers, uploads);
+    }
+
+    private static final Pattern SAMPLING_CALL = Pattern.compile("^(texture|texture3D|textureLod|texture3DLod|textureGrad)$");
+
+    /** True when every use of name in every source, past its declarations, is the first argument of a sampling call. */
+    private static boolean onlySampled(String name, List<String> sources) {
+        for (String source : sources) {
+            String uncommented = source.replaceAll("/\\*(?s:.*?)\\*/|//[^\\n]*", " ");
+            // The name, and any macro naming it (Shrimple: #define TEX_CLOUDS texClouds), outside directives.
+            Set<String> spellings = new HashSet<>(Set.of(name));
+            Matcher alias = Pattern.compile("(?m)^\\s*#\\s*define\\s+(\\w+)\\s+" + Pattern.quote(name) + "\\s*$").matcher(uncommented);
+            while (alias.find()) {
+                spellings.add(alias.group(1));
+            }
+            String code = uncommented.replaceAll("(?m)^\\s*#.*$", " ");
+            for (String spelling : spellings) {
+            Pattern declared = Pattern.compile("uniform\\s+(?:\\w+\\s+)*[ui]?sampler3D\\s+(?:\\w+\\s*,\\s*)*"
+                + Pattern.quote(spelling) + "\\b");
+            String text = declared.matcher(code).replaceAll(" ");
+            Matcher m = Pattern.compile("\\b" + Pattern.quote(spelling) + "\\b").matcher(text);
+            while (m.find()) {
+                // What comes before the name: "texture(" (possibly with spaces) is a sampling call.
+                String before = text.substring(Math.max(0, m.start() - 64), m.start());
+                Matcher call = Pattern.compile("(\\w+)\\s*\\(\\s*$").matcher(before);
+                if (!call.find() || !SAMPLING_CALL.matcher(call.group(1)).matches()) {
+                    return false;
+                }
+            }
+            }
+        }
+        return true;
+    }
+
     /**
      * bindings(), with the raw 3D textures of this stage's programs (gbuffers, deferred, composite, prepare, begin)
      * under the names the pack samples them by.

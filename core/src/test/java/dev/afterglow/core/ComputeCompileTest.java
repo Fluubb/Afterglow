@@ -110,7 +110,7 @@ class ComputeCompileTest {
     }
 
     @Test
-    void aComputeProgramMayNotSampleA3dTextureOfTheGame(@TempDir Path tmp) throws Exception {
+    void anUnmade3dTextureAComputeProgramSamplesReadsAsZero(@TempDir Path tmp) throws Exception {
         pack(tmp, false);
         ShadowCompileTest.write(tmp, "shaders/shadowcomp.csh", """
             #version 430
@@ -120,8 +120,10 @@ class ComputeCompileTest {
             void main() { imageStore(copy_img, ivec3(0), uvec4(texture(other, vec3(0.5)).r)); }
             """);
         PackCompiler.CompiledPack c = compile(tmp, Map.of(IrisFeatures.CUSTOM_IMAGES, ""));
-        assertTrue(c.computePrograms().isEmpty());
-        assertTrue(c.computeError().contains("sampler3D"), c.computeError());
+        // `other` is only sampled, so a one-voxel placeholder stands in for it (an unbound sampler on Iris).
+        assertNull(c.computeError(), c.computeError());
+        assertTrue(c.warnings().stream().anyMatch(w -> w.contains("sampler other") && w.contains("reads as zero")),
+            c.warnings().toString());
     }
 
     @Test
