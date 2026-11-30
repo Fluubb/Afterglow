@@ -231,6 +231,17 @@ class GlslRewriterTest {
     }
 
     @Test
+    void aFullScreenProgramsVariableNamedTextureDoesNotHideTheFunction() throws Exception {
+        // I Like Vanilla and Bloop declare `uniform sampler2D texture;` in every program.
+        Result f = GlslRewriter.rewrite("uniform sampler2D texture;\nuniform sampler2D colortex0;\n"
+            + "vec4 get(sampler2D texture, vec2 uv) { return texture2D(texture, uv); }\n"
+            + "void main() { gl_FragColor = get(colortex0, vec2(0.5)) + texture2D(texture, vec2(0.5)); }\n",
+            Stage.FRAGMENT, 1);
+        assertFalse(java.util.regex.Pattern.compile("\\btexture\\b(?!\\s*\\()").matcher(body(f)).find(), body(f));
+        assertTrue(body(f).contains("texture(afterglow_pack_texture, uv)"), body(f));
+    }
+
+    @Test
     void commaListsMatricesAndArraysTakeSeparateSlots() throws Exception {
         Result v = GlslRewriter.rewrite("varying mat3 m, n;\nvarying vec2 c[2];\nvarying vec2 d;\nvoid main() {}",
             Stage.VERTEX, 0);

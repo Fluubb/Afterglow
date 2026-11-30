@@ -77,7 +77,28 @@ public final class GlslRewriter {
         // Colour buffer 0 cannot be read while geometry is drawn into it: under these names a geometry program
         // gets texture unit 0, the texture being drawn, from OptiFine and from Iris.
         "gcolor", "Sampler0", "colortex0", "Sampler0");
-    private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in");
+    private static final Map<String, String> FRAGMENT_ONLY = Map.of("varying", "in",
+        // Packs keep functions that use the fixed-function matrices in libraries every stage includes (Bloop).
+        "gl_ModelViewProjectionMatrix", "afterglow_MVP", "gl_ProjectionMatrix", "afterglow_Projection",
+        "gl_ModelViewMatrix", "afterglow_ModelView", "gl_NormalMatrix", "afterglow_NormalMatrix");
+    /**
+     * The fixed-function matrices in a fragment stage: those of the full-screen quad in a full-screen program (as its
+     * vertex stage has them), the level's or the shadow pass's in a geometry program, from the uniform block.
+     */
+    private static final String FULLSCREEN_FRAGMENT_MATRICES = """
+        #define afterglow_ModelView mat4(1.0)
+        #define afterglow_MVP mat4(2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0)
+        #define afterglow_Projection afterglow_MVP
+        #define afterglow_NormalMatrix mat3(1.0)
+        """;
+
+    private static String geometryFragmentMatrices(boolean shadow) {
+        String view = UniformLayout.MEMBER_PREFIX + (shadow ? "shadowModelView" : "gbufferModelView");
+        String projection = UniformLayout.MEMBER_PREFIX + (shadow ? "shadowProjection" : "gbufferProjection");
+        return "#define afterglow_ModelView " + view + "\n#define afterglow_Projection " + projection
+            + "\n#define afterglow_MVP (" + projection + " * " + view + ")\n#define afterglow_NormalMatrix mat3("
+            + view + ")\n";
+    }
     private static final Map<String, String> VERTEX_ONLY = Map.ofEntries(
         Map.entry("varying", "out"), Map.entry("attribute", "in"),
         Map.entry("gl_VertexID", "gl_VertexIndex"), Map.entry("gl_InstanceID", "gl_InstanceIndex"),
@@ -413,11 +434,31 @@ public final class GlslRewriter {
         }
     }
 
+    /**
+     * In a full-screen program, a pack variable named texture (`uniform sampler2D texture;`, a parameter
+     * `sampler2D texture`) gets a name of its own: texture2D calls become texture() calls, which the variable would
+     * hide. Geometry programs read it as the texture being drawn instead (GBUFFER_SAMPLERS). Iris binds nothing
+     * under that name in these programs, so it reads as any unknown sampler does.
+     */
+    static void renameTextureVariable(List<Token> tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (t.kind() == Kind.IDENT && t.text().equals("texture") && !nextIsPunct(tokens, i, "(")) {
+                tokens.set(i, new Token(Kind.IDENT, PACK_TEXTURE));
+            }
+        }
+    }
+
+    static final String PACK_TEXTURE = "afterglow_pack_texture";
+
     private static Result rewrite(String source, Stage stage, VertexLayout layout, int[] outputLocations,
                                   Varyings upstream, Map<String, Integer> customSlots,
                                   Map<String, ImageDirectives.Binding> images) throws PackException {
         List<Token> tokens = new ArrayList<>(GlslLexer.lex(source));
         expandQualifierMacros(tokens);
+        if (layout == null) {
+            renameTextureVariable(tokens);
+        }
         boolean storageBuffers = placeStorageBuffers(tokens, images);
         Set<String> comparisonUniforms = new LinkedHashSet<>();
         Set<String> comparisonSamplers = lowerComparisonSamplers(tokens, comparisonUniforms);
@@ -629,6 +670,10 @@ public final class GlslRewriter {
         usesBlock |= layout != null && stage == Stage.VERTEX && layout.viewBob()
             && (uses.containsKey("afterglow_ModelView") || uses.containsKey("afterglow_Projection")
                 || uses.containsKey("afterglow_NormalMatrix"));
+        boolean fragmentMatrices = stage == Stage.FRAGMENT && (uses.containsKey("afterglow_ModelView")
+            || uses.containsKey("afterglow_Projection") || uses.containsKey("afterglow_MVP")
+            || uses.containsKey("afterglow_NormalMatrix"));
+        usesBlock |= fragmentMatrices && layout != null;
         boolean usesFog = uses.containsKey("afterglow_Fog");
         usesBlock |= usesFog;
 
@@ -684,6 +729,9 @@ public final class GlslRewriter {
                     .append(UniformLayout.MEMBER_PREFIX).append("afterglowClipScale; }\n");
             }
         } else if (stage == Stage.FRAGMENT) {
+            if (fragmentMatrices) {
+                header.append(layout == null ? FULLSCREEN_FRAGMENT_MATRICES : geometryFragmentMatrices(layout.ownDepth()));
+            }
             if (readsCode[0]) {
                 header.append("layout(location = ").append(codeLocation).append(") flat in int ")
                     .append(VertexLayout.CODE_VARYING).append(";\n").append(VertexLayout.ID_DECODE);

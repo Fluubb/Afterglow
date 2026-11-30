@@ -97,8 +97,8 @@ class ConditionExpressionTest {
     void whatCannotBeEvaluated() {
         MacroTable m = new MacroTable(Map.of("EMPTY", "", "FLOATY", "1.5", "SELF", "SELF + 1", "WORDS", "vec3(1.0)"));
         m.markUnknown("MAYBE");
-        assertNull(eval("EMPTY", m), "a macro with no value has no number");
-        assertNull(eval("FLOATY > 1", m));
+        assertEquals(0L, eval("EMPTY", m), "a macro with no value, alone, is false (Bloop's #if TAA_USE_YCOCG)");
+        assertNull(eval("EMPTY > 1", m), "a macro with no value has no number");
         assertNull(eval("SELF", m), "recursive macro");
         assertNull(eval("WORDS", m));
         assertNull(eval("MAYBE > 1", m));
@@ -108,7 +108,17 @@ class ConditionExpressionTest {
         assertNull(eval("1 +"));
         assertNull(eval(""));
         assertNull(eval("(1"));
-        assertNull(eval("1.0"));
+    }
+
+    @Test
+    void floatsCountByTheirWholePart() {
+        MacroTable m = new MacroTable(Map.of("FLOATY", "1.5", "ZERO", "0.0", "HALF", ".5f"));
+        assertEquals(1L, eval("1.0"));
+        assertEquals(1L, eval("FLOATY", m));
+        assertFalseExpr("FLOATY > 1", m);
+        assertFalseExpr("ZERO != 0", m);
+        assertEquals(0L, eval("HALF", m));
+        assertNull(eval("1.0.0"));
     }
 
     @Test

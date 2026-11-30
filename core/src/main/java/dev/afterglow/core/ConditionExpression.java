@@ -279,7 +279,8 @@ public final class ConditionExpression {
             }
             return macros.isDefined(name) ? 1 : 0;
         }
-        if (Character.isDigit(token.charAt(0))) {
+        if (Character.isDigit(token.charAt(0))
+                || (token.charAt(0) == '.' && token.length() > 1 && Character.isDigit(token.charAt(1)))) {
             return number(token);
         }
         if (!isIdentifier(token)) {
@@ -297,6 +298,12 @@ public final class ConditionExpression {
         }
         String text = macros.textOf(token);
         if (text == null) {
+            return 0;
+        }
+        if (text.isBlank() && tokens.size() == 1) {
+            // `#define TAA_USE_YCOCG` then `#if TAA_USE_YCOCG` (Bloop): an error in C, and the game's compiler refuses
+            // it; Iris's preprocessor goes on, the block not taken. Only alone: inside an expression it stays unknown.
+            pos = tokens.size();
             return 0;
         }
         if (!live) {
@@ -321,6 +328,11 @@ public final class ConditionExpression {
     }
 
     private static long number(String token) {
+        if (token.matches("\\d+\\.\\d*[fF]?|\\d*\\.\\d+[fF]?|\\d+[fF]")) {
+            // Not C, but how Iris's preprocessor (JCPP) reads a float: its whole part. A pack writes
+            // `#if AMBIENT_CEL_AMOUNT != 0` with the macro 0.0 (I Like Vanilla); the compiler refuses floats in #if.
+            return (long) Double.parseDouble(token.replaceAll("[fF]$", ""));
+        }
         String digits = token;
         while (!digits.isEmpty() && "uUlL".indexOf(digits.charAt(digits.length() - 1)) >= 0) {
             digits = digits.substring(0, digits.length() - 1);

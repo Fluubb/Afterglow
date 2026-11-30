@@ -57,6 +57,19 @@ class PreprocessorTest {
     }
 
     @Test
+    void aDifferingRedefinitionIsPrecededByUndef() {
+        // Bloop defines TILT_ANGLE twice; Iris's preprocessor takes the second, the game's compiler would refuse it.
+        MacroTable macros = new MacroTable(Map.of("MC_VERSION", "260300"));
+        String text = "#define A 1\n#define A 1\nx\n#define A 2\n#define F(x) x\n#define F(y) y\n#define MC_VERSION 1\n";
+        String r = Preprocessor.process(text, macros, "f.glsl").text();
+        assertEquals("#define A 1\n#define A 1\nx\n#undef A\n#line 4\n#define A 2\n"
+            + "#define F(x) x\n#undef F\n#line 6\n#define F(y) y\n#undef MC_VERSION\n#line 7\n#define MC_VERSION 1\n", r);
+        assertEquals("2", macros.textOf("A"));
+        assertEquals(text, Preprocessor.process(text, new MacroTable(), "shaders.properties").text(),
+            "properties files keep their lines");
+    }
+
+    @Test
     void defineValuesIgnoreTrailingComments() {
         String r = out("#define QUALITY 2 //[0 1 2 3]\n#if QUALITY >= 2\nhigh\n#endif\n");
         assertEquals("#define QUALITY 2 //[0 1 2 3]\n\nhigh\n\n", r);
