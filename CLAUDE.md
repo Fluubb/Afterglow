@@ -569,16 +569,37 @@ deferred1, composite 0/1/4–7, final). `gbuffers_weather` unused (samples the d
 rain; game clouds still drawn. Only midday-by-the-lake and a torch-lit chest/bed/cow at night checked. Not tried on
 OpenGL.
 
-**Surveyed only** (put through `PackSurvey`, the real loader and compiler with no game; none seen in the game; not
-surveyed again since the fixes were merged; what is left: `docs/superpowers/plans/2026-11-13-more-packs-handoff.md`):
-- Compile whole: Bliss, MakeUp Ultra Fast, Miniature, Nostalgia, Vanilla Plus, Super Duper Vanilla.
-- Compile without their geometry programs: Sildur's Vibrant (`gbuffers_water` reads `colortex4`) and Insanity
-  (`gbuffers_skytextured` reads `gaux1`). A geometry program that reads a colour buffer its own stage writes is
-  refused.
-- Do not compile: Photon and Mellow (raw 3D textures, `texture.<stage>.<sampler> = ... TEXTURE_3D ...`) and Solas
-  (its image samplers are refused in geometry and composite programs).
+**Surveyed only** (put through `PackSurvey`, the real loader and compiler with no game; none seen in the game).
+Last survey 2026-11-30: 30 Modrinth packs (latest versions), each at its defaults and at every profile it has
+(`AFTERGLOW_SURVEY_PROFILE`), 180 runs, Overworld only. Older handoff: `docs/superpowers/plans/2026-11-13-more-packs-handoff.md`.
+- Load at every profile: Astralex (all 9 incl. its OLDTV/PLAYSTATION looks), Bliss, BSL (MINIMUM–ULTRA),
+  Complementary Reimagined and Unbound r5.10 (POTATO–ULTRA), Spooklementary, MakeUp Ultra Fast (all 8), Miniature,
+  Nostalgia, Vanilla Plus, Super Duper Vanilla (POTATO–ULTRA), Potato Shaders, Vanillaa.
+- Load without their geometry programs: Sildur's Vibrant (`gbuffers_water` reads `colortex4`), Insanity
+  (`gbuffers_skytextured` reads `gaux1`), Lite Shaders (`gbuffers_terrain` reads `gaux1`): a geometry program that
+  reads a colour buffer its own stage writes is refused. BSL Classic (all but MINIMUM): its two `texture2DShadow`
+  overloads (`sampler2D`, `sampler2DShadow`) collide once comparison samplers are lowered to `sampler2D`.
+- Load without the shadow program: RedHat (`shadow.vsh` writes `gl_FrontColor`, which no program supports yet).
+- Solas loads at LOW and MEDIUM without geometry, shadow and shadowcomp (3D samplers/images refused there); at its
+  defaults, HIGH and ULTRA `composite1` reads `floodfillSampler` (sampler3D) and it does not load.
+- Do not load, any profile:
+  - Raw 3D textures (`texture.<stage>.<sampler> = ... TEXTURE_3D ...`): Photon, Mellow, Hysteria, Kappa.
+  - Integer colour buffer formats (`RGBA32UI`, `R32UI`): Noble, Rethinking Voxels (whose HIGH+ also reads `voxelCols`
+    declared under a branch the survey does not take).
+  - Shrimple: `bufferObject.5=0`, then a screen-relative `bufferObject.5` (neither supported).
+  - I Like Vanilla: `uniform sampler2D texture;` beside calls of `texture(...)` in its post programs, and `#if` on a
+    float macro (`AMBIENT_CEL_AMOUNT 0.0`) at VERY_LOW and POTATO.
+  - Bloop: reads `gl_ProjectionMatrix` in fragment and full-screen programs, and scalar swizzles.
+  - Pastel (all 12): `#if (in(biome, BIOME_SOUL_SAND_VALLEY)` in `lib/atmospherics/fog.glsl`, reached in the Overworld.
+    How Iris passes this is not known.
+  - Visual Vibrance: requires Iris's `SEPARATE_HARDWARE_SAMPLERS` and `BLOCK_EMISSION_ATTRIBUTE`.
+- Profile values still refused (left at the pack's value): values outside an option's list (Bloop `SSR_STEPS=3`, I
+  Like Vanilla, Hysteria ULTRA) and options Afterglow does not find (Bloop `NORMAL_MAPS`, `CLOUDS`, ...; Kappa
+  `cloudVolumeEnabled`; RedHat `RAIN_DROPS`; Vanilla Plus `cloudVolumeFastMultiscatter`). Whether Iris applies them
+  is not checked.
 - `AFTERGLOW_SURVEY_OUT=/abs/out.txt` writes the report elsewhere; `AFTERGLOW_SURVEY_DUMP=folder` writes each
-  program as the rewriter gets it; `AFTERGLOW_SURVEY_IRIS=false` reads the pack without the Iris macros.
+  program as the rewriter gets it; `AFTERGLOW_SURVEY_IRIS=false` reads the pack without the Iris macros;
+  `AFTERGLOW_SURVEY_PROFILE=NAME` applies a profile (options in `AFTERGLOW_SURVEY_OPTIONS` win over it).
 
 Uniforms still zero include `darknessLightFactor`, `playerMood`, `heavyFog`, `isElytraFlying`, held-item IDs,
 `eyePosition`, `relativeEyePosition`, `playerLookVector`, `entityColor`, `lightningBoltPosition`, `velocity`,

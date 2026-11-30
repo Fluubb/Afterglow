@@ -20,6 +20,17 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
   shaders off and says so in chat.
 - The interface text can be translated (`assets/afterglow/lang/en_us.json`). Pack failure reasons are still English.
 
+### Fixed
+- Profile buttons of packs that write their profiles as `OPTION:value` (Super Duper Vanilla, Shrimple, Visual
+  Vibrance) now set those options.
+- Complementary's and Spooklementary's lower profiles turn colored lighting off again, and the option can be set
+  back to off: an option's own default is always one of its values.
+- Packs that require compute shaders (Noble, Rethinking Voxels, Shrimple) are no longer refused for that on Vulkan;
+  they still stop later, see the pack status notes.
+- A pack asking for a shadow map larger than 8192 gets an 8192 one instead of failing to load.
+- RedHat Shaders loads (without its shadows); I Like Vanilla gets further. These were checked by compiling the packs
+  outside the game, not yet by playing with them.
+
 ### Project
 - MIT license.
 - Releases: pushing a `v*` tag builds, tests and publishes the jar on GitHub Releases.
