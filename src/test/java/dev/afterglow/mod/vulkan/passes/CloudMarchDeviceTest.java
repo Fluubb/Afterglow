@@ -714,7 +714,17 @@ class CloudMarchDeviceTest {
             Map<String, String> giantsClear = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0");
             CloudCases.ClusterField far = CloudCases.ClusterField.GIANTS;
             CloudCases.ClusterField near = CloudCases.ClusterField.GIANT_NEAR;
-            return List.of(
+            List<CloudView> views = new java.util.ArrayList<>();
+            // Each weather type locked at the default Weather Variety (Mild), and Variety off: a low look over a
+            // mixed field at noon, the haze left on. The plain sky behind shows none of the type's sky colour.
+            String[] types = {"off", "clear", "fair", "high-fluff", "hazy", "building", "grey-sheet", "overcast",
+                "unsettled"};
+            for (int k = 0; k < types.length; k++) {
+                Map<String, String> o = k == 0 ? Map.of("WEATHER_VARIETY", "0") : Map.of("WEATHER_LOCK", String.valueOf(k));
+                views.add(new CloudView("weather-" + k + "-" + types[k], 640, 360, 8f, 70f, 66f, 3, 6000,
+                    CloudCases.ClusterField.MIXED, o, 8));
+            }
+            views.addAll(List.of(
                 new CloudView("giants-ground", 640, 360, 2f, 70f, 66f, 3, 9000, far, giants, 8),
                 new CloudView("giants-ground-fog0", 640, 360, 2f, 70f, 66f, 3, 9000, far, giantsClear, 8),
                 new CloudView("giants-y400", 640, 360, -2f, 70f, 400f, 3, 9000, far, giants, 8),
@@ -740,7 +750,8 @@ class CloudMarchDeviceTest {
                 new CloudView("puffs-ground-puff0", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "0.0"), 8),
                 new CloudView("puffs-above-puff0", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "0.0"), 8),
                 new CloudView("puffs-ground-puff2", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8),
-                new CloudView("puffs-above-puff2", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8));
+                new CloudView("puffs-above-puff2", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8)));
+            return views;
         }
     }
 

@@ -81,7 +81,9 @@ without the game (whose cluster births change with the frame time, so builds can
 
 Writes `NAME-glsl.png`, `NAME-native.png` (the history) and `NAME-native-raw.png` (one frame's march) for each view
 in `CloudMarchDeviceTest.CloudView.all()`: frames of sky only, over the synthetic cluster field (which moves with the
-camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those.
+camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those. `weather-0-off` … `weather-8-unsettled` lock each
+weather type (Variety Mild; 0 is Variety off); the field is synthetic, so a type's cluster count does not change, and
+the plain sky behind does not show the type's sky colour.
 
 ## Conventions
 
