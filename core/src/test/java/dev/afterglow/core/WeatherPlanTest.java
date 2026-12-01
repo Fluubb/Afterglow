@@ -372,13 +372,57 @@ class WeatherPlanTest {
     }
 
     @Test
-    void mildIsSixTenthsOfFull() throws Exception {
+    void mildIsEightTenthsOfFull() throws Exception {
         CustomUniforms full = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), TABLE_PROBE);
         CustomUniforms mild = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "1"), TABLE_PROBE);
         float[] f = scales(full, at(full, 7000, 0f));
         float[] m = scales(mild, at(mild, 7000, 0f));
         for (int c = 0; c < 7; c++) {
-            assertEquals(0.6f * (f[c] - 1f), m[c] - 1f, 1e-6f, "column " + c);
+            assertEquals(0.8f * (f[c] - 1f), m[c] - 1f, 1e-6f, "column " + c);
+        }
+    }
+
+    /** agSkyWeather (grey, deep, milk), the sun's and the clouds' scales against Weather Variety off, of a locked type at noon. */
+    static float[] skyOf(int type, String variety) throws Exception {
+        CustomUniforms u = probe(Map.of("WEATHER_LOCK", String.valueOf(type), "WEATHER_VARIETY", variety), "");
+        float[] pool = at(u, 6000, 0f);
+        float[] sky = UnderwaterStylesTest.read(u, pool, "agSkyWeather");
+        CustomUniforms off = probe(Map.of("WEATHER_LOCK", String.valueOf(type), "WEATHER_VARIETY", "0"), "");
+        float[] offPool = at(off, 6000, 0f);
+        float sun = UnderwaterStylesTest.read(u, pool, "agSunStrength")[0]
+            / UnderwaterStylesTest.read(off, offPool, "agSunStrength")[0];
+        float cloud = UnderwaterStylesTest.read(u, pool, "agCloudTint")[0]
+            / UnderwaterStylesTest.read(off, offPool, "agCloudTint")[0];
+        return new float[] {sky[0], sky[1], sky[2], sun, cloud};
+    }
+
+    @Test
+    void eachTypeHasASkyOfItsOwn() throws Exception {
+        float[] clear = skyOf(1, "2"), fair = skyOf(2, "2"), hazy = skyOf(4, "2"), sheet = skyOf(6, "2"),
+            overcast = skyOf(7, "2");
+        // Clear and fair days keep today's sky; overcast is the greyest, under the dimmest sun and greyest clouds;
+        // a grey sheet greys it less; a hazy day turns it milky.
+        assertArrayEquals(new float[] {0f, 0f, 0f}, java.util.Arrays.copyOf(fair, 3));
+        assertEquals(0f, clear[0]);
+        assertTrue(overcast[0] > sheet[0] && sheet[0] > 0.3f, overcast[0] + " " + sheet[0]);
+        assertTrue(overcast[3] < sheet[3] && sheet[3] < 1f && clear[3] > 1f, overcast[3] + " " + sheet[3] + " " + clear[3]);
+        assertTrue(overcast[4] < sheet[4] && sheet[4] < 1f && fair[4] == 1f, overcast[4] + " " + sheet[4]);
+        assertTrue(hazy[2] > 0.4f && hazy[2] > 2f * overcast[2], hazy[2] + " " + overcast[2]);
+        // Mild goes most of the way.
+        assertTrue(skyOf(7, "1")[0] > 0.5f, String.valueOf(skyOf(7, "1")[0]));
+    }
+
+    @Test
+    void varietyOffLeavesTheSkyAlone() throws Exception {
+        for (int k = 0; k <= 8; k++) {
+            for (Frame frame : FRAMES) {
+                CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of("WEATHER_VARIETY", "0", "WEATHER_LOCK",
+                    String.valueOf(k)), List.of());
+                float[] sky = UnderwaterStylesTest.read(u, settled(u, frame), "agSkyWeather");
+                for (int c = 0; c < 3; c++) {
+                    assertEquals(0, Float.floatToRawIntBits(sky[c]), "type " + k + " " + "xyz".charAt(c));
+                }
+            }
         }
     }
 
@@ -439,7 +483,7 @@ class WeatherPlanTest {
     @Test
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
-        assertEquals(53, u.slots().size());
+        assertEquals(54, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 

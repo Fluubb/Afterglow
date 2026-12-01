@@ -21,7 +21,8 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
   Underwater look is in `lib/underwater.glsl` (styles: see "Underwater styles" below).
 - `testpacks/` — packs that exercise one feature each (see below).
 - `tools/cloud-noise/make_cloud_noise.py` — generates the built-in pack's `noisetex` (`--check` validates it).
-- `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds (`build.js`, `render.js`).
+- `tools/cloud-preview/` — offline WebGL2 preview of the built-in pack's Blocky clouds with its real sky and fog
+  (`build.js`, `render.js`; `weather.js` reads the weather types' scales from `shaders.properties`).
 - `src/main/passes/` — Afterglow's own native passes (Slang, or GLSL `.comp`), compiled to SPIR-V at build time;
   `common/` is shared between them. `passes.properties` lists the entry points. `src/passfixtures/` holds the
   build's test fixtures, and `src/passfixtures/cloudmarch/` the built-in pack's old `deferred1_a`/`deferred1_b`
@@ -291,10 +292,19 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   mist from the night, strengthens shafts after rain, leans coverage toward a fair day's after rain, and grows towers
   on ground a sunny spell warmed. The game's rain closes the sky over ~1 min (coverage 1.4, less where the type's low
   deck greys it) and breaks it over minutes with wispier edges; not scaled by variety, left out only at Variety 0.
-  53 of 64 slots.
+  54 of 64 slots.
+- The sky and its light (`agSkyWeather`: grey, deep, milk, read at the end of `skyColor` in `lib/sky.glsl` and
+  `sky.slang`, Overworld only): the types with a high sheet or low deck (Grey sheet, Overcast, Unsettled, a little High
+  fluff) grey the sky and scale `agSunStrength` and `agCloudTint` down, standing in for stages C and D's layers until
+  they exist; haze above the type's usual (`wxFogScale` > 1: Hazy, dust) makes it milky toward the horizon; the clear
+  air after rain makes it a deeper blue (less red and green). Mild is 0.8 of Full (was 0.6). All exactly 0 / 1 at
+  Variety 0 (`varietyOffLeavesTheSkyAlone`, and the pinned bits). The preview (`tools/cloud-preview`, `weather` and
+  `weatherVariety` options) reads the type table from `shaders.properties` and draws Blocky under a locked type.
 - **Status:** covered by unit tests (`WeatherPlanTest`, `WeatherMemoryTest`, `WeatherLogTest`; the front's maths is
-  mirrored in Java there), and the device tests still pass on llvmpipe. Some of it seen on a software Vulkan device
-  only (types locked, time frozen, one rain-then-sun run): see the plan's Progress section. Not seen on a GPU.
+  mirrored in Java there), and the device tests still pass on llvmpipe (`CloudMarchDeviceTest` has an Overcast case
+  for the sky's weather). Some of it seen on a software Vulkan device only (types locked, time frozen, one
+  rain-then-sun run): see the plan's Progress section. The sky's weather seen only in the offline WebGL preview
+  (Blocky, SwiftShader). Not seen on a GPU or in the game.
 
 ### `shaders.properties` support
 - `blend`, `alphaTest` (seen in-game for water only; opaque/shadow unit-tested), `clouds=off`, `sun=false`,

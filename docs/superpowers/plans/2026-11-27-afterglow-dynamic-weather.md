@@ -529,3 +529,27 @@ A fresh whole-branch review found three problems in the front, all fixed with te
   `hazeColorFromSky`), which is not fixed here.
 
 Not looked at in the game after these fixes.
+
+### Making the types recognisable (2026-12-01)
+
+The stage A pictures showed Grey sheet and Low overcast looking like Fair, and Hazy like Clear. The offline preview
+(`tools/cloud-preview`, broken since `4470116`, fixed: it now includes the pack's real `lib/fog.glsl` and whole
+`lib/sky.glsl`, and `weather`/`weatherVariety` draw a locked type from the table in `shaders.properties`) showed the
+same with Blocky, and why: Blocky's coverage range is wide enough (the noise puts 8 % of the sky in cloud at Clear Full
+and 49 % at Unsettled), but the grey types are *less* cloudy than Fair by design, their character being the sheet and
+deck of stages C and D, so until then they read as fair days. Decided here, ahead of C and D:
+- The sky's colour follows the type (`agSkyWeather`, +1 slot, 54): grey under Grey sheet/Overcast/Unsettled (and a
+  little High fluff), milky where the haze is above the type's usual, a deeper blue after rain. In `lib/sky.glsl` and
+  `sky.slang` and the march's frame block (`CloudFrame`, 848 bytes). This was stage C's "deeper sky after rain, paler in
+  dust", widened to the grey types. When C and D draw their layers, the grey share should be revisited: the layers
+  then carry part of it.
+- The sun (`agSunStrength`) and the clouds (`agCloudTint`) dim and grey with the same types (D's "direct light through
+  `agSunStrength`", brought forward).
+- Mild is 0.8 of Full, not 0.6: at 0.6 Clear Blocky still had 17 % cloud against Fair's 36 %.
+- Pictures (`assets` not added; regenerate with the preview): at Mild and Full the eight types read differently at
+  noon (Clear sparse, Hazy milky, Grey sheet greyish, Overcast grey with a muted sunset); Clear and High fluff, and Fair
+  and Building, still differ only in amount with Blocky (their difference is C's streaks and Cumulus's towers).
+- Verified: `WeatherPlanTest`/`WeatherMemoryTest` with new cases (`eachTypeHasASkyOfItsOwn`,
+  `varietyOffLeavesTheSkyAlone` — a mutation leaking milk at Variety 0 fails it —, `aDryDayHasNoDeepSky`, and the
+  after-rain case now checks the deep sky); the pinned Variety 0 bits still hold. Device tests: see the commit.
+  Seen in the offline preview only (SwiftShader, Blocky, no land, no auto exposure); not in the game, not on a GPU.

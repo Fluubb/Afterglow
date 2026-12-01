@@ -6,6 +6,11 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 ## [Unreleased]
 
 ### Added
+- Dynamic weather in Afterglow Default: each in-game day has a weather of its own (clear, fair, high fluff, hazy,
+  building, grey sheet, overcast or unsettled), changing over a few hours with the new clouds coming in from upwind.
+  The air remembers rain, dust and clear nights: crisp deep-blue air after rain, mist at dawn after a clear calm night,
+  a milky horizon after dry days. Grey days grey the sky and soften the sun. The game's rain closes the sky in about a
+  minute. Settings under Atmosphere > Weather (Weather Variety Off keeps the old look).
 - Afterglow's keys (shader pack screen, reload, on/off) are in **Options > Controls**, under **Afterglow**, and can be
   rebound there. The old `menuKey`/`reloadKey`/`toggleKey` in `config/afterglow.json` now only set their defaults.
 - With Iris installed, Afterglow and Iris share Iris's keys: on OpenGL they control Iris, on Vulkan the same keys

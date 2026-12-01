@@ -30,6 +30,7 @@ struct CloudFrame
     float4 agMountainRange;
     float4 agSkyStrength;
     float4 agSkyTint;
+    float4 agSkyWeather;
     float4 agSunStrength;
     float4 agSunTint;
     float4 agTwilight;

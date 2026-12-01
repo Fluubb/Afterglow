@@ -682,7 +682,7 @@ class CloudMarchDeviceTest {
                 continue;
             }
             CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
-                v.field(), v.cameraY(), 1f, 0f);
+                v.field(), v.cameraY(), 1f, 0f, Map.of());
             CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
             try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c, view, v.options());
                  Port port = new Port(run, true)) {

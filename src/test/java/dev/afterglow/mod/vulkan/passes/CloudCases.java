@@ -45,24 +45,32 @@ final class CloudCases {
      * the start, Wisps, and rain (rainStrength is the larger of rain and thunder, as a storm always rains).
      */
     record Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime, int distance,
-                boolean horizon, ClusterField clusters, float cameraY, float wisps, float rain) {
+                boolean horizon, ClusterField clusters, float cameraY, float wisps, float rain,
+                Map<String, String> more) {
         /** At the pack's default distance, with the far surface and a mixed sky of clusters, the camera at y 100. */
         Case(String name, int resolution, int quality, float mountain, float thunder, int worldTime) {
             this(name, resolution, quality, mountain, thunder, worldTime, 12000, true, ClusterField.MIXED, START.y,
-                1f, 0f);
+                1f, 0f, Map.of());
         }
 
         /** As the short form, with its own Wisps and rain. */
         static Case wisps(String name, int resolution, int quality, float mountain, float thunder, float wisps,
                           float rain, ClusterField clusters) {
             return new Case(name, resolution, quality, mountain, thunder, 6000, 12000, true, clusters, START.y, wisps,
-                rain);
+                rain, Map.of());
         }
 
         /** A Half or Full case at noon with no mountain cloud, with its own clusters, distance, horizon and height. */
         static Case at(String name, int resolution, int quality, ClusterField clusters, int distance, boolean horizon,
                        float cameraY) {
-            return new Case(name, resolution, quality, 0f, 0f, 6000, distance, horizon, clusters, cameraY, 1f, 0f);
+            return new Case(name, resolution, quality, 0f, 0f, 6000, distance, horizon, clusters, cameraY, 1f, 0f,
+                Map.of());
+        }
+
+        /** A Half Medium case at noon with no mountain cloud, under a day's weather locked to type (Weather Variety Full). */
+        static Case weather(String name, int type) {
+            return new Case(name, 2, 2, 0f, 0f, 6000, 12000, true, ClusterField.MIXED, START.y, 1f, 0f,
+                Map.of("WEATHER_LOCK", String.valueOf(type), "WEATHER_VARIETY", "2"));
         }
 
         Map<String, String> options() {
@@ -78,6 +86,7 @@ final class CloudCases {
             // Not read by the clouds; off so the test makes none of their large images.
             o.put("COLORED_LIGHT", "0");
             o.put("REFLECTIONS", "0");
+            o.putAll(more);
             return o;
         }
 
@@ -163,7 +172,8 @@ final class CloudCases {
 
     /**
      * Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, four more at Half Medium,
-     * the giants', and the wisps' (none, strong in thunder, strong in rain, strong at Full Ultra and on the giants).
+     * the giants', the wisps' (none, strong in thunder, strong in rain, strong at Full Ultra and on the giants), and an
+     * overcast day.
      */
     static List<Case> all() {
         List<Case> cases = new ArrayList<>();
@@ -188,6 +198,8 @@ final class CloudCases {
         cases.add(Case.wisps("half-medium-rain-wisps2", 2, 2, 0f, 0f, 2f, 1f, ClusterField.MIXED));
         cases.add(Case.wisps("full-ultra-noon-wisps2", 3, 4, 1f, 0f, 2f, 0f, ClusterField.MIXED));
         cases.add(Case.wisps("full-ultra-giants-wisps2", 3, 4, 0f, 0f, 2f, 0f, ClusterField.GIANTS));
+        // The day's weather on the sky's colour (agSkyWeather): overcast greys it and its haze turns it milky.
+        cases.add(Case.weather("half-medium-overcast", 7));
         return cases;
     }
 

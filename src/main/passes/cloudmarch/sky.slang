@@ -96,6 +96,9 @@ float3 skyColor(float3 viewDir)
         * smoothstep(-0.06, 0.02, h) * (1.0 - frame.rainStrength);
     sky += disc * (pow(towardSun, 400.0) * 0.012 + t16 * 0.0015);
     float grey = dot(sky, float3(0.299, 0.587, 0.114));
+    sky *= float3(1.0) - frame.agSkyWeather.y * float3(0.45, 0.25, 0.0);
+    sky = lerp(sky, float3(grey * 0.85), frame.agSkyWeather.x);
+    sky = lerp(sky, float3(grey) * float3(1.06, 1.03, 0.98), frame.agSkyWeather.z * (0.35 + 0.65 * low));
     return lerp(sky, float3(grey * 0.8), frame.rainStrength * 0.7);
 }
 

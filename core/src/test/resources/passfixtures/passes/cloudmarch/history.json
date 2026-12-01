@@ -173,133 +173,138 @@
       "size": 16
     },
     {
-      "name": "agSunStrength",
+      "name": "agSkyWeather",
       "offset": 608,
       "size": 16
     },
     {
-      "name": "agSunTint",
+      "name": "agSunStrength",
       "offset": 624,
       "size": 16
     },
     {
-      "name": "agTwilight",
+      "name": "agSunTint",
       "offset": 640,
       "size": 16
     },
     {
-      "name": "agTwilight2",
+      "name": "agTwilight",
       "offset": 656,
       "size": 16
     },
     {
-      "name": "agWisps",
+      "name": "agTwilight2",
       "offset": 672,
       "size": 16
     },
     {
-      "name": "cameraPosition",
+      "name": "agWisps",
       "offset": 688,
-      "size": 12
+      "size": 16
     },
     {
-      "name": "near",
-      "offset": 700,
-      "size": 4
-    },
-    {
-      "name": "previousCameraPosition",
+      "name": "cameraPosition",
       "offset": 704,
       "size": 12
     },
     {
-      "name": "far",
+      "name": "near",
       "offset": 716,
       "size": 4
     },
     {
-      "name": "sunPosition",
+      "name": "previousCameraPosition",
       "offset": 720,
       "size": 12
     },
     {
-      "name": "frameTimeCounter",
+      "name": "far",
       "offset": 732,
       "size": 4
     },
     {
-      "name": "shadowLightPosition",
+      "name": "sunPosition",
       "offset": 736,
       "size": 12
     },
     {
-      "name": "afterglowWorldSeconds",
+      "name": "frameTimeCounter",
       "offset": 748,
       "size": 4
     },
     {
-      "name": "upPosition",
+      "name": "shadowLightPosition",
       "offset": 752,
       "size": 12
     },
     {
-      "name": "rainStrength",
+      "name": "afterglowWorldSeconds",
       "offset": 764,
       "size": 4
     },
     {
-      "name": "fogColor",
+      "name": "upPosition",
       "offset": 768,
       "size": 12
     },
     {
-      "name": "wetness",
+      "name": "rainStrength",
       "offset": 780,
       "size": 4
     },
     {
-      "name": "viewWidth",
+      "name": "fogColor",
       "offset": 784,
-      "size": 4
+      "size": 12
     },
     {
-      "name": "viewHeight",
-      "offset": 788,
-      "size": 4
-    },
-    {
-      "name": "thunderStrength",
-      "offset": 792,
-      "size": 4
-    },
-    {
-      "name": "cloudHeight",
+      "name": "wetness",
       "offset": 796,
       "size": 4
     },
     {
-      "name": "frameCounter",
+      "name": "viewWidth",
       "offset": 800,
       "size": 4
     },
     {
-      "name": "worldTime",
+      "name": "viewHeight",
       "offset": 804,
       "size": 4
     },
     {
-      "name": "worldDay",
+      "name": "thunderStrength",
       "offset": 808,
       "size": 4
     },
     {
-      "name": "isEyeInWater",
+      "name": "cloudHeight",
       "offset": 812,
       "size": 4
     },
     {
-      "name": "eyeBrightnessSmooth",
+      "name": "frameCounter",
       "offset": 816,
+      "size": 4
+    },
+    {
+      "name": "worldTime",
+      "offset": 820,
+      "size": 4
+    },
+    {
+      "name": "worldDay",
+      "offset": 824,
+      "size": 4
+    },
+    {
+      "name": "isEyeInWater",
+      "offset": 828,
+      "size": 4
+    },
+    {
+      "name": "eyeBrightnessSmooth",
+      "offset": 832,
       "size": 8
     }
   ]

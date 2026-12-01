@@ -113,7 +113,7 @@ class WeatherMemoryTest {
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
         assertTrue(u.slots().containsKey("agAirMemory"));
-        assertEquals(53, u.slots().size());
+        assertEquals(54, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 
@@ -125,6 +125,14 @@ class WeatherMemoryTest {
         run.go(600, 1f, 1f, true).go(300, 1f, 0f, true);
         assertTrue(run.read("agFogDensity")[0] < 0.8f * fogBefore, run.read("agFogDensity")[0] + " against " + fogBefore);
         assertTrue(run.read("agAirMix")[0] > 1.2f * shaftsBefore, run.read("agAirMix")[0] + " against " + shaftsBefore);
+        // and the sky a deeper blue (agSkyWeather.y), none of which a dry Fair day has.
+        assertTrue(run.read("agSkyWeather")[1] > 0.3f, String.valueOf(run.read("agSkyWeather")[1]));
+    }
+
+    @Test
+    void aDryDayHasNoDeepSky() throws Exception {
+        Run run = new Run(memory(Map.of("WEATHER_LOCK", "2", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(600, 1f, 0f, true);
+        assertEquals(0f, run.read("agSkyWeather")[1]);
     }
 
     @Test

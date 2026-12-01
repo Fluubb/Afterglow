@@ -1,15 +1,24 @@
 // Draws the built-in pack's Blocky clouds offline (headless Chromium, WebGL2, software) from the pack's real
-// lib/clouds sources, with stand-ins for the sky and haze (stub.glsl): for looking at the march's shape and noise,
-// not its final colours.
+// lib/clouds, lib/sky.glsl and lib/fog.glsl, with stand-ins for the game's uniforms (stub.glsl: plains, outdoors,
+// no rain): for looking at the march's shape and noise and at the weather types, not the game's final colours (no
+// auto exposure, no land).
+//   node render.js out.png '{"weather":7,"weatherVariety":1}'             a day locked to a weather type (1-8)
 //   node render.js out.png '{"pitch":35}'                                   the pack as it is
 //   node render.js out.png '{"pitch":35,"variant":"dir"}'                   with dir's files of the same name in place of the pack's
-// Options: w h quality sigma coverage cam yaw pitch fov sun frames (averaged, as TAAU at its best) count
+// Options: w h quality sigma coverage fog (Fog Density) sunStrength cloudTint skyTint skyWeather weather weatherVariety cam yaw pitch fov sun frames (averaged, as TAAU at its best) count
 // (count prints the noise texel reads per pixel instead of drawing). Needs Playwright with Chromium.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const build = require('./build.js');
 const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0, cam: [0, 70, 0], yaw: 0, pitch: 25, fov: 70,
-  sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55 }, JSON.parse(process.argv[3] || '{}'));
+  sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55, fog: 1.0, sunStrength: 1.0, cloudTint: [1, 1, 1], skyTint: [1, 1, 1], skyWeather: [0, 0, 0] }, JSON.parse(process.argv[3] || '{}'));
+// weather: a type 1–8 locked (with weatherVariety 1 Mild or 2 Full): its coverage and haze scales from the pack's table.
+if (o.weather) {
+  const w = require('./weather.js')(o.weather, o.weatherVariety || 1);
+  o.coverage *= w.cover; o.fog *= w.haze; o.sunStrength *= w.sun; o.cloudTint = o.cloudTint.map(c => c * w.cloudGrey);
+  o.skyWeather = w.sky;
+  console.log(`weather ${w.name}: coverage x${w.cover.toFixed(2)}, haze x${w.haze.toFixed(2)}, sun x${w.sun.toFixed(2)}, sky ${w.sky.map(v => v.toFixed(2))}`);
+}
 (async () => {
   const src = build(o.variant, o.quality);
   const noise = fs.readFileSync(o.noise || path.join(__dirname, '../../src/main/resources/assets/afterglow/builtin/afterglow-default/shaders/textures/cloud_noise.png')).toString('base64');
@@ -48,7 +57,8 @@ const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U('noisetex'), 0);
     gl.uniform3fv(U('cameraPosition'), o.cam);
     const s = o.sun, l = Math.hypot(...s); gl.uniform3f(U('sunDirW'), s[0] / l, s[1] / l, s[2] / l);
-    gl.uniform1f(U('viewHeight'), o.h); gl.uniform1f(U('uSigma'), o.sigma); gl.uniform1f(U('uCoverage'), o.coverage);
+    gl.uniform1f(U('viewHeight'), o.h); gl.uniform1f(U('uSigma'), o.sigma); gl.uniform1f(U('uCoverage'), o.coverage); gl.uniform1f(U('agFogDensity'), 0.25 * o.fog);
+    gl.uniform1f(U('agSunStrength'), o.sunStrength); gl.uniform3fv(U('agCloudTint'), o.cloudTint); gl.uniform3fv(U('agSkyTint'), o.skyTint); gl.uniform3fv(U('agSkyWeather'), o.skyWeather);
     gl.uniform2f(U('uRes'), o.w, o.h); gl.uniform2f(U('uYawPitch'), o.yaw * Math.PI / 180, o.pitch * Math.PI / 180); gl.uniform1f(U('uFov'), o.fov); gl.uniform1f(U('uCount'), o.count ? 1 : 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     const t0 = performance.now();

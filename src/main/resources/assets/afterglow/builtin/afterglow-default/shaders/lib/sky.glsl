@@ -159,6 +159,12 @@ vec3 skyColor(vec3 viewDir) {
         * smoothstep(-0.06, 0.02, h) * (1.0 - rainStrength);
     sky += disc * (pow(towardSun, 400.0) * 0.012 + t16 * 0.0015);
     float grey = dot(sky, vec3(0.299, 0.587, 0.114));
+    // The day's weather (agSkyWeather, from the type and the air's memory; all 0 at Weather Variety off): a deeper blue
+    // in the clear air after rain, a grey sky under a cloudy type, a milky one in haze and dust, most toward the
+    // horizon.
+    sky *= vec3(1.0) - agSkyWeather.y * vec3(0.45, 0.25, 0.0);
+    sky = mix(sky, vec3(grey * 0.85), agSkyWeather.x);
+    sky = mix(sky, vec3(grey) * vec3(1.06, 1.03, 0.98), agSkyWeather.z * (0.35 + 0.65 * low));
     return mix(sky, vec3(grey * 0.8), rainStrength * 0.7);
 #endif
 }

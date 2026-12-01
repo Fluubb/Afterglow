@@ -3,21 +3,16 @@
 const fs = require('fs'), path = require('path');
 const PACK = path.join(__dirname, '../../src/main/resources/assets/afterglow/builtin/afterglow-default/shaders');
 module.exports = function build(variantDir, quality) {
-  const seen = new Set();
+  const seen = new Set(['/lib/sky.glsl']);
   function load(inc) {
-    if (inc === '/lib/fog.glsl') return '';
     if (seen.has(inc)) return '';
     seen.add(inc);
     let file = path.join(PACK, inc);
     if (variantDir && fs.existsSync(path.resolve(__dirname, variantDir, path.basename(inc)))) file = path.resolve(__dirname, variantDir, path.basename(inc));
     return fs.readFileSync(file, 'utf8').replace(/^#include "(.*)"$/gm, (_, f) => load(f));
   }
-  // The pack's sky, without the sun's disc and the stars (which need more of the game than the stub gives).
-  let sky = fs.readFileSync(path.join(PACK, 'lib/sky.glsl'), 'utf8');
-  const cut = sky.indexOf('#if !defined NETHER && !defined END\n// The sky turns');
-  const ambient = sky.lastIndexOf('\n\n', sky.indexOf('vec3 skyAmbient()'));
-  const sunSeen = sky.indexOf('\n}\n', sky.indexOf('vec3 skyAmbient()')) + 3;
-  sky = sky.slice(0, cut) + sky.slice(ambient, sunSeen) + '\n#endif\n';
+  // The pack's whole sky (its sun's shape is read by the fog's far land; the stars by nothing here).
+  const sky = fs.readFileSync(path.join(PACK, 'lib/sky.glsl'), 'utf8');
   const stub = fs.readFileSync(path.join(__dirname, 'stub.glsl'), 'utf8').replace('//SKY', () => sky);
   const defs = variantDir && fs.existsSync(path.resolve(__dirname, variantDir, 'defs.glsl')) ? fs.readFileSync(path.resolve(__dirname, variantDir, 'defs.glsl'), 'utf8')
     : '#define CLOUD_STYLE_SIGMA uSigma\n#define CLOUD_LIGHT_REACH 1.25\n';
