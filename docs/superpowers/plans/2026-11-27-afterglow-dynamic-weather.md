@@ -551,5 +551,8 @@ deck of stages C and D, so until then they read as fair days. Decided here, ahea
   and Building, still differ only in amount with Blocky (their difference is C's streaks and Cumulus's towers).
 - Verified: `WeatherPlanTest`/`WeatherMemoryTest` with new cases (`eachTypeHasASkyOfItsOwn`,
   `varietyOffLeavesTheSkyAlone` — a mutation leaking milk at Variety 0 fails it —, `aDryDayHasNoDeepSky`, and the
-  after-rain case now checks the deep sky); the pinned Variety 0 bits still hold. Device tests: see the commit.
+  after-rain case now checks the deep sky); the pinned Variety 0 bits still hold. Device tests on llvmpipe (Mesa
+  from Ubuntu 24.04's `mesa-vulkan-drivers`, with `spirv-val`): `CloudMarchDeviceTest` 40 (new `half-medium-overcast`,
+  Weather Lock 7 at Full), `CloudGroundDeviceTest` 2, `NativePassesDeviceTest` 17, all pass; a mutation of the Slang
+  copy's grey (0.85 → 0.75) fails 28 of them, the Overcast case among them.
   Seen in the offline preview only (SwiftShader, Blocky, no land, no auto exposure); not in the game, not on a GPU.
