@@ -6,7 +6,10 @@
 // What every cloud style shares: where the layer is, how the wind carries it, the curved sky it sits on and the haze
 // between it and the eye.
 
+#ifndef NOISETEX_DECLARED
+#define NOISETEX_DECLARED
 uniform sampler2D noisetex;
+#endif
 
 // The world is taken as a planet this wide (in blocks, from its centre to its ground): the cloud layer is a shell
 // around it, so far clouds curve down to the horizon instead of a flat plane stretching them to streaks.

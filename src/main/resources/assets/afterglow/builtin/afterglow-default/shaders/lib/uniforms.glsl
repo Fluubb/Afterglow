@@ -43,6 +43,7 @@ uniform float agMoonStrength;
 uniform float agSkyStrength;
 uniform vec3 agSkyTint;
 uniform vec3 agSkyWeather;
+uniform vec3 agHighCloud;
 uniform float agBlockWarmth;
 uniform float agExposureBias;
 uniform float agVignette;

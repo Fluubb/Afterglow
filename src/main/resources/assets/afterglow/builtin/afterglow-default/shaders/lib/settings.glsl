@@ -217,6 +217,7 @@ const int colortex0Format = R11F_G11F_B10F;
 #define FOG_VARIETY 1 // [0 1 2]
 #define WEATHER_SPEED 1.0 // [0.5 1.0 2.0]
 #define WEATHER_SEED 0 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15]
+#define WEATHER_LAYERS 1 // [0 1]
 // Water.
 #define REFLECTION_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
 #define CAUSTICS_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 1.75 2.0]

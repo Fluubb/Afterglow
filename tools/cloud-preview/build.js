@@ -17,7 +17,7 @@ module.exports = function build(variantDir, quality) {
   const defs = variantDir && fs.existsSync(path.resolve(__dirname, variantDir, 'defs.glsl')) ? fs.readFileSync(path.resolve(__dirname, variantDir, 'defs.glsl'), 'utf8')
     : '#define CLOUD_STYLE_SIGMA uSigma\n#define CLOUD_LIGHT_REACH 1.25\n';
   // The pack's Blocky march with everything it includes, counting the reads of the cells' noise.
-  const clouds = 'int gReads = 0;\n' + load('/lib/clouds/blockymarch.glsl').replace('return texture2D(noisetex, (cell + 0.5) / 256.0).r;', 'gReads++; return texture2D(noisetex, (cell + 0.5) / 256.0).r;');
+  const clouds = load('/lib/weather/high.glsl') + 'int gReads = 0;\n' + load('/lib/clouds/blockymarch.glsl').replace('return texture2D(noisetex, (cell + 0.5) / 256.0).r;', 'gReads++; return texture2D(noisetex, (cell + 0.5) / 256.0).r;');
   return `#version 300 es
 precision highp float; precision highp int;
 #define CLOUD_QUALITY ${quality}
@@ -37,6 +37,8 @@ void main() {
   rd = vec3(rd.x * cy + rd.z * sy, rd.y, -rd.x * sy + rd.z * cy);
   vec3 col = skyColor(rd);
   col += sunDiscColor() * smoothstep(0.9994, 0.9998, dot(rd, normalize(sunDirW)));
+  vec4 hc = highCloud(rd);
+  col = col * (1.0 - hc.a) + hc.rgb;
   vec2 span = layerSpan(cameraPosition.y, rd.y, cloudAltitude(), cloudAltitude() + cloudDepth());
   if (span.x >= 0.0) {
     vec4 c = marchBlocky(rd, rd, span, 1e9);

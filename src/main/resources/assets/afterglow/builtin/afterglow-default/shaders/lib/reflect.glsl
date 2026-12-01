@@ -5,6 +5,7 @@
 #include "/lib/sky.glsl"
 #if CLOUDS >= 2
 #include "/lib/clouds.glsl"
+#include "/lib/weather/high.glsl"
 #endif
 
 // The normal (world space) reflections on the water's top are worked out with: the waves flattened, and more so
@@ -28,6 +29,8 @@ vec3 reflectedSkyBase(vec3 dir, float skyLight, vec3 cloudBaseTint) {
     vec3 rawSky = skyColor(dir);
     vec3 sky = rawSky * agSkyStrength + sunSeen(dir);
 #if CLOUDS >= 2
+    vec4 high = highCloud(dir);
+    sky = sky * (1.0 - high.a) + high.rgb;
     vec4 clouds = cloudsInReflectionBase(dir, cloudBaseTint, rawSky);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;
 #endif
@@ -42,6 +45,8 @@ vec3 reflectedSkyWith(vec3 dir, float skyLight, vec3 skyAmb) {
     vec3 rawSky = skyColor(dir);
     vec3 sky = rawSky * agSkyStrength + sunSeen(dir);
 #if CLOUDS >= 2
+    vec4 high = highCloud(dir);
+    sky = sky * (1.0 - high.a) + high.rgb;
     vec4 clouds = cloudsInReflectionWith(dir, skyAmb, rawSky);
     sky = sky * (1.0 - clouds.a) + clouds.rgb;
 #endif

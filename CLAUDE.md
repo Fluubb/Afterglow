@@ -303,6 +303,14 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   air after rain makes it a deeper blue (less red and green). Mild is 0.8 of Full (was 0.6). All exactly 0 / 1 at
   Variety 0 (`varietyOffLeavesTheSkyAlone`, and the pinned bits). The preview (`tools/cloud-preview`, `weather` and
   `weatherVariety` options) reads the type table from `shaders.properties` and draws Blocky under a locked type.
+- High cloud (stage C, plan `docs/superpowers/plans/2026-12-01-afterglow-weather-c.md`): `lib/weather/high.glsl`'s
+  `highCloud(viewDir)`, streaks combed along Wind Direction and an even veil on a flat layer 2400 blocks above the
+  Cumulus altitude (`agHighCloud`: streaks, veil, height; 55 of 64 slots), laid over the sky in `gbuffers_skybasic`
+  and the reflected sky (`lib/reflect.glsl`, where clouds are drawn); not on the far edge's backdrop (it lies where the
+  layer has faded). Lit by the sun at that height (it keeps its light a little after sunset), with a faint 22° halo
+  under a full veil. Each type's amounts (`wxStreakT`, `wxVeilT`) × cloud variety × High Cloud (`WEATHER_LAYERS`,
+  mood) × (1 − the rain's closing). Sunsets: `agTwilight.zw` × (1 + (0.6·streaks − 0.4·deck)·variety). `noisetex` is
+  declared once (`NOISETEX_DECLARED`). No Slang change: the march draws over the layer. Seen in the offline preview only.
 - **Status:** covered by unit tests (`WeatherPlanTest`, `WeatherMemoryTest`, `WeatherLogTest`; the front's maths is
   mirrored in Java there), and the device tests still pass on llvmpipe (`CloudMarchDeviceTest` has an Overcast case
   for the sky's weather). Some of it seen on a software Vulkan device only (types locked, time frozen, one

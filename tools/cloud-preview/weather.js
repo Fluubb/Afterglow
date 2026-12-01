@@ -35,5 +35,10 @@ module.exports = function weather(t, variety = 1, cloudVariety = 1, fogVariety =
   const cloudGrey = 1 + (table(props, 'wxCloudGreyNew', t) - 1) * vc;
   // agSkyWeather: grey, deep (0: no rain just ended), milk (the fog's scale, the memory at rest).
   const sky = [table(props, 'wxSkyGrey', t) * vc, 0, Math.min(Math.max((haze - 1) * 0.6, 0), 0.55)];
-  return { name: NAMES[t], cover, haze, sun, cloudGrey, sky };
+  // agHighCloud: streaks, veil, height (no rain).
+  const blendT = name => {
+    return table(props, name, t);
+  };
+  const high = [Math.min(blendT('wxStreakT') * vc, 1), Math.min(blendT('wxVeilT') * vc, 1), 2400];
+  return { name: NAMES[t], cover, haze, sun, cloudGrey, sky, high };
 };

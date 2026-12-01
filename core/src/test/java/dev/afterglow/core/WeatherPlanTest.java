@@ -404,12 +404,62 @@ class WeatherPlanTest {
         // a grey sheet greys it less; a hazy day turns it milky.
         assertArrayEquals(new float[] {0f, 0f, 0f}, java.util.Arrays.copyOf(fair, 3));
         assertEquals(0f, clear[0]);
-        assertTrue(overcast[0] > sheet[0] && sheet[0] > 0.3f, overcast[0] + " " + sheet[0]);
+        // (a grey sheet's own veil is drawn since stage C, so its sky greys less than overcast's still does)
+        assertTrue(overcast[0] > 2f * sheet[0] && sheet[0] > 0.1f, overcast[0] + " " + sheet[0]);
         assertTrue(overcast[3] < sheet[3] && sheet[3] < 1f && clear[3] > 1f, overcast[3] + " " + sheet[3] + " " + clear[3]);
         assertTrue(overcast[4] < sheet[4] && sheet[4] < 1f && fair[4] == 1f, overcast[4] + " " + sheet[4]);
         assertTrue(hazy[2] > 0.4f && hazy[2] > 2f * overcast[2], hazy[2] + " " + overcast[2]);
         // Mild goes most of the way.
         assertTrue(skyOf(7, "1")[0] > 0.5f, String.valueOf(skyOf(7, "1")[0]));
+    }
+
+    /** agHighCloud and agTwilight of a locked type at noon, with these options too. */
+    static float[][] highOf(int type, String... options) throws Exception {
+        Map<String, String> o = new LinkedHashMap<>(Map.of("WEATHER_LOCK", String.valueOf(type), "WEATHER_VARIETY", "2"));
+        for (int i = 0; i < options.length; i += 2) {
+            o.put(options[i], options[i + 1]);
+        }
+        CustomUniforms u = probe(o, "");
+        float[] pool = at(u, 6000, 0f);
+        return new float[][] {UnderwaterStylesTest.read(u, pool, "agHighCloud"),
+            UnderwaterStylesTest.read(u, pool, "agTwilight")};
+    }
+
+    @Test
+    void highCloudFollowsTheType() throws Exception {
+        float[][] high = new float[9][];
+        for (int k = 1; k <= 8; k++) {
+            high[k] = highOf(k)[0];
+        }
+        for (int k = 1; k <= 8; k++) {
+            if (k != 3) {
+                assertTrue(high[3][0] > high[k][0], "high fluff has the most streaks, not " + k);
+            }
+            if (k != 6) {
+                assertTrue(high[6][1] > high[k][1], "grey sheet has the most veil, not " + k);
+            }
+        }
+        assertTrue(high[1][0] < 0.25f && high[1][1] == 0f, "clear: a few streaks, no veil");
+        assertEquals(0f, high[2][1], "fair: no veil");
+        assertTrue(high[7][1] > 0.4f && high[7][0] == 0f, "overcast: a veil, no streaks");
+        assertTrue(high[3][2] > 1000f, "the layer is far above the Cumulus: " + high[3][2]);
+    }
+
+    @Test
+    void weatherLayersOffClearsTheHighCloud() throws Exception {
+        for (int k = 1; k <= 8; k++) {
+            float[] high = highOf(k, "WEATHER_LAYERS", "0")[0];
+            assertEquals(0f, high[0]);
+            assertEquals(0f, high[1]);
+        }
+    }
+
+    @Test
+    void sunsetsGlowWithStreaksAndDimUnderTheDeck() throws Exception {
+        float plain = highOf(2, "WEATHER_VARIETY", "0")[1][2];
+        assertTrue(highOf(3)[1][2] > plain * 1.3f, "high fluff: " + highOf(3)[1][2] + " against " + plain);
+        assertTrue(highOf(7)[1][2] < plain, "overcast: " + highOf(7)[1][2] + " against " + plain);
+        assertTrue(highOf(3)[1][3] > highOf(2, "WEATHER_VARIETY", "0")[1][3], "alpenglow too");
     }
 
     @Test
@@ -418,10 +468,14 @@ class WeatherPlanTest {
             for (Frame frame : FRAMES) {
                 CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of("WEATHER_VARIETY", "0", "WEATHER_LOCK",
                     String.valueOf(k)), List.of());
-                float[] sky = UnderwaterStylesTest.read(u, settled(u, frame), "agSkyWeather");
+                float[] pool = settled(u, frame);
+                float[] sky = UnderwaterStylesTest.read(u, pool, "agSkyWeather");
                 for (int c = 0; c < 3; c++) {
                     assertEquals(0, Float.floatToRawIntBits(sky[c]), "type " + k + " " + "xyz".charAt(c));
                 }
+                float[] high = UnderwaterStylesTest.read(u, pool, "agHighCloud");
+                assertEquals(0, Float.floatToRawIntBits(high[0]), "type " + k + " streaks");
+                assertEquals(0, Float.floatToRawIntBits(high[1]), "type " + k + " veil");
             }
         }
     }
@@ -483,7 +537,7 @@ class WeatherPlanTest {
     @Test
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
-        assertEquals(54, u.slots().size());
+        assertEquals(55, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 

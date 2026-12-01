@@ -438,7 +438,8 @@ skipped so today's look holds):
 Each starts with its own short plan in this folder (`2026-MM-DD-afterglow-weather-<stage>.md`), written after the
 previous stage has been looked at in the game, in the same format. What is decided now:
 
-**C — high streaks and the high sheet** (slots +2: `agHighCloud`, `agSkyWeather`).
+**C — high streaks and the high sheet** (slots +2: `agHighCloud`, `agSkyWeather`). Built 2026-12-01: see
+`2026-12-01-afterglow-weather-c.md` (`agSkyWeather` came a stage early; the far edge's backdrop left out).
 - First task: find every place the sky's colour is made for a pixel that shows sky (`gbuffers_skybasic`, the far
   surface in `lib/horizon.glsl`, reflections) and draw the layers there, under every other cloud. A new
   `lib/weather/high.glsl`, read in 2D from `noisetex` with the wisps' wind stretch (×1/3 along, ×1.5 across).

@@ -45,6 +45,7 @@ uniform float agFogDensity;
 uniform vec3 agCloudTint;
 uniform vec3 agSkyTint;
 uniform vec3 agSkyWeather;
+uniform vec3 agHighCloud;
 const vec4 agTwilight2 = vec4(1.0);
 // The pack's own lib/sky.glsl goes here (build.js): the sky's colour, the sun's light and the golden hour are real.
 //SKY

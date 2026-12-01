@@ -1,6 +1,9 @@
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/sky.glsl"
+#if CLOUDS != 0
+#include "/lib/weather/high.glsl"
+#endif
 varying vec3 viewPos;
 varying vec4 tint;
 
@@ -21,6 +24,11 @@ void main() {
     if (dot(dir, normalize(upPosition)) > -0.05) {
         sky += starField(dir);
     }
+#if CLOUDS != 0
+    // The day's high cloud over the sky, the sun and the stars (lib/weather/high.glsl); the other clouds go over it.
+    vec4 high = highCloud(dir);
+    sky = sky * (1.0 - high.a) + high.rgb;
+#endif
     gl_FragData[0] = vec4(sky, 1.0);
 #else
     gl_FragData[0] = vec4(star ? tint.rgb : sky, 1.0);

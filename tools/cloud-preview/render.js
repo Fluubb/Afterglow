@@ -11,12 +11,12 @@ const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const build = require('./build.js');
 const o = Object.assign({ w: 960, h: 540, quality: 2, sigma: 0.30, coverage: 1.0, cam: [0, 70, 0], yaw: 0, pitch: 25, fov: 70,
-  sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55, fog: 1.0, sunStrength: 1.0, cloudTint: [1, 1, 1], skyTint: [1, 1, 1], skyWeather: [0, 0, 0] }, JSON.parse(process.argv[3] || '{}'));
+  sun: [0.4, 0.8, 0.45], frames: 1, variant: null, exposure: 0.55, fog: 1.0, sunStrength: 1.0, cloudTint: [1, 1, 1], skyTint: [1, 1, 1], skyWeather: [0, 0, 0], highCloud: [0, 0, 2400] }, JSON.parse(process.argv[3] || '{}'));
 // weather: a type 1–8 locked (with weatherVariety 1 Mild or 2 Full): its coverage and haze scales from the pack's table.
 if (o.weather) {
   const w = require('./weather.js')(o.weather, o.weatherVariety || 1);
   o.coverage *= w.cover; o.fog *= w.haze; o.sunStrength *= w.sun; o.cloudTint = o.cloudTint.map(c => c * w.cloudGrey);
-  o.skyWeather = w.sky;
+  o.skyWeather = w.sky; o.highCloud = w.high;
   console.log(`weather ${w.name}: coverage x${w.cover.toFixed(2)}, haze x${w.haze.toFixed(2)}, sun x${w.sun.toFixed(2)}, sky ${w.sky.map(v => v.toFixed(2))}`);
 }
 (async () => {
@@ -58,7 +58,7 @@ if (o.weather) {
     gl.uniform3fv(U('cameraPosition'), o.cam);
     const s = o.sun, l = Math.hypot(...s); gl.uniform3f(U('sunDirW'), s[0] / l, s[1] / l, s[2] / l);
     gl.uniform1f(U('viewHeight'), o.h); gl.uniform1f(U('uSigma'), o.sigma); gl.uniform1f(U('uCoverage'), o.coverage); gl.uniform1f(U('agFogDensity'), 0.25 * o.fog);
-    gl.uniform1f(U('agSunStrength'), o.sunStrength); gl.uniform3fv(U('agCloudTint'), o.cloudTint); gl.uniform3fv(U('agSkyTint'), o.skyTint); gl.uniform3fv(U('agSkyWeather'), o.skyWeather);
+    gl.uniform1f(U('agSunStrength'), o.sunStrength); gl.uniform3fv(U('agCloudTint'), o.cloudTint); gl.uniform3fv(U('agSkyTint'), o.skyTint); gl.uniform3fv(U('agSkyWeather'), o.skyWeather); gl.uniform3fv(U('agHighCloud'), o.highCloud);
     gl.uniform2f(U('uRes'), o.w, o.h); gl.uniform2f(U('uYawPitch'), o.yaw * Math.PI / 180, o.pitch * Math.PI / 180); gl.uniform1f(U('uFov'), o.fov); gl.uniform1f(U('uCount'), o.count ? 1 : 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     const t0 = performance.now();
