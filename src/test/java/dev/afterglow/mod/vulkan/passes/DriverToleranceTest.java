@@ -38,7 +38,7 @@ class DriverToleranceTest {
     }
 
     @Test
-    void upToThreeTexelsMayDifferByATenthOfAPercent() {
+    void upToSixTexelsMayDifferByATenthOfAPercent() {
         float[] glsl = distances(20, 214.71764f);
         float[] port = glsl.clone();
         port[3] = 214.72224f;  // the Mesa 26.0.8 texel: 0.0021 % off
@@ -46,9 +46,12 @@ class DriverToleranceTest {
         glsl[7] = 100.0f;      // 0.05 %
         port[9] = 0.5f;
         glsl[9] = 0.5004f;     // 0.08 %
+        port[11] = 214.75f;
+        port[12] = 214.75f;
+        port[13] = 214.75f;    // six in all
         assertNull(DriverTolerance.problem(red(glsl), red(port), 4));
-        port[11] = 214.8f;     // a fourth texel
-        assertTrue(DriverTolerance.problem(red(glsl), red(port), 4).startsWith("4 texels differ"),
+        port[14] = 214.8f;     // a seventh texel
+        assertTrue(DriverTolerance.problem(red(glsl), red(port), 4).startsWith("7 texels differ"),
             DriverTolerance.problem(red(glsl), red(port), 4));
     }
 

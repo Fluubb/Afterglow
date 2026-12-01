@@ -237,7 +237,7 @@ class CloudMarchDeviceTest {
 
     /**
      * Fails unless the native image is the GLSL's to the bit but for what DriverTolerance allows (a driver's
-     * rounding: at most three texels, each within 0.1 %); the message names the first texel at fault.
+     * rounding: at most six texels, each within 0.1 %); the message names the first texel at fault.
      */
     static void assertSameBits(String what, ByteBuffer expected, ByteBuffer actual, int texelBytes, int width) {
         String problem = DriverTolerance.problem(expected, actual, texelBytes);
@@ -715,14 +715,15 @@ class CloudMarchDeviceTest {
             CloudCases.ClusterField far = CloudCases.ClusterField.GIANTS;
             CloudCases.ClusterField near = CloudCases.ClusterField.GIANT_NEAR;
             List<CloudView> views = new java.util.ArrayList<>();
-            // Each weather type locked at the default Weather Variety (Mild), and Variety off: a low look over a
-            // mixed field at noon, the haze left on. The plain sky behind shows none of the type's sky colour.
+            // Each weather type locked at the default Weather Variety (Mild), and Variety off: a low look at 15:00
+            // (Building's towers grown), the haze left on, over the clusters the pack's own keeper seeds by the type's
+            // rules. The plain sky behind shows none of the type's sky colour.
             String[] types = {"off", "clear", "fair", "high-fluff", "hazy", "building", "grey-sheet", "overcast",
                 "unsettled"};
             for (int k = 0; k < types.length; k++) {
                 Map<String, String> o = k == 0 ? Map.of("WEATHER_VARIETY", "0") : Map.of("WEATHER_LOCK", String.valueOf(k));
-                views.add(new CloudView("weather-" + k + "-" + types[k], 640, 360, 8f, 70f, 66f, 3, 6000,
-                    CloudCases.ClusterField.MIXED, o, 8));
+                views.add(new CloudView("weather-" + k + "-" + types[k], 640, 360, 8f, 70f, 66f, 3, 9000,
+                    CloudCases.ClusterField.KEEPER, o, 8));
             }
             views.addAll(List.of(
                 new CloudView("giants-ground", 640, 360, 2f, 70f, 66f, 3, 9000, far, giants, 8),

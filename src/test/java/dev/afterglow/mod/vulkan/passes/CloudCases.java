@@ -111,7 +111,13 @@ final class CloudCases {
         /** As GIANTS, with a giant two cells ahead (+x) as well. */
         GIANT_NEAR,
         /** As GIANTS, then wholly different (another salt) from frame 4 on: the keeper reseeding after a jump. */
-        RESEEDED;
+        RESEEDED,
+        /**
+         * Not synthetic: the pack's own keeper (shadowcomp3) runs before each frame, seeding the sky by the rules of
+         * the options (Cloud Coverage, Near and Far Clouds, Tower Amount, the weather) on the first. For pictures
+         * (rendersViews), not for checks: both sides read what it leaves.
+         */
+        KEEPER;
 
         /** The frame from which the field is the reseeded one, or -1. */
         int reseedAt() {
@@ -120,6 +126,13 @@ final class CloudCases {
 
         ByteBuffer texels(int salt) {
             int n = 64;
+            if (this == KEEPER) {
+                ByteBuffer empty = ByteBuffer.allocate(n * n * 8).order(ByteOrder.nativeOrder());
+                for (int i = 0; i < n * n; i++) {
+                    empty.putShort((i * 4 + 3) * 2, Float.floatToFloat16(1f));
+                }
+                return empty;
+            }
             ByteBuffer out = ByteBuffer.allocate(n * n * 8).order(ByteOrder.nativeOrder());
             for (int j = 0; j < n; j++) {
                 for (int i = 0; i < n; i++) {
@@ -396,6 +409,8 @@ final class CloudCases {
         final PassImage noise;
         final PassBuffer uniforms;
         final List<PackComputeReference.Program> programs = new ArrayList<>();
+        /** The pack's cluster keeper, run before deferred1 each frame with ClusterField.KEEPER. */
+        PackComputeReference.Program keeper;
         final long linear;
         int frameIndex;
         final Vector3f camera;
@@ -477,6 +492,11 @@ final class CloudCases {
                     vulkan.run(commands -> program.dispatch(commands, run.uniforms, run.textures(), run.images,
                         run.linear, run.view.width(), run.view.height()));
                 }
+                if (c.clusters() == ClusterField.KEEPER) {
+                    PackCompiler.ComputeProgram keep = run.pack.computePrograms().stream()
+                        .filter(p -> p.name().equals("shadowcomp3")).findFirst().orElseThrow();
+                    run.keeper = PackComputeReference.load(vulkan, keep, run.pack.images());
+                }
                 for (PackCompiler.ComputeProgram p : run.pack.passComputePrograms().get("deferred1")) {
                     run.programs.add(PackComputeReference.load(vulkan, p, run.pack.images()));
                 }
@@ -527,6 +547,10 @@ final class CloudCases {
                 custom = pack.customUniforms().evaluate(state);
                 writeUniforms();
                 vulkan.run(commands -> {
+                    if (keeper != null) {
+                        keeper.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
+                        SpirvPasses.barrier(commands);
+                    }
                     for (PackComputeReference.Program program : programs) {
                         program.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
                     }
@@ -564,6 +588,9 @@ final class CloudCases {
         @Override
         public void close() {
             programs.forEach(PackComputeReference.Program::close);
+            if (keeper != null) {
+                keeper.close();
+            }
             images.values().forEach(PassImage::close);
             if (depth != null) {
                 depth.close();

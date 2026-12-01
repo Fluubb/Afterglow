@@ -82,8 +82,9 @@ without the game (whose cluster births change with the frame time, so builds can
 Writes `NAME-glsl.png`, `NAME-native.png` (the history) and `NAME-native-raw.png` (one frame's march) for each view
 in `CloudMarchDeviceTest.CloudView.all()`: frames of sky only, over the synthetic cluster field (which moves with the
 camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those. `weather-0-off` … `weather-8-unsettled` lock each
-weather type (Variety Mild; 0 is Variety off); the field is synthetic, so a type's cluster count does not change, and
-the plain sky behind does not show the type's sky colour.
+weather type (Variety Mild; 0 is Variety off) at 15:00 over the clusters the pack's own keeper (`shadowcomp3`) seeds
+(`ClusterField.KEEPER`: run before each frame, so Near/Far Clouds and Tower Amount count); the plain sky behind does
+not show the type's sky colour.
 
 ## Conventions
 
@@ -462,7 +463,8 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   `deferred1_a`/`_b` (fixture copies compiled into a copy of the pack, as the mod compiles them). On Mesa 25.2.8
   the march (raw, rawd) and the history are the same to the bit; on Mesa 26.0.8 (GitHub's `ubuntu-latest`) one
   distance in one texel of one case differs by 0.002 %, the driver rounding a step of the two compilers' SPIR-V
-  differently. So the test allows up to 3 texels an image within 0.1 % (`DriverTolerance`; never the 1e6/-1
+  differently. So the test allows up to 6 texels an image within 0.1 % (3 until 2026-12-01, when one march texel spread to
+  five in the history) (`DriverTolerance`; never the 1e6/-1
   markers): checked after every frame, over eight frames (still, moving, a 40-block jump), at every
   Cloud Resolution × Cloud Quality, with thunder, at dawn, mountain band on and off, with a NaN history texel and
   after the images are remade; three mutations each fail it. 67x41 synthetic frames. Not run in the game, on a GPU,

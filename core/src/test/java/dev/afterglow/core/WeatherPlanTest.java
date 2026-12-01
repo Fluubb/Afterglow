@@ -306,16 +306,16 @@ class WeatherPlanTest {
         }
     }
 
-    // The spec's table, by type 1..8: coverage, towers (Building's at full afternoon), near, far, wisps, haze, dawn mist.
+    // The spec's table as tuned against the Cumulus views (2026-12-01: building, overcast, unsettled), by type 1..8: coverage, towers (Building's at full afternoon), near, far, wisps, haze, dawn mist.
     static final float[][] TABLE = {
         {0.2f, 0f, 0.1f, 0.4f, 0.6f, 0.6f, 1.0f},
         {1.0f, 0.5f, 0.7f, 1.0f, 1.0f, 0.9f, 1.0f},
         {0.3f, 0f, 0.2f, 0.5f, 1.2f, 1.0f, 0.8f},
         {0.6f, 0.3f, 0.3f, 0.8f, 0.8f, 1.8f, 0.5f},
-        {1.2f, 1.6f, 0.8f, 1.4f, 1.2f, 1.3f, 0.6f},
+        {1.05f, 2.0f, 0.45f, 1.6f, 1.2f, 1.3f, 0.6f},
         {0.4f, 0f, 0.3f, 0.4f, 1.0f, 1.2f, 0.6f},
-        {0.5f, 0f, 0.5f, 0.5f, 0.6f, 1.3f, 1.2f},
-        {1.3f, 0.8f, 1.0f, 1.0f, 1.5f, 0.8f, 0.7f},
+        {1.25f, 0f, 1.3f, 1.2f, 0.6f, 1.3f, 1.2f},
+        {1.3f, 0.7f, 1.2f, 1.0f, 1.8f, 0.8f, 0.7f},
     };
 
     /** The type table's own values (before the air's memory adds to them), read through probes of its variables. */
@@ -367,7 +367,7 @@ class WeatherPlanTest {
     void buildingTowersFollowTheHour() throws Exception {
         CustomUniforms u = probe(Map.of("WEATHER_LOCK", "5", "WEATHER_VARIETY", "2"), TABLE_PROBE);
         assertEquals(1f, scales(u, at(u, 1000, 0f))[1], 1e-6f, "morning");
-        assertEquals(1.6f, scales(u, at(u, 9000, 0f))[1], 1e-6f, "afternoon");
+        assertEquals(2.0f, scales(u, at(u, 9000, 0f))[1], 1e-6f, "afternoon");
         assertEquals(1f, scales(u, at(u, 16000, 0f))[1], 1e-6f, "night");
     }
 

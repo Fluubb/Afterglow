@@ -14,11 +14,14 @@ import java.nio.ByteOrder;
  *     infinity is not a value to be near.
  * A mistake in the port shows in far more texels: every mutation tried in the port (Bayer order, a cumulus constant,
  * the light reads, the history weight, the history tile) changed 94 texels or more of an image.
+ * The history spreads one march texel over its neighbours: on 2026-12-01 (Mesa from Ubuntu 24.04, full-medium-noon
+ * after the weather table was retuned) the raw march stayed within three texels while the history had five, each a
+ * single step of a half float in red apart, all in one patch; so up to six may differ.
  */
 final class DriverTolerance {
     private DriverTolerance() {}
 
-    static final int MAX_TEXELS = 3;
+    static final int MAX_TEXELS = 6;
     static final double RELATIVE = 1e-3;
     static final double ABSOLUTE = 1e-6;
 

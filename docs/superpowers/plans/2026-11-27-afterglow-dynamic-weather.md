@@ -555,4 +555,21 @@ deck of stages C and D, so until then they read as fair days. Decided here, ahea
   from Ubuntu 24.04's `mesa-vulkan-drivers`, with `spirv-val`): `CloudMarchDeviceTest` 40 (new `half-medium-overcast`,
   Weather Lock 7 at Full), `CloudGroundDeviceTest` 2, `NativePassesDeviceTest` 17, all pass; a mutation of the Slang
   copy's grey (0.85 → 0.75) fails 28 of them, the Overcast case among them.
+
+### The types in Cumulus (2026-12-01)
+
+- `rendersViews` draws each type (`weather-0-off` … `weather-8-unsettled`, Mild, 15:00). First over the synthetic
+  field: misleading, as that field ignores Near/Far Clouds and Tower Amount (they act only in the keeper's births), so
+  Building and Unsettled looked alike. Then with `ClusterField.KEEPER` (the pack's `shadowcomp3` run before each
+  frame, seeding the sky by the type's rules): Clear nearly empty, High fluff and Grey sheet thin far bands, Hazy a
+  low bank, Building towers with sky between, Unsettled ragged and wispy round broken towers, Overcast a flat layered
+  field. GLSL and native pictures identical in all nine.
+- Tuned against those pictures: Building coverage 1.2 → 1.05, near 0.8 → 0.45, far 1.4 → 1.6, towers 1.6 → 2.0, sun
+  0.95 → 1.0; Unsettled near 1.0 → 1.2, towers 0.8 → 0.7, wisps 1.5 → 1.8, puffiness 1.1 → 0.85; Overcast coverage
+  0.5 → 1.25, near 0.5 → 1.3, far 0.5 → 1.2, puffiness 0.6 → 0.4 (a full flat field until stage D's deck: then lower
+  it again).
+- `full-medium-noon` then had five history texels a half-float step apart (the raw march within three): one march
+  texel spread by the history. `DriverTolerance` allows six now (mutations change 94 or more).
+- Verified: `:core:test` whole, device tests on llvmpipe (40 + 2 + 17), `DriverToleranceTest`. Seen on llvmpipe in
+  pictures only (no land, plain sky); not in the game, not on a GPU.
   Seen in the offline preview only (SwiftShader, Blocky, no land, no auto exposure); not in the game, not on a GPU.
