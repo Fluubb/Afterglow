@@ -96,6 +96,13 @@ not show the type's sky colour.
 - Failures degrade, they don't crash: a failing pack falls back to Afterglow Default (Vulkan) or vanilla; a pack
   whose gbuffer programs fail still runs composite/final; a failing shadow program runs without shadows; a
   failing kind of program is skipped with a warning and the game draws that geometry.
+- **Research real clouds before designing them.** When a design choice is meant to look like a real cloud type or
+  sky (cumulus species, anvils, the base's height, daily cycles, lifetimes, spacing, how clouds are lit…), look up
+  how the real thing behaves first, from meteorological sources (the WMO cloud atlas, papers, textbooks), and write
+  the figures and links into the design note. Don't go on memory or on what other shader packs do. Where a choice
+  departs from reality on purpose (for looks, scale or cost), say so in the note. Start from
+  `docs/superpowers/specs/2026-12-02-afterglow-cumulus-realism-design.md`, which compares today's Cumulus with real
+  cumulus.
 - Pack-specific extensions are written as `shaders.properties` comments (`# afterglow.…`) so Iris/OptiFine
   ignore them.
 - Interface text lives in `src/main/resources/assets/afterglow/lang/en_us.json` (`Component.translatable`, or
@@ -418,6 +425,9 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   travel toward it. Until 2026-11-27 the clouds went the other way (the sign of `cloudWind()`), against the label and
   the water. Pinned by `everythingTheWindCarriesTravelsTowardWindDirection` (sources) and on llvmpipe in
   `CloudMarchDeviceTest.wispsFadeWithStepSize` (the old sign fails it). Not seen in the game.
+- **Cumulus against real clouds:** `docs/superpowers/specs/2026-12-02-afterglow-cumulus-realism-design.md` (what
+  matches, what differs, sources); plan `docs/superpowers/plans/2026-12-02-afterglow-cumulus-realism.md` (stage A the
+  cloud base and the day's convection, B cloud shadows on the ground, C anvils). Not started.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and
