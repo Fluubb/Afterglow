@@ -447,6 +447,21 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     seen in `rendersViews` pictures on llvmpipe at worldTime 1000, 3000 and 12500 (temporary edit, not kept): almost no
     near cloud at 1000, puffs at 3000, dark sunset sky at 12500 where the flattening is hard to judge. Not seen in the
     game or on a GPU; values untuned guesses.
+  - Stage B, cloud shadows (`cloudShadowAt` in `lib/clouds/shadow.glsl`, Cloud Shadows `CLOUD_SHADOWS` 0–1, mood,
+    `agCloudMix2.w`; GLSL only, no Slang copy): `shadowAt` in `lib/lighting.glsl` is now `shadowAtGround` times the
+    clouds' shade (Cumulus, Overworld only), so deferred terrain, forward entities/particles and water share it, at
+    every distance. The point is carried toward the sun to 20 blocks above the cloud base and read in 2D: cluster,
+    cover, one read of the billows with cumulusBody's wind, lean and warp (copied, with a comment: cumulusBody stays
+    pinned to its Slang copy), edge ±0.08, depth 0.8 (puffs) to 0.95 (towers, giants). Faded by the sun from 0.2 to
+    0.35 of toSun.y (about 12° to 20°), by rain, and over the 40 blocks below that layer (none above it); exactly 1
+    where faded out, so Cloud Shadows 0 leaves the sunlight as it was. Programs that do not march (water, reflections'
+    composites) read the noise volume for it too, so water and shore match. Not in the volumetric light.
+    **Status:** covered by unit tests (`BuiltinPackTest.cumulusShadesTheGroundInTheSun`: compiles in every dimension,
+    without shadows and without images); seen on a software Vulkan device only (llvmpipe, Mesa 25.2.8, 854x480, Xvfb,
+    new Creative world, time frozen at 6000, looking down from y 150): against Cloud Shadows 0 a soft darker patch on a
+    wooded cliff top continuing onto the water beside it, no seam at the shore. Not checked: that the patch lines up
+    with the cloud overhead, drifting with the wind, low sun. Not seen on a GPU; GPU cost not measured (a field, cluster,
+    warp and one or two billow reads per sunlit pixel).
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and

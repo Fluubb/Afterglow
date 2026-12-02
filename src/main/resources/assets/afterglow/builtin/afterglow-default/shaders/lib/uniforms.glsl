@@ -101,7 +101,7 @@ uniform vec4 agCumulus;
 uniform vec4 agWisps;
 // Where Cumulus clusters form: x Near Clouds, y Far Clouds, z Cloud Day Cycle, w Clear Sun.
 uniform vec4 agCloudMix;
-// x Near Distance (blocks; 0: the render distance), y Giant Size.
+// x Near Distance (blocks; 0: the render distance), y Giant Size, z Anvils (0 until stage C), w Cloud Shadows.
 uniform vec4 agCloudMix2;
 // How damp the camera's biome is (swamps and jungles 1), eased: damp mornings bring more low cloud.
 uniform float agHumid;

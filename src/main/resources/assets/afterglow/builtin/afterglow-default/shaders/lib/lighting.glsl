@@ -8,6 +8,11 @@
 #if defined BLOCK_SHADOWS_ON && defined BLOCK_SHADOW_TRACER
 #include "/lib/blockshadows.glsl"
 #endif
+#if CLOUDS == 4 && !defined NETHER && !defined END
+// Cumulus shades the ground in the sun (shadowAt).
+#include "/lib/clouds/shadow.glsl"
+#define CUMULUS_GROUND_SHADE
+#endif
 #ifdef SHADOWS
 // Everything that casts (shadowtex0), opaque blocks only (shadowtex1), and the colour of the nearest caster.
 uniform sampler2D shadowtex0;
@@ -104,9 +109,9 @@ float softShadow(vec3 p, float bias, float turn) {
 // it out with a pattern that the next pass averages away, and sets this before it calls shade.
 float filteredSunlight = -1.0;
 
-// The sunlight reaching a surface, as a colour: black in shadow, white in full sun, and tinted where only stained
-// glass stands in the way.
-vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
+// The sunlight reaching a surface past what stands near it (the shadow map, or the sky light beyond it), as a colour:
+// black in shadow, white in full sun, and tinted where only stained glass stands in the way.
+vec3 shadowAtGround(vec3 viewPos, vec3 normal, float skyLight) {
 #ifdef SHADOWS
     float distanceFade = smoothstep(shadowDistance * 0.8, shadowDistance, length(viewPos));
 #ifdef DEFERRED_HAS_SHADOW
@@ -167,6 +172,18 @@ vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
 #else
     return vec3(shadowFromSkyLight(skyLight));
 #endif
+}
+
+// The sunlight reaching a surface: shadowAtGround, and with Cumulus the shade of the clouds overhead (cloudShadowAt),
+// at every distance. Where the ground is in shadow already, or the clouds cast none (exactly 1), it is shadowAtGround.
+vec3 shadowAt(vec3 viewPos, vec3 normal, float skyLight) {
+    vec3 ground = shadowAtGround(viewPos, normal, skyLight);
+#ifdef CUMULUS_GROUND_SHADE
+    if (max(ground.r, max(ground.g, ground.b)) > 0.0) {
+        ground *= cloudShadowAt((gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition);
+    }
+#endif
+    return ground;
 }
 
 // The colour of the sun (by day) or the moon (by night) as it reaches the ground. Black where there is neither.

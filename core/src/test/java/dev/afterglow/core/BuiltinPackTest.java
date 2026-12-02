@@ -294,6 +294,28 @@ class BuiltinPackTest {
     }
 
     @Test
+    void cumulusShadesTheGroundInTheSun() throws Exception {
+        for (String dimension : java.util.List.of("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")) {
+            compile(dimension, Map.of("CLOUDS", "4"));                                   // compiles everywhere
+        }
+        compile(Map.of("CLOUDS", "4", "SHADOWS", "false"));                             // no clusters: the slow field
+        assertTrue(deferred1Source(Map.of("CLOUDS", "4", "SHADOWS", "false")).contains("cloudShadowAt("),
+            "without the shadow map too");
+        String deferred = deferred1Source(Map.of("CLOUDS", "4"));
+        String shade = functionBody(deferred, "float cloudShadowAt(");
+        assertTrue(shade.contains("agCloudMix2.w"), "Cloud Shadows scales it");
+        assertTrue(shade.contains("rainStrength"), "none under rain");
+        assertTrue(functionBody(deferred, "vec3 shadowAt(").contains("cloudShadowAt("), "the sunlight carries it");
+        assertEquals(1, deferred.split("CLOUD_SHADOWS", -1).length - 1, "a mood option, never a macro in the code");
+        String water = compile(Map.of("CLOUDS", "4")).gbufferPrograms().stream()
+            .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
+        assertTrue(functionBody(water, "vec3 shadowAt(").contains("cloudShadowAt("), "water shares it");
+        assertFalse(deferred1Source(Map.of("CLOUDS", "3")).contains("cloudShadowAt("), "Cumulus only");
+        assertFalse(compile("minecraft:the_nether", Map.of("CLOUDS", "4")).deferredPrograms().stream()
+            .anyMatch(p -> p.fragmentSource().contains("cloudShadowAt(")), "the Overworld only");
+    }
+
+    @Test
     void cumulusTopsKeepTheSunLongestAndThunderFlashes() throws Exception {
         String cumulus = cumulusMarchSource(Map.of());
         assertTrue(cumulus.contains("cloudSunLightAt("), "light by height in the cloud");
@@ -641,6 +663,8 @@ class BuiltinPackTest {
             assertTrue(plain.passComputePrograms().isEmpty());
             assertTrue(plain.deferredPrograms().stream().filter(p -> p.name().equals("deferred2")).findFirst()
                 .orElseThrow().fragmentSource().contains("marchClouds("));
+            assertTrue(plain.deferredPrograms().stream().filter(p -> p.name().equals("deferred1")).findFirst()
+                .orElseThrow().fragmentSource().contains("cloudShadowAt("), "the slow field shades the ground");
         }
     }
 
