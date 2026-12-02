@@ -9,11 +9,13 @@ import cloudmarch.horizon;
 // common.glsl CLOUD_EARTH_RADIUS
 static const float CLOUD_EARTH_RADIUS = 60000.0;
 
-// common.glsl cloudAltitude()
+// common.glsl cloudAltitude(), Cumulus only (CLOUDS == 4): the day's base (agCloudBase) is added, as a cumulus
+// base is where rising air cools to its dew point, so it climbs as the day warms the ground and the spread between
+// temperature and dew point grows.
 float cloudAltitude()
 {
     float game = isnan(frame.cloudHeight) ? 192.0 : frame.cloudHeight;
-    return game + frame.agClouds.x;
+    return game + frame.agClouds.x + frame.agCloudBase.x;
 }
 
 // common.glsl cloudTime()

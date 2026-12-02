@@ -285,6 +285,15 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theCumulusBaseRisesThroughTheDay() throws Exception {
+        String cumulus = cumulusMarchSource(Map.of());
+        assertTrue(functionBody(cumulus, "float cloudAltitude(").contains("agCloudBase"), "Cumulus reads the day's base");
+        assertFalse(functionBody(deferred2Source(Map.of("CLOUDS", "3")), "float cloudAltitude(").contains("agCloudBase"),
+            "Blocky keeps the game's layer");
+        assertEquals(1, cumulus.split("CLOUD_BASE_RISE", -1).length - 1, "a mood option, never a macro in the code");
+    }
+
+    @Test
     void cumulusTopsKeepTheSunLongestAndThunderFlashes() throws Exception {
         String cumulus = cumulusMarchSource(Map.of());
         assertTrue(cumulus.contains("cloudSunLightAt("), "light by height in the cloud");

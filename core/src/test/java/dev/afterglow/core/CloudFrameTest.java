@@ -22,6 +22,7 @@ class CloudFrameTest {
         for (String name : new String[] {"passes/cloudmarch/march.json", "passes/cloudmarch/history.json"}) {
             PassManifest manifest = fixture(name);
             assertTrue(CloudFrame.OFFSETS.containsKey("agWisps"));
+            assertTrue(CloudFrame.OFFSETS.containsKey("agCloudBase"), "the day's cloud base reaches the march");
             assertEquals(CloudFrame.OFFSETS.size(), manifest.frame().size(), name);
             int end = 0;
             for (PassManifest.Member member : manifest.frame()) {

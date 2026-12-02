@@ -16,10 +16,15 @@ uniform sampler2D noisetex;
 const float CLOUD_EARTH_RADIUS = 60000.0;
 
 // The height of the cloud layer: the game's own cloud height (192 when it gives none) moved by the Cloud Altitude
-// option (agClouds.x).
+// option (agClouds.x). Cumulus adds the day's base (agCloudBase): a cumulus base is where rising air cools to its
+// dew point, so it climbs as the day warms the ground and the spread between temperature and dew point grows.
 float cloudAltitude() {
     float game = isnan(cloudHeight) ? 192.0 : cloudHeight;
+#if CLOUDS == 4
+    return game + agClouds.x + agCloudBase;
+#else
     return game + agClouds.x;
+#endif
 }
 
 // Seconds of game time, so the clouds move with the game's clock: smoothly from frame to frame, standing still when

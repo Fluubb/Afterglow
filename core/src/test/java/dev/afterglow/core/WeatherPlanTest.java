@@ -462,6 +462,35 @@ class WeatherPlanTest {
         assertTrue(highOf(3)[1][3] > highOf(2, "WEATHER_VARIETY", "0")[1][3], "alpenglow too");
     }
 
+    static float baseAt(CustomUniforms u, long worldTime, float rain) {
+        float[] pool = settled(u, new Frame(worldTime, rain));
+        assertEquals(0f, UnderwaterStylesTest.read(u, pool, "agHot")[0], "no hot biome here");
+        assertEquals(0f, UnderwaterStylesTest.read(u, pool, "agHumid")[0], "no humid biome here");
+        return UnderwaterStylesTest.read(u, pool, "agCloudBase")[0];
+    }
+
+    @Test
+    void theCloudBaseRisesThroughTheDayAndSinksInRain() throws Exception {
+        CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of("CLOUD_BASE_RISE", "1.0"), List.of());
+        assertEquals(-16f, baseAt(u, 0, 0f), 0.01f, "night");
+        assertEquals(16f, baseAt(u, 4500, 0f), 0.01f, "mid-morning");
+        assertEquals(48f, baseAt(u, 8000, 0f), 0.01f, "early afternoon");
+        assertEquals(48f, baseAt(u, 11000, 0f), 0.01f, "late afternoon");
+        assertEquals(16f, baseAt(u, 15000, 0f), 0.01f, "evening");
+        assertEquals(-16f, baseAt(u, 20000, 0f), 0.01f, "night again");
+        assertEquals(16f, baseAt(u, 8000, 1f), 0.01f, "rain lowers it");
+    }
+
+    @Test
+    void cloudBaseRiseOffKeepsOneHeight() throws Exception {
+        CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of("CLOUD_BASE_RISE", "0.0"), List.of());
+        for (Frame frame : FRAMES) {
+            float[] pool = settled(u, frame);
+            assertEquals(0, Float.floatToRawIntBits(UnderwaterStylesTest.read(u, pool, "agCloudBase")[0]),
+                "at " + frame);
+        }
+    }
+
     @Test
     void varietyOffLeavesTheSkyAlone() throws Exception {
         for (int k = 0; k <= 8; k++) {
@@ -537,7 +566,7 @@ class WeatherPlanTest {
     @Test
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
-        assertEquals(55, u.slots().size());
+        assertEquals(56, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 

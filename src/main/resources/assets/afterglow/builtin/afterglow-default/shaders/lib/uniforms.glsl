@@ -93,6 +93,8 @@ uniform vec4 agWeatherFront;
 uniform vec4 agAirMemory;
 // The clouds: altitude offset (blocks), speed, wind direction (degrees from east toward south); and their tint.
 uniform vec4 agClouds;
+// Blocks the Cumulus base sits above (or below) the layer, by the time of day, the biome's air and the rain.
+uniform float agCloudBase;
 uniform vec3 agCloudTint;
 uniform vec4 agCumulus;
 // How much Cumulus frays into wisps (Wisps), in x.

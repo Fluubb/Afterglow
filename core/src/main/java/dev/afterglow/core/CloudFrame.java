@@ -15,10 +15,10 @@ import java.util.Map;
 public final class CloudFrame {
     private CloudFrame() {}
 
-    public static final int SIZE = 848;
+    public static final int SIZE = 864;
 
     /** The custom uniforms the block holds, as float4 each, in the order the block has them. */
-    static final String[] CUSTOM = {"agAirMix", "agCloudMix", "agCloudMix2", "agCloudTint", "agCloudWrap",
+    static final String[] CUSTOM = {"agAirMix", "agCloudBase", "agCloudMix", "agCloudMix2", "agCloudTint", "agCloudWrap",
         "agClouds", "agCold", "agCumulus", "agFogDensity", "agFogMood", "agFogTint", "agHot", "agHumid",
         "agMoonStrength", "agMountain", "agMountainRange", "agSkyStrength", "agSkyTint", "agSkyWeather", "agSunStrength",
         "agSunTint", "agTwilight", "agTwilight2", "agWisps"};

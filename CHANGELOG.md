@@ -13,6 +13,9 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
   some days (a faint halo round the sun under a full veil) and catch the colours of sunset; **High Cloud** turns them
   off. The game's rain closes the sky in about a
   minute. Settings under Atmosphere > Weather (Weather Variety Off keeps the old look).
+- Cumulus in Afterglow Default sit lower at dawn and climb through the day (about 64 blocks by early afternoon),
+  higher on hot dry days, lower in humid air and in rain. **Cloud Base Rise** (Cumulus settings) sets how far; 0 keeps
+  one height all day.
 - Afterglow's keys (shader pack screen, reload, on/off) are in **Options > Controls**, under **Afterglow**, and can be
   rebound there. The old `menuKey`/`reloadKey`/`toggleKey` in `config/afterglow.json` now only set their defaults.
 - With Iris installed, Afterglow and Iris share Iris's keys: on OpenGL they control Iris, on Vulkan the same keys
