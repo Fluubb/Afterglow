@@ -32,6 +32,11 @@
 #ifdef CUMULUS_GIANTS
 #define CUMULUS_DEEP_SHADE
 #endif
+// Anvils: the tallest giants stop at a tropopause (cumulusTropopause), as storm clouds stop where the air above
+// stops rising.
+#ifdef CUMULUS_GIANTS
+#define CUMULUS_ANVILS
+#endif
 
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
@@ -155,6 +160,14 @@ float cumulusLayerTop() {
     return cumulusLowTop();
 #endif
 }
+
+#ifdef CUMULUS_ANVILS
+// The tropopause, in blocks above the base: the tallest giants stop a little above it (cumulusBody), 0.6 of the
+// tallest a giant could grow without it (cumulusLayerTop; 2,700 blocks at the defaults).
+float cumulusTropopause() {
+    return 0.6 * (cumulusLayerTop() - cloudAltitude()) / 1.15;
+}
+#endif
 
 #ifdef CUMULUS_DEEP_SHADE
 // How much of a giant the cloud is at the point cumulusHeightIn last read, for the light under it (lib/clouds/march.glsl).
@@ -486,6 +499,13 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     float size = cumulusSize(cluster);
     float vary = cumulusTopVary(worldPos.xz);
     float top = cumulusTopFrom(towers, cluster.w, size, vary);
+    // How much of a giant the cloud here is (its dome, below).
+    float giant = towers * smoothstep(1.5, 3.0, size);
+#ifdef CUMULUS_ANVILS
+    // Anvils (agCloudMix2.z): a giant's top stops at 1.06 times the tropopause. At 0 the mix weight is exactly 0, so
+    // the top is left as it was, bit for bit.
+    top = mix(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, agCloudMix2.z));
+#endif
     float h = (worldPos.y - cloudAltitude()) / top;
 #ifdef CUMULUS_SHELVES
     cumulusShelfHere = cumulusShelfAt(worldPos, field, cluster);
@@ -500,11 +520,9 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // they are deep; towers keep their width further up still.
     // The billows above the threshold span about 0.15 of the noise's range, so the dome climbs about that far.
     float dome = mix(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
-    // How much of a giant the cloud here is. A giant's cover is so full that the towers' dome would leave it solid
-    // right up to its local top, which then shows as a flat lid (and as a blade coming down when the cluster sinks
-    // away): its dome climbs past anything the shapes reach, so every head rounds off at its own height below the
-    // top, the tallest lobes highest.
-    float giant = towers * smoothstep(1.5, 3.0, size);
+    // A giant's cover is so full that the towers' dome would leave it solid right up to its local top, which then
+    // shows as a flat lid (and as a blade coming down when the cluster sinks away): its dome climbs past anything the
+    // shapes reach, so every head rounds off at its own height below the top, the tallest lobes highest.
     dome = mix(dome, 0.12 * h + 0.5 * h * h + 0.5 * (1.0 - smoothstep(0.0, 0.05, h)), giant);
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
     float cover = cumulusCover(cluster, towers);

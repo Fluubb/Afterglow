@@ -365,8 +365,30 @@ class BuiltinPackTest {
         assertTrue(cumulus.contains("agCloudMix"), "the four options as one uniform");
         assertTrue(cumulus.contains("agCloudMix2"), "how far near reaches and how big the far clouds grow");
         for (String macro : java.util.List.of("NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE", "CLEAR_SUN", "NEAR_DISTANCE",
-            "GIANT_SIZE", "CLOUD_SHADOWS")) {
-            assertEquals(1, cumulus.split(macro, -1).length - 1, macro + " is only defined, never used in the code");
+            "GIANT_SIZE", "CLOUD_SHADOWS", "ANVILS")) {
+            // As a whole word: CUMULUS_ANVILS (whether the march has giants to cap) is another name.
+            assertEquals(1, cumulus.split("(?<![A-Za-z0-9_])" + macro + "(?![A-Za-z0-9_])", -1).length - 1,
+                macro + " is only defined, never used in the code");
+        }
+    }
+
+    @Test
+    void theTallestGiantsStopAtTheTropopause() throws Exception {
+        for (String quality : java.util.List.of("3", "4")) {
+            String cumulus = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertTrue(functionBody(cumulus, "float cumulusTropopause(").contains("cumulusLayerTop()"),
+                "a share of the giants' layer");
+            String body = functionBody(cumulus, "float cumulusBody(");
+            int cap = body.indexOf("top = mix(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, agCloudMix2.z));");
+            assertTrue(cap > 0, "Anvils (agCloudMix2.z) caps a giant's top; at 0 the mix weight is exactly 0");
+            assertTrue(cap < body.indexOf("float h = "), "before the height in the cloud is read from it");
+            assertEquals(1, cumulus.split("(?<![A-Za-z0-9_])ANVILS(?![A-Za-z0-9_])", -1).length - 1,
+                "a mood option, never a macro in the code");
+        }
+        for (String quality : java.util.List.of("1", "2")) {
+            String low = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertFalse(low.contains("cumulusTropopause("), "no giants at Cloud Quality " + quality);
+            assertFalse(low.contains("CUMULUS_ANVILS"), "no giants at Cloud Quality " + quality);
         }
     }
 

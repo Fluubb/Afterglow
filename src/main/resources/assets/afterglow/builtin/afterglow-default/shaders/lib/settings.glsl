@@ -136,6 +136,8 @@ const int colortex0Format = R11F_G11F_B10F;
 #define CLOUD_BASE_RISE 1.0 // [0.0 0.5 1.0 1.5 2.0]
 // How dark the shade the Cumulus casts on the ground in the sun (a live option, read through agCloudMix2.w; 0 = none).
 #define CLOUD_SHADOWS 1.0 // [0.0 0.5 1.0]
+// Whether the tallest giants stop at a tropopause (a live option, read through agCloudMix2.z; 0 = no cap).
+#define ANVILS 1.0 // [0.0 0.5 1.0 1.5 2.0]
 #define CLOUD_SPEED 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define WIND_DIRECTION 20 // [0 20 45 90 135 180 225 270 315]
 #define CLOUD_THICKNESS 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]

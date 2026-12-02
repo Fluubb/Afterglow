@@ -188,8 +188,8 @@ final class CloudCases {
 
     /**
      * Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, four more at Half Medium,
-     * the giants', the wisps' (none, strong in thunder, strong in rain, strong at Full Ultra and on the giants), and an
-     * overcast day.
+     * the giants' (one with Anvils 0), the wisps' (none, strong in thunder, strong in rain, strong at Full Ultra and on
+     * the giants), and an overcast day.
      */
     static List<Case> all() {
         List<Case> cases = new ArrayList<>();
@@ -205,6 +205,9 @@ final class CloudCases {
         cases.add(Case.at("half-medium-noon-no-horizon", 2, 2, ClusterField.MIXED, 12000, false, START.y));
         cases.add(Case.at("half-high-giants", 2, 3, ClusterField.GIANTS, 12000, true, START.y));
         cases.add(Case.at("full-ultra-giants", 3, 4, ClusterField.GIANTS, 12000, true, START.y));
+        // Anvils 0: the giants grow to their full size, as before the tropopause (every other case caps them).
+        cases.add(new Case("half-high-giants-anvils0", 2, 3, 0f, 0f, 6000, 12000, true, ClusterField.GIANTS, START.y,
+            1f, 0f, Map.of("ANVILS", "0.0")));
         cases.add(Case.at("full-ultra-16000", 3, 4, ClusterField.GIANTS, 16000, true, START.y));
         cases.add(Case.at("high-camera", 2, 3, ClusterField.GIANTS, 12000, true, 300f));
         cases.add(Case.at("inside-giant", 2, 3, ClusterField.GIANT_OVERHEAD, 12000, true, 900f));
