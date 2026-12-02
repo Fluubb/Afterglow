@@ -11,10 +11,12 @@
 #if defined CUMULUS_NOISE_3D && defined CLOUDS_NO_MARCH
 uniform sampler3D cloud_noise_sampler;
 
+// The volume's texel mapping, copied from cumulus.glsl's cumulusVolumeAt (not declared in these programs).
 float cloudShadowBillowsAt(vec3 c) {
     return texture3D(cloud_noise_sampler, (0.5 + fract(c / 8.0) * 128.0) / 129.0).r;
 }
 
+// The region read and blend, copied from cumulus.glsl's cumulusBase.
 float cloudShadowBillows(vec3 c, vec2 region) {
     float v = cloudShadowBillowsAt(cumulusRegionRead(c, region.x));
     if (region.y > 0.0) {
@@ -42,7 +44,8 @@ float cloudShadowAt(vec3 worldPos) {
     if (fade <= 0.0) {
         return 1.0;
     }
-    vec3 at = worldPos + toSun * (max(layer - worldPos.y, 0.0) / toSun.y);
+    // Past the return above, toSun.y >= 0.2 and the point lies below the layer.
+    vec3 at = worldPos + toSun * ((layer - worldPos.y) / toSun.y);
     // The shapes' point as cumulusBody makes it at 20 blocks above the base: carried by the wind, leaned downwind as
     // the wind aloft does (0.3 blocks a block up at Cloud Speed 1) and warped. Copied from cumulusBody, which is not
     // factored, as it is kept line for line with its Slang copy: a change to its wind, lean or warp is made here too.

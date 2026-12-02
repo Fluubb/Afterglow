@@ -457,7 +457,9 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     where faded out, so Cloud Shadows 0 leaves the sunlight as it was. Programs that do not march (water, reflections'
     composites) read the noise volume for it too, so water and shore match. Not in the volumetric light.
     **Status:** covered by unit tests (`BuiltinPackTest.cumulusShadesTheGroundInTheSun`: compiles in every dimension,
-    without shadows and without images); seen on a software Vulkan device only (llvmpipe, Mesa 25.2.8, 854x480, Xvfb,
+    without shadows and without images; water reads the volume; exactly 1 when faded out, before the division;
+    `cloudShadowsFitOpenGlsTextureUnits`: without images every program stays within OpenGL's 12 units, at most 10, as
+    before); seen on a software Vulkan device only (llvmpipe, Mesa 25.2.8, 854x480, Xvfb,
     new Creative world, time frozen at 6000, looking down from y 150): against Cloud Shadows 0 a soft darker patch on a
     wooded cliff top continuing onto the water beside it, no seam at the shore. Not checked: that the patch lines up
     with the cloud overhead, drifting with the wind, low sun. Not seen on a GPU; GPU cost not measured (a field, cluster,

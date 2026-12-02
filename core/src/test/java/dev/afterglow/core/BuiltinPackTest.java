@@ -310,9 +310,43 @@ class BuiltinPackTest {
         String water = compile(Map.of("CLOUDS", "4")).gbufferPrograms().stream()
             .filter(p -> p.programName().equals("gbuffers_water")).findFirst().orElseThrow().fragmentSource();
         assertTrue(functionBody(water, "vec3 shadowAt(").contains("cloudShadowAt("), "water shares it");
+        assertTrue(functionBody(water, "float cloudShadowBillows(").contains("cloudShadowBillowsAt(")
+            && functionBody(water, "float cloudShadowBillowsAt(").contains("cloud_noise_sampler"),
+            "water reads the noise volume the clouds are drawn with, as the land beside it does");
+        assertTrue(functionBody(deferred, "float cloudShadowBillows(").contains("cumulusBase("),
+            "deferred reads it through cumulusBase");
+        // Cloud Shadows 0 (and a low sun, rain, night) give exactly 1, before anything is divided by toSun.y.
+        int off = shade.indexOf("if (fade <= 0.0) {\n        return 1.0;\n    }");
+        assertTrue(off > 0 && off < shade.indexOf("/ toSun.y"), "faded out: exactly 1, before the division");
         assertFalse(deferred1Source(Map.of("CLOUDS", "3")).contains("cloudShadowAt("), "Cumulus only");
         assertFalse(compile("minecraft:the_nether", Map.of("CLOUDS", "4")).deferredPrograms().stream()
             .anyMatch(p -> p.fragmentSource().contains("cloudShadowAt(")), "the Overworld only");
+    }
+
+    /** The built-in pack as OpenGL gets it: no pack images or storage buffers. */
+    static PackCompiler.CompiledPack compileWithoutImages(Map<String, String> options) throws Exception {
+        Map<String, String> macros = macros();
+        IrisFeatures.macros(true).keySet().forEach(macros::remove);
+        macros.putAll(IrisFeatures.macros(false));
+        try (PackFiles files = PackFiles.open(PACK); ShadercValidator validator = new ShadercValidator()) {
+            ShaderPack loaded = ShaderPackLoader.load(BuiltinPack.NAME, files,
+                new LoadContext("minecraft:overworld", options, macros));
+            assertEquals(java.util.List.of(), loaded.warnings());
+            PackCompiler.CompiledPack plain = PackCompiler.compile(loaded, validator, VanillaStandIns.INCLUDES);
+            assertNull(plain.gbufferError(), plain.gbufferError());
+            return plain;
+        }
+    }
+
+    @Test
+    void cloudShadowsFitOpenGlsTextureUnits() throws Exception {
+        // The game's OpenGL renderer has 12 texture units (PassRunner): the shade's noise reads must not push a
+        // program past them, or the pack would not run there at all.
+        for (Map<String, String> options : java.util.List.of(Map.of("CLOUDS", "4"),
+                Map.of("CLOUDS", "4", "SHADOWS", "false"))) {
+            PackCompiler.CompiledPack pack = compileWithoutImages(options);
+            assertEquals(java.util.Optional.empty(), SamplerBudget.firstOver(pack, 12), options.toString());
+        }
     }
 
     @Test
