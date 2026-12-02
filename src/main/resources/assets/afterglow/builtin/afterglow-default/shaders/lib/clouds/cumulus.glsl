@@ -167,6 +167,12 @@ float cumulusLayerTop() {
 float cumulusTropopause() {
     return 0.6 * (cumulusLayerTop() - cloudAltitude()) / 1.15;
 }
+
+// A cloud's local top (cumulusTop) as it is drawn, giant the share of a giant it is: Anvils (agCloudMix2.z) stops a
+// giant's top at 1.06 times the tropopause. At 0 the mix weight is exactly 0, so the top is left bit for bit.
+float cumulusCappedTop(float top, float giant) {
+    return mix(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, agCloudMix2.z));
+}
 #endif
 
 #ifdef CUMULUS_DEEP_SHADE
@@ -180,8 +186,12 @@ float cumulusHeightIn(vec3 worldPos) {
 #ifdef CUMULUS_DEEP_SHADE
     cumulusGiantHere = cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster));
 #endif
-    return clamp((worldPos.y - cloudAltitude())
-        / cumulusTop(cumulusTowers(cluster), cluster.w, cumulusSize(cluster), worldPos.xz), 0.0, 1.0);
+    float top = cumulusTop(cumulusTowers(cluster), cluster.w, cumulusSize(cluster), worldPos.xz);
+#ifdef CUMULUS_ANVILS
+    // The top the body is drawn to (cumulusBody), so a capped giant's head reads 1.
+    top = cumulusCappedTop(top, cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster)));
+#endif
+    return clamp((worldPos.y - cloudAltitude()) / top, 0.0, 1.0);
 }
 
 // The region of the noise volume a part of the sky reads, from the field's z: the sky is cut into bands at 8 levels
@@ -502,9 +512,8 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // How much of a giant the cloud here is (its dome, below).
     float giant = towers * smoothstep(1.5, 3.0, size);
 #ifdef CUMULUS_ANVILS
-    // Anvils (agCloudMix2.z): a giant's top stops at 1.06 times the tropopause. At 0 the mix weight is exactly 0, so
-    // the top is left as it was, bit for bit.
-    top = mix(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, agCloudMix2.z));
+    // Anvils: a giant's top stops at the tropopause (cumulusCappedTop).
+    top = cumulusCappedTop(top, giant);
 #endif
     float h = (worldPos.y - cloudAltitude()) / top;
 #ifdef CUMULUS_SHELVES

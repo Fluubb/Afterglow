@@ -378,16 +378,22 @@ class BuiltinPackTest {
             String cumulus = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
             assertTrue(functionBody(cumulus, "float cumulusTropopause(").contains("cumulusLayerTop()"),
                 "a share of the giants' layer");
+            assertTrue(functionBody(cumulus, "float cumulusCappedTop(").contains(
+                "return mix(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, agCloudMix2.z));"),
+                "Anvils (agCloudMix2.z) caps a giant's top; at 0 the mix weight is exactly 0");
             String body = functionBody(cumulus, "float cumulusBody(");
-            int cap = body.indexOf("top = mix(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, agCloudMix2.z));");
-            assertTrue(cap > 0, "Anvils (agCloudMix2.z) caps a giant's top; at 0 the mix weight is exactly 0");
+            int cap = body.indexOf("top = cumulusCappedTop(top, giant);");
+            assertTrue(cap > 0, "the body stops at the capped top");
             assertTrue(cap < body.indexOf("float h = "), "before the height in the cloud is read from it");
+            assertTrue(functionBody(cumulus, "float cumulusHeightIn(").contains("cumulusCappedTop("),
+                "the light by height in the cloud reads the same top the body is drawn to");
             assertEquals(1, cumulus.split("(?<![A-Za-z0-9_])ANVILS(?![A-Za-z0-9_])", -1).length - 1,
                 "a mood option, never a macro in the code");
         }
         for (String quality : java.util.List.of("1", "2")) {
             String low = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
-            assertFalse(low.contains("cumulusTropopause("), "no giants at Cloud Quality " + quality);
+            assertFalse(low.contains("cumulusTropopause(") || low.contains("cumulusCappedTop("),
+                "no giants at Cloud Quality " + quality);
             assertFalse(low.contains("CUMULUS_ANVILS"), "no giants at Cloud Quality " + quality);
         }
     }

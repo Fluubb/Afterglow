@@ -154,6 +154,12 @@ float cumulusTropopause()
     return 0.6 * (cumulusLayerTop() - cloudAltitude()) / 1.15;
 }
 
+// cumulus.glsl cumulusCappedTop() (CUMULUS_ANVILS)
+float cumulusCappedTop(float top, float giant)
+{
+    return lerp(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, frame.agCloudMix2.z));
+}
+
 // cumulus.glsl cumulusGiantHere (CUMULUS_DEEP_SHADE)
 static float cumulusGiantHere = 0.0;
 
@@ -165,8 +171,12 @@ float cumulusHeightIn(float3 worldPos)
     {
         cumulusGiantHere = cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster));
     }
-    return clamp((worldPos.y - cloudAltitude())
-        / cumulusTop(cumulusTowers(cluster), cluster.w, cumulusSize(cluster), worldPos.xz), 0.0, 1.0);
+    float top = cumulusTop(cumulusTowers(cluster), cluster.w, cumulusSize(cluster), worldPos.xz);
+    if (cumulusAnvils())
+    {
+        top = cumulusCappedTop(top, cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster)));
+    }
+    return clamp((worldPos.y - cloudAltitude()) / top, 0.0, 1.0);
 }
 
 // cumulus.glsl cumulusRegion()
@@ -436,7 +446,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float giant = towers * smoothstep(1.5, 3.0, size);
     if (cumulusAnvils())
     {
-        top = lerp(top, min(top, 1.06 * cumulusTropopause()), giant * step(0.0001, frame.agCloudMix2.z));
+        top = cumulusCappedTop(top, giant);
     }
     float h = (worldPos.y - cloudAltitude()) / top;
     if (cumulusGiants())
