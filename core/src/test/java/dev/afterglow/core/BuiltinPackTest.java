@@ -309,7 +309,7 @@ class BuiltinPackTest {
         assertTrue(cumulus.contains("agCloudMix"), "the four options as one uniform");
         assertTrue(cumulus.contains("agCloudMix2"), "how far near reaches and how big the far clouds grow");
         for (String macro : java.util.List.of("NEAR_CLOUDS", "FAR_CLOUDS", "CLOUD_DAY_CYCLE", "CLEAR_SUN", "NEAR_DISTANCE",
-            "GIANT_SIZE")) {
+            "GIANT_SIZE", "CLOUD_SHADOWS")) {
             assertEquals(1, cumulus.split(macro, -1).length - 1, macro + " is only defined, never used in the code");
         }
     }
