@@ -437,7 +437,16 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     device in a test: GLSL against Slang on llvmpipe (Mesa 25.2.8), every march case passing, `CloudGroundDeviceTest`
     too. The thunder case found one more regrouping: the small shapes' coordinate `q` in `cumulusBody` is now
     `precise` on both sides (`CUMULUS_PRECISE`; Mesa computed it differently in the two modules, q.y two float steps
-    off, and the wisps' fibre read the next 8-bit value). Not seen in the game. Rest of stage A not started.
+    off, and the wisps' fibre read the next 8-bit value). Not seen in the game.
+  - Stage A, the day's arc (`clusterDayArc`, `clusterEveningCollapse` in `lib/clouds/clusters.glsl`, applied in
+    `shadowcomp3.csh`; GLSL only, no Slang copy): six parts, dawn (-1000, near 0.1, no towers) and the morning's puffs
+    from 2000 (two game hours after sunrise); from dusk the near clusters that are not giants (`kind.b < 1.5`) lose
+    40 % of their height and gain up to 0.08 in width as `clusterEveningCollapse` (smoothstep 11000-13000 up, 22000-23500
+    down, so 0 across the wrap) x Cloud Day Cycle x near share. **Status:** covered by unit tests only
+    (`BuiltinPackTest.theMorningComesLateAndTheEveningFlattens`, source asserts; the keeper is not in the march cases);
+    seen in `rendersViews` pictures on llvmpipe at worldTime 1000, 3000 and 12500 (temporary edit, not kept): almost no
+    near cloud at 1000, puffs at 3000, dark sunset sky at 12500 where the flattening is hard to judge. Not seen in the
+    game or on a GPU; values untuned guesses.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and

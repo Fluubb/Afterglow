@@ -16,6 +16,8 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 - Cumulus in Afterglow Default sit lower at dawn and climb through the day (about 64 blocks by early afternoon),
   higher on hot dry days, lower in humid air and in rain. **Cloud Base Rise** (Cumulus settings) sets how far; 0 keeps
   one height all day.
+- Cumulus in Afterglow Default: no thermals at dawn, the morning's puffs come from two game hours after sunrise, and
+  near clouds flatten and spread toward evening (giants unchanged). **Cloud Day Cycle** 0 keeps the noon look all day.
 - Afterglow's keys (shader pack screen, reload, on/off) are in **Options > Controls**, under **Afterglow**, and can be
   rebound there. The old `menuKey`/`reloadKey`/`toggleKey` in `config/afterglow.json` now only set their defaults.
 - With Iris installed, Afterglow and Iris share Iris's keys: on OpenGL they control Iris, on Vulkan the same keys

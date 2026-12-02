@@ -103,17 +103,18 @@ float clusterNearShare(float dist) {
 // ticks; Cloud Day Cycle (agCloudMix.z) scales the whole arc, from none (the noon mix all day) to full.
 void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out float flatness, out float farSize,
                    out float nearTowers) {
-    // near, far, flat, far size; and the near tower share: morning, noon, afternoon, evening, night.
-    const vec4 PART[5] = vec4[5](vec4(1.5, 0.6, 0.6, 4.0), vec4(1.0, 1.0, 1.0, 6.0), vec4(0.35, 1.6, 1.0, 8.0),
-                                 vec4(0.25, 1.8, 1.0, 9.0), vec4(0.5, 0.6, 1.0, 4.0));
-    const float TOWERS[5] = float[5](0.3, 1.0, 1.0, 1.0, 0.5);
+    // near, far, flat, far size; and the near tower share: dawn, morning, noon, afternoon, evening, night. Dawn has no
+    // thermals yet (the air has not warmed: almost no near cloud); the morning's puffs start two game hours after sunrise.
+    const vec4 PART[6] = vec4[6](vec4(0.1, 0.5, 0.5, 3.0), vec4(1.3, 0.6, 0.6, 4.0), vec4(1.0, 1.0, 1.0, 6.0),
+                                 vec4(0.35, 1.6, 1.0, 8.0), vec4(0.25, 1.8, 1.0, 9.0), vec4(0.5, 0.6, 1.0, 4.0));
+    const float TOWERS[6] = float[6](0.0, 0.3, 1.0, 1.0, 1.0, 0.5);
     // When each part begins, on a clock that runs from -1500 (22500 the day before) so the morning is not cut by
     // the day's turn.
-    const float BEGINS[5] = float[5](-1000.0, 4500.0, 7000.0, 10500.0, 13500.0);
+    const float BEGINS[6] = float[6](-1000.0, 2000.0, 4500.0, 7000.0, 10500.0, 13500.0);
     float t = mod(ticks + 1500.0, 24000.0) - 1500.0;
-    vec4 v = PART[4];
-    float towers = TOWERS[4];
-    for (int i = 0; i < 5; i++) {
+    vec4 v = PART[5];
+    float towers = TOWERS[5];
+    for (int i = 0; i < 6; i++) {
         float w = smoothstep(BEGINS[i] - 500.0, BEGINS[i] + 500.0, t);
         v = mix(v, PART[i], w);
         towers = mix(towers, TOWERS[i], w);
@@ -127,6 +128,12 @@ void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out f
     flatness = v.z;
     farSize = v.w;
     nearTowers = mix(1.0, towers, agCloudMix.z);
+}
+
+// How far the evening has flattened the near clouds (0 by day, 1 from 13000 through the night, gone again by 23500, so
+// it is continuous across the day's turn): they spread and lose height as the air cools.
+float clusterEveningCollapse(float ticks) {
+    return smoothstep(11000.0, 13000.0, ticks) * (1.0 - smoothstep(22000.0, 23500.0, ticks));
 }
 
 // How many seconds until a point at rel from the player (xz, blocks), moving at velocity (blocks a second), comes

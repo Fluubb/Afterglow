@@ -321,6 +321,19 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theMorningComesLateAndTheEveningFlattens() throws Exception {
+        String keeper = clusterPassSource(Map.of("CLOUDS", "4"));
+        String arc = functionBody(keeper, "void clusterDayArc(");
+        assertTrue(arc.contains("vec4[6]") && arc.contains("float[6]"), "dawn is a part of its own");
+        assertTrue(arc.contains("vec4(0.1, 0.5, 0.5, 3.0)"), "no thermals at dawn");
+        assertTrue(arc.contains("2000.0"), "the morning's clouds start two game hours after sunrise");
+        assertTrue(functionBody(keeper, "void main(").contains("clusterEveningCollapse("), "applied to the living clusters");
+        String collapse = functionBody(keeper, "float clusterEveningCollapse(");
+        assertTrue(collapse.contains("smoothstep(11000.0, 13000.0") && collapse.contains("smoothstep(22000.0, 23500.0"),
+            "up by dusk, gone again before dawn, so 0 at the wrap");
+    }
+
+    @Test
     void cumulusKeepsItsClustersWhereImagesAllowIt() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
         String pass = clusterPassSource(Map.of("CLOUDS", "4"));

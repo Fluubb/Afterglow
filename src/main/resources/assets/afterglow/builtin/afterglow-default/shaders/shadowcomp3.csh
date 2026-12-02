@@ -55,6 +55,11 @@ void main() {
         // The size goes in weighted by the towers, so a read blended across cells can take the towers' own size
         // back out (clusterAt) instead of a size sloping away to the empty cells round it.
         drawn = vec4(kind.r, kind.g * grown.x, kind.r * kind.b, kind.a * grown.y);
+        // In the evening the near clouds that are not giants flatten and spread (Cloud Day Cycle).
+        float near = clusterNearShare(length(clusterCentre(cell) - cameraPosition.xz));
+        float c = clusterEveningCollapse(float(worldTime)) * agCloudMix.z * near * step(kind.b, 1.5);
+        drawn.a *= mix(1.0, 0.6, c);
+        drawn.g = min(drawn.g + 0.08 * c * grown.x, 1.0);
     }
     imageStore(cloud_cluster_now_img, window, drawn);
 }
