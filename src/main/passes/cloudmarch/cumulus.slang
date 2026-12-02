@@ -476,7 +476,8 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     spread *= lerp(1.0, 0.6, smoothstep(0.3, 0.8, h));
     float4 n = float4(0.5);
     bool read = false;
-    float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
+    // precise, as the GLSL's: no driver may regroup the rise and the sum.
+    precise float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
     float puff = 0.15 * max(frame.agWisps.y, 0.0) * (1.0 + 0.6 * giant);
     float puffReach = 1.05 * puff;
     float clutter = 0.0;

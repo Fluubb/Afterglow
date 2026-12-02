@@ -578,7 +578,10 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     vec4 n = vec4(0.5);
     bool read = false;
     // (A giant's small shapes rise through it at under half the pace: seen from far off, a big cloud barely stirs.)
-    vec3 q = (pb + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
+    // Precise: a driver free to regroup the rise and the sum (differently in the native copy) lands q a float step
+    // away, and a filtered read on the edge of a weight's rounding then gives the next 8-bit value (found by
+    // CloudMarchDeviceTest's half-medium-thunder-base, in the wisps' fibres).
+    CUMULUS_PRECISE vec3 q = (pb + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
     // Cloud Puffiness (agWisps.y) sets how far the bumps reach: 0.15 of the billows' range at 1, more on a giant. The
     // cellular noise seldom strays past 0.2 and 0.8, so all three together reach about 1.05 times that either way.
     float puff = 0.15 * max(agWisps.y, 0.0) * (1.0 + 0.6 * giant);

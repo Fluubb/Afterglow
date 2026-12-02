@@ -431,10 +431,13 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   - Stage A, the base (`agCloudBase`, Cloud Base Rise `CLOUD_BASE_RISE` 0–2, mood): blocks added in `cloudAltitude()`
     (GLSL under `CLOUDS == 4`, the Slang copy always), so the keeper, the march, mountain cloud and the GLSL clouds
     all follow: −16 at night and dawn, +48 from 8000 to 12000, × (1 + 0.5·agHot − 0.5·agHumid), −32 × rain; 0 at
-    Cloud Base Rise 0. **Status:** covered by unit tests only (`WeatherPlanTest`, `BuiltinPackTest`, `CloudFrameTest`).
-    On llvmpipe (Mesa 25.2.8) `CloudGroundDeviceTest` and 27 of 29 march cases pass with the base on; `half-medium-thunder`
-    (and its wisps2 twin) have one raw texel 1.8 % apart at frame 7, and `wispsFadeWithStepSize` finds a steeper
-    neighbour step at Wisps 2 in the moved field: open. Not seen in the game. Rest of stage A not started.
+    Cloud Base Rise 0. The older march cases (`CloudCases`) and `wispsFadeWithStepSize` run at Cloud Base Rise 0, so
+    they keep their meaning; `half-medium-noon-base` and `half-medium-thunder-base` run it at 1 (+29.7 and +4.1
+    blocks). **Status:** unit tests (`WeatherPlanTest`, `BuiltinPackTest`, `CloudFrameTest`); run on a software Vulkan
+    device in a test: GLSL against Slang on llvmpipe (Mesa 25.2.8), every march case passing, `CloudGroundDeviceTest`
+    too. The thunder case found one more regrouping: the small shapes' coordinate `q` in `cumulusBody` is now
+    `precise` on both sides (`CUMULUS_PRECISE`; Mesa computed it differently in the two modules, q.y two float steps
+    off, and the wisps' fibre read the next 8-bit value). Not seen in the game. Rest of stage A not started.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and
@@ -508,7 +511,8 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   GLSL's `cumulusTime() * 0.0004` (constant first), one float step off, and llvmpipe's 8-bit filter weight turned
   that into a 0.33 % distance (`half-medium-thunder`). In `cumulus.glsl` it is the macro `CUMULUS_PRECISE`, empty
   unless the program defines it (the fragment programs are GLSL 3.30; Afterglow's preprocessor has no `__VERSION__`):
-  only the test's reference `deferred1_a` does.
+  only the test's reference `deferred1_a` does. The small shapes' coordinate `q` in `cumulusBody` is precise the same
+  way (found with the cloud base on, `half-medium-thunder-base`).
   `cumulusField` reads `noisetex` by hand (`cumulusFieldNoise`: four texel reads blended in float), on both sides:
   llvmpipe returns a filtered read of an 8-bit texture rounded to 8 bits, and `cumulusRegion`'s blend magnified each
   1/255 step of the field into a vertical wall in the billows, seen as vertical streaks in the light of towers and

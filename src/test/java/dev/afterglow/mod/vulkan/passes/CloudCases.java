@@ -86,6 +86,9 @@ final class CloudCases {
             // Not read by the clouds; off so the test makes none of their large images.
             o.put("COLORED_LIGHT", "0");
             o.put("REFLECTIONS", "0");
+            // The cloud base through the day off (one height all day, as before it existed), so the cases keep their
+            // meaning; the base-on cases turn it on in more.
+            o.put("CLOUD_BASE_RISE", "0.0");
             o.putAll(more);
             return o;
         }
@@ -211,6 +214,11 @@ final class CloudCases {
         cases.add(Case.wisps("half-medium-rain-wisps2", 2, 2, 0f, 0f, 2f, 1f, ClusterField.MIXED));
         cases.add(Case.wisps("full-ultra-noon-wisps2", 3, 4, 1f, 0f, 2f, 0f, ClusterField.MIXED));
         cases.add(Case.wisps("full-ultra-giants-wisps2", 3, 4, 0f, 0f, 2f, 0f, ClusterField.GIANTS));
+        // The cloud base through the day (agCloudBase) on: at noon (+29.7 blocks) and in a storm (rain 0.8: +4.1).
+        cases.add(new Case("half-medium-noon-base", 2, 2, 1f, 0f, 6000, 12000, true, ClusterField.MIXED, START.y, 1f,
+            0f, Map.of("CLOUD_BASE_RISE", "1.0")));
+        cases.add(new Case("half-medium-thunder-base", 2, 2, 0f, 0.8f, 6000, 12000, true, ClusterField.MIXED, START.y,
+            1f, 0f, Map.of("CLOUD_BASE_RISE", "1.0")));
         // The day's weather on the sky's colour (agSkyWeather): overcast greys it and its haze turns it milky.
         cases.add(Case.weather("half-medium-overcast", 7));
         return cases;
