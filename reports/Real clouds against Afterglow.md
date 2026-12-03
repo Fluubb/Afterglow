@@ -352,6 +352,13 @@ This avoids a Slang copy and works with every cloud style. The deck then does no
 - GPU cost is neutral or lower if fine bumps are culled on giants.
 - Tune by eye after A1.
 
+*Sizing and fluffiness check (2026-12-03, unfinished; estimates from the code plus measurements on llvmpipe):*
+- **Scale amplitudes are inverted on giants.** The clouds are level sets of a noise sum, so an outline dimension D implies amplitude ∝ size^H with H = 2 − D (Cb D 1.18 → H 0.82; cumulus 1.35 → H 0.65). The noise's spread is about 0.13 and the cellular octaves' about 0.15, so on a giant the estimated spreads per scale are: mass (16 billows) 0.052, lobes (8) 0.026, columns (4) 0.033, billows (1) 0.020, bumps (½, ¼, ⅛) 0.072, 0.036, 0.018 (puff 0.15 × 1.6). For Cb the half-billow bumps should be about 0.003 against the mass's 0.052: here they are about 24× too strong, stronger than the mass itself. That is the foam. **On puffs it is the other way:** billows 0.13 against bumps 0.045, 0.023, 0.011, where H 0.65 expects 0.083, 0.053, 0.034, so puffs are smoother than real cumulus at small scales.
+- **A giant's large shapes are averaged into low contrast:** body = 0.4 mass + 0.2 lobes + 0.25 column + 0.15 billows has a spread of about 0.53 of one noise's, so the cover decides almost all of the fill.
+- **Measured fill of the lone giant fixture** (Anvils 0, 40-block grid): at most 53 of its 1,199 footprint points are cloud at any height, none above 0.55 of the tropopause. Instrumented (temporary, not kept): at 280 blocks up, base median 0.47 (p90 0.56), threshold median 0.63, because cover is 0.39, not the 0.58 the code gives at Cloud Coverage 1: the test's game day has a low-coverage weather type (`agAirMix.y` = coverage × `wxCoverSky`, about 0.35 here). **Not yet measured:** the fill with Weather Variety 0 and under Building/Unsettled (the run was stopped). Giants are born in any weather, so a giant on a clear day draws as near-empty foam; whether a giant's cover should follow the day's coverage is an open question.
+- **Puff spacing not yet measured.** The billow noise repeats every 8 billows (640 blocks at Cumulus Size 1), its cells are one billow (80 blocks); real shallow cumulus sit about 2.8× the boundary layer's depth apart (about 350 blocks for a base some 125 blocks above the ground), so puffs are likely 2–4× too closely packed (expectation, from the spec's sources).
+- Next: finish those two measurements, then a design note for C3 (amplitudes by H, the giant's cover kept up whatever the day's coverage, wider giants).
+
 #### Medium priority
 
 **C4. Turn the anvil the right way up, and taper it.**
