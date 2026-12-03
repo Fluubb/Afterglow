@@ -477,8 +477,12 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     bit for bit without an anvil, the leap stops at it, nothing at Cloud Quality 1 and 2); the Slang anvil run on llvmpipe
     (Mesa 25.2.8) in `CloudMarchDeviceTest.anvilsSpreadDownwindOfTallGiants` (fixture `src/passfixtures/anvils.slang`,
     a lone giant: at most 0.5, its middle 0.31 cells downwind of the giant, none outside its slab or at Anvils 0, nothing
-    over the capped heads; flipping the upwind read's sign fails it). GLSL against Slang (`anvils-high`,
-    `anvils-thunder`): pending. Not seen in pictures, in the game or on a GPU; GPU cost not measured; values untuned.
+    over the capped heads; flipping the upwind read's sign fails it). Run on a software Vulkan device in a test: GLSL
+    against Slang on llvmpipe, `anvils-high` and `anvils-thunder` with the other cases, all passing (46 tests, 1
+    skipped: `rendersViews`). Looked at in `rendersViews` pictures on llvmpipe (`weather-5-building`, Anvils 1 against
+    a temporary build at 0): a pale flat sheet over the left bank's head, nothing else changed much; its lower edge
+    reads hard and its upper edge ragged (a real anvil is the other way round: a flat smooth top, a ragged base). Not
+    seen in the game or on a GPU; GPU cost not measured; values untuned guesses.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and
