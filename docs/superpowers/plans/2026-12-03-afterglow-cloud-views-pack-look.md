@@ -53,12 +53,12 @@ the test meters that image with `ExposurePass` fed by `PassFrame.write` (as `Pas
   `color = finishColor(color, exposure, adapted, texcoord)`, the 2.2 power and the dither)
 - Test: `core/src/test/java/dev/afterglow/core/BuiltinPackTest.java`
 
-- [ ] **Step 1: Failing test** `theFinishIsSharedWithTheTests`: the compiled `final` source contains
+- [x] **Step 1: Failing test** `theFinishIsSharedWithTheTests`: the compiled `final` source contains
   `vec3 finishColor(` and its `main` calls `finishColor(`; `soft(`, `agx(`, `neutral(` are defined once.
-- [ ] **Step 2:** `./gradlew :core:test --tests '*theFinishIsSharedWithTheTests'` → FAIL.
-- [ ] **Step 3:** Move the code (cut and paste; `#version 120` stays in `final.fsh`; the lib has no `#version`).
-- [ ] **Step 4:** `./gradlew :core:test` → PASS (every program compiles in every dimension).
-- [ ] **Step 5:** Commit "Pack: final's colour work in lib/finish.glsl, unchanged (unit tests)".
+- [x] **Step 2:** `./gradlew :core:test --tests '*theFinishIsSharedWithTheTests'` → FAIL.
+- [x] **Step 3:** Move the code (cut and paste; `#version 120` stays in `final.fsh`; the lib has no `#version`).
+- [x] **Step 4:** `./gradlew :core:test` → PASS (every program compiles in every dimension).
+- [x] **Step 5:** Commit "Pack: final's colour work in lib/finish.glsl, unchanged (unit tests)".
 
 ### Task 2: the pack-look picture
 
@@ -83,16 +83,16 @@ the test meters that image with `ExposurePass` fed by `PassFrame.write` (as `Pas
 - `CloudCases.Run`: `PackComputeReference.Program compose, finish` (null unless made by `look`).
 - `CloudMarchDeviceTest.PackLook.render(Run run) -> Look(float[] linear, float exposure, float adapted, float[] shown)`.
 
-- [ ] **Step 1: Failing test** `packLookShowsTheSkyBehindTheClouds`: a 96x54 sky view, pitch 20, `MIXED` field,
+- [x] **Step 1: Failing test** `packLookShowsTheSkyBehindTheClouds`: a 96x54 sky view, pitch 20, `MIXED` field,
   worldTime 6000, 4 frames; `look.linear` all finite and ≥ 0; at least one pixel with alpha 0 and one with alpha > 0.5;
   every alpha-0 pixel above the horizon has b > r and b > 0.01 (a blue noon sky, not black); `look.exposure` > 0;
   `look.shown` all in [0, 1].
-- [ ] **Step 2:** run it → FAIL (no `Run.look`).
-- [ ] **Step 3:** Implement the programs, `TestPacks`, `Run.look`, `PackLook` (meter: `ExposurePass` via
+- [x] **Step 2:** run it → FAIL (no `Run.look`).
+- [x] **Step 3:** Implement the programs, `TestPacks`, `Run.look`, `PackLook` (meter: `ExposurePass` via
   `SpirvPasses.create` with request `exposure` → `exposure_img` and `DIMENSION 0`, frame block from
   `PassFrame.write(state, w, h, custom, pack.customUniforms().slots())`, one dispatch over `cloud_look_img`).
-- [ ] **Step 4:** run it → PASS; then the whole `CloudMarchDeviceTest` → PASS (other cases untouched).
-- [ ] **Step 5:** Commit "Cloud views: NAME-pack.png, the clouds over the pack's sky with its exposure and final curve
+- [x] **Step 4:** run it → PASS; then the whole `CloudMarchDeviceTest` → PASS (other cases untouched).
+- [x] **Step 5:** Commit "Cloud views: NAME-pack.png, the clouds over the pack's sky with its exposure and final curve
   (llvmpipe)".
 
 ### Task 3: views the report asked for (A2, the cheap part)
@@ -102,8 +102,8 @@ the test meters that image with `ExposurePass` fed by `PassFrame.write` (as `Pas
 - Add: `rain-fair` (`weather-2-fair` with rain 1: Case rain), `thunder-giants` (`giants-ground` with thunder 1),
   `quality-1`…`quality-4` (`puffs-ground` at each Cloud Quality), `fair-dawn` (worldTime 23500), `fair-sunset`
   (12500), `fair-noon-up` (pitch 60) over the keeper. `CloudView` gains `rain` and `thunder` (0 for existing views).
-- [ ] **Step 1:** add them; run `AFTERGLOW_CLOUD_VIEWS_ONLY=<new names>` → pictures written.
-- [ ] **Step 2:** Commit "Cloud views: rain, thunder, every Cloud Quality, dawn and sunset".
+- [x] **Step 1:** add them; run `AFTERGLOW_CLOUD_VIEWS_ONLY=<new names>` → pictures written.
+- [x] **Step 2:** Commit "Cloud views: rain, thunder, every Cloud Quality, dawn and sunset".
 
 Out of scope here (each needs its own plan): the keeper's day time-lapse with measured near cover per hour (needs a
 keeper run over thousands of frames), Blocky and Soft views (not marched: their clouds come from `cloudsTo` in the
@@ -111,15 +111,30 @@ compose program, which Task 2 could call once the reference run skips the march 
 
 ### Task 4: look, and write down what was seen
 
-- [ ] **Step 1:** Render all views; open the `-pack.png` of puffs-ground, weather-2-fair, weather-7-overcast,
+- [x] **Step 1:** Render all views; open the `-pack.png` of puffs-ground, weather-2-fair, weather-7-overcast,
   giants-ground, fair-sunset next to their `-glsl.png`.
-- [ ] **Step 2:** In the report's A1 and in this plan's Progress: does C1's "bases darker than the sky" hold under the
+- [x] **Step 2:** In the report's A1 and in this plan's Progress: does C1's "bases darker than the sky" hold under the
   pack's sky, exposure and curve? Which B artefacts remain?
-- [ ] **Step 3:** CLAUDE.md: the pack-look pictures in "Cloud views"; Layout lists `reports/` and `research_notes/`;
+- [x] **Step 3:** CLAUDE.md: the pack-look pictures in "Cloud views"; Layout lists `reports/` and `research_notes/`;
   a "Release gates" list gathering the open GPU/game checks. The realism plan gets a Progress section pointing at
   CLAUDE.md's status lines.
-- [ ] **Step 4:** Commit.
+- [x] **Step 4:** Commit.
 
 ## Progress
 
 (Append per task: commit, what was verified and how.)
+
+- Task 1, `ede518e`: `lib/finish.glsl`. `theFinishIsSharedWithTheTests` failed on the old code and passes; `:core:test`
+  911 tests pass. Text-only move; `final` not run on any device.
+- Task 2, `90fa074`: `NAME-pack.png`. `packLookShowsTheSkyBehindTheClouds` on Mesa 25.2.8 llvmpipe; a mutation
+  dropping the sky colour fails it (its first threshold, blue > 0.01, let that mutation through: the high cloud alone
+  gives 0.09, so it is 0.15). The test task did not list `src/passfixtures/cloudlook` as an input and reused stale
+  results until it did. `./gradlew check` with spirv-val: 72 device tests (1 skipped), 911 core tests, all pass.
+- Task 3, `61901a0`: nine new views, rendered.
+- Task 4: every view rendered (38 views, each in the pack's look too; well over ten minutes on llvmpipe). Findings written into the
+  report under A1: fair-day bases are within the real lit:shade range in the pack's look (about 2.7:1, shade slightly
+  brighter than the sky); towers and dense cover overhead remain too dark (about 5:1); the straight lines near giants
+  (B1) are in the clouds; Overcast still lacks a deck. Two things seen, not chased: under thunder (thunder-giants) the
+  giants four to six kilometres off all but vanish into grey, and the sun disc reads as a hard-edged square
+  (fair-noon-up), which may be the game's square sun on purpose.
+- Seen on a software Vulkan device only. Not done: the game on a GPU; the keeper's day time-lapse; Blocky and Soft.

@@ -32,6 +32,8 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
   cloud passes. It depends on no game class, so `src/test/.../NativePassesDeviceTest` runs it on any Vulkan device.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — design specs and implementation plans per slice.
   Start with `2026-10-10-afterglow-slice1-design.md`.
+- `reports/` — written assessments (`Real clouds against Afterglow.md`: real clouds against the built-in pack's, with
+  a prioritised list of improvements). `research_notes/` — the notes and view pictures behind them.
 - `launch.command` — macOS/zsh helper: downloads a known-good mod stack (Fabric API, Sodium 0.9.2, Iris 1.11.7,
   Sodium Extra, Reese's Sodium Options, Lithium, FerriteCore, ImmediatelyFast, EntityCulling) into `run/mods/`,
   writes a Fabric loader override for sodium-extra, then `./gradlew runClient`.
@@ -84,7 +86,26 @@ in `CloudMarchDeviceTest.CloudView.all()`: frames of sky only, over the syntheti
 camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those. `weather-0-off` … `weather-8-unsettled` lock each
 weather type (Variety Mild; 0 is Variety off) at 15:00 over the clusters the pack's own keeper (`shadowcomp3`) seeds
 (`ClusterField.KEEPER`: run before each frame, so Near/Far Clouds and Tower Amount count); the plain sky behind does
-not show the type's sky colour.
+not show the type's sky colour. **Judge looks from `NAME-pack.png`, not `-glsl`/`-native`:** it is the GLSL history over
+the pack's own sky (sky colour, sun disc, stars, high cloud, far surface, as `gbuffers_skybasic` and `deferred2` draw
+them; `src/passfixtures/cloudlook/deferred2_a.csh`), metered once by the real exposure pass (`PassFrame.write`, as the
+game fills it) and finished by the pack's `lib/finish.glsl` (`deferred2_b.csh`), which `final.fsh` calls too. Left
+out: bloom and the composites between `deferred2` and `final` (volumetric light). The `-glsl`/`-native` pictures lay
+the clouds over a fixed slate colour with `1 − exp(−1.5v)`: fine for comparing the two builds, misleading for
+brightness and colour (bases read near-black navy there and blue-grey here). `packLookShowsTheSkyBehindTheClouds`
+checks the plumbing. Also: `rain-fair`, `thunder-giants`, `fair-dawn`, `fair-sunset`, `fair-noon-up`, `quality-1`…`4`.
+
+## Release gates
+
+Open checks that only a GPU or the game can close, gathered from the status notes below; each stays open until done
+and its note says so:
+- GPU time of the native cloud march at each Cloud Quality, against the old GLSL; driver compile time and GPU time of
+  its `exact` (`-O0`) builds; GPU cost of cloud shadows, anvils, wisps, high cloud.
+- Anything of Cumulus, dynamic weather, underwater styles, the QOL keys/hints/F3/safe start with Iris, on a GPU or in
+  the game (most is seen on llvmpipe or in unit tests only).
+- The weather spec's in-game checks ("How we'll know it works"), including its frame-time budget.
+- Which cloud style the quality profiles select: no profile picks Cumulus today (`profile.*` in `shaders.properties`),
+  so the realism work reaches only players who choose it.
 
 ## Conventions
 

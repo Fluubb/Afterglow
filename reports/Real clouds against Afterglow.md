@@ -244,6 +244,13 @@ The cost notes use the project's rule: anything in `lib/sky.glsl`, `lib/fog.glsl
 - **Payoff.** It enables everything else.
 - **Cost.** Test code only, plus a GPU session.
 
+*Done in part (2026-12-03, llvmpipe only).* `rendersViews` now also writes `NAME-pack.png`: the clouds over the pack's own sky (with high cloud and the sun), metered by the real exposure pass and finished by the pack's own `final` code (bloom and the composites left out). See `docs/superpowers/plans/2026-12-03-afterglow-cloud-views-pack-look.md`. It changes some findings below:
+- **Bases on fair days are not too dark in the pack's look.** weather-2-fair measures lit:shade about 2.7 and shade/sky about 1.2 (target 1.5–3, base brighter than the sky). Under the slate backdrop the same frame measured 6.4. The near-black navy came from the test's backdrop and curve.
+- **Thick clouds still are.** weather-5-building's towers measure lit:shade about 5 with their shade at 0.6 of the sky; the dense synthetic field overhead (puffs-ground) about 5 and 0.25. C1 narrows to deep shade on towers and thick decks.
+- **The weather types are more distinct than "about three looks":** High Fluff's streaks, Hazy's milk and Grey Sheet's pale sky show once the sky is drawn. Overcast still shows blue sky with scattered cumulus: C2 stands.
+- **B1's straight lines remain** in giants-y400 and giant-side-fog0, in the bare history as well, so they are in the clouds, not the backdrop. Giants still read as foam (C3 stands).
+- Measured on 8-bit pictures (display values turned back to linear with a 2.2 power) over hand-picked boxes, so treat the figures as rough. The GPU look in the game is still not done.
+
 **A2. Render what the views cannot show today.**
 - **What to change.** Add views for high cloud (draw `highCloud(viewDir)` behind the march in the test), Blocky and Soft, rain and thunder, Low/Medium/Ultra quality, and a time-lapse of the keeper over a game day. The time-lapse would measure the *visible* near cover per hour, which the birth-time arc does not give directly.
 - **Cost.** Test code. Runs are long on llvmpipe (about 10 min for 29 views).
@@ -287,7 +294,7 @@ These appear identically in the GLSL and Slang pictures, so they come from share
 - Replace the 0.015 ground bounce with an albedo-coloured bounce of about 0.1–0.2 × sun × sun elevation.
 - Keep storms dark by tying the extra fill to thickness and rain. Schneider's model also darkens rain clouds deliberately.
 
-*Why:* In P1 the base is about 1.5× darker than the lit top and brighter than the sky beside it, and in P2 the ratio is about 2.2×. In P4, a backlit tower, it reaches about 9×. Today's noon undersides are darker than the sky.
+*Why:* In P1 the base is about 1.5× darker than the lit top and brighter than the sky beside it, and in P2 the ratio is about 2.2×. In P4, a backlit tower, it reaches about 9×. Today's noon undersides are darker than the sky. *(2026-12-03: in the pack's own look that holds for thick towers and dense overhead cover only; fair-day bases measure about 2.7:1 and slightly brighter than the sky. See A1.)*
 
 *Payoff:* Very high. It affects every Cumulus view, by day and at twilight.
 

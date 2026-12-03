@@ -381,3 +381,17 @@ three player-facing changes and their options. Then:
 ```bash
 git add -A && git commit -m "Cumulus: anvils spread downwind of the giants that reach the tropopause (GLSL against Slang on llvmpipe; views on llvmpipe only)"
 ```
+
+## Progress
+
+Built; the checkboxes above were not ticked as it went. What was verified and how is in CLAUDE.md's Cumulus status
+lines (stages A, B, C) and in each commit message.
+
+- Task 1 (base rise): `8b57a8a`, `3be281a`. Task 2 (late morning, evening collapse): `4123358`.
+- Task 3 (Cloud Shadows option): `c6aa93c`. Task 4 (cloud shadows): `9f8498b`, `6bab82a`.
+- Task 5 (tropopause cap): `8603711`, `5333498`. Task 6 (anvil slab): `8de5f9d`, `f5f629a`.
+- Known afterwards: the anvil's edges are the wrong way round (hard lower edge, ragged top; a real anvil is flat on top
+  and ragged below), and it ships on by default (`ANVILS 1`). `reports/Real clouds against Afterglow.md` lists it as
+  C4 and as a suspect in the straight-line artefacts (B1).
+- Next: `docs/superpowers/plans/2026-12-03-afterglow-cloud-views-pack-look.md` (pictures in the pack's own look before
+  any tuning).
