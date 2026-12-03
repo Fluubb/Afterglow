@@ -538,6 +538,122 @@ class CloudMarchDeviceTest {
         }
     }
 
+    /** The anvils fixture (src/passfixtures/anvils.slang): the native march's Cumulus at a grid about a giant. */
+    static final PassAssets ANVIL_DENSITY = path -> {
+        if (path.equals("index.json")) {
+            return "{\"anvils.density\": [\"\"]}".getBytes();
+        }
+        Path file = FIXTURES.resolve(path);
+        return Files.isRegularFile(file) ? Files.readAllBytes(file) : null;
+    };
+
+    /**
+     * The anvils fixture's grid about the giant three cells ahead of the camera (as in ClusterField.GIANTS: along the wind
+     * from 1.5 cells upwind of it to 2.5 downwind, a cell either side), at height times the tropopause, with Anvils
+     * set to anvils: the march's density there, or with only the anvil alone (cumulusAnvil).
+     */
+    static float[] anvilDensities(CloudCases.Run run, PassImage out, float anvils, float height, boolean only)
+            throws Exception {
+        return anvilDensities(run, out, anvils, height, only ? 1f : 0f);
+    }
+
+    /** As above, with what 2: how much of a giant the cluster map puts at each point (where the giant stands). */
+    static float[] anvilDensities(CloudCases.Run run, PassImage out, float anvils, float height, float what)
+            throws Exception {
+        try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), ANVIL_DENSITY, List.of(), null, null);
+             PassPipeline pipeline = host.pipeline("anvils", "density", Map.of("QUALITY", run.c.quality()), "");
+             PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
+                 true)) {
+            float[] custom = run.pack.customUniforms().evaluate(run.state);
+            custom[run.pack.customUniforms().slots().get("agCloudMix2") * 4 + 2] = anvils;
+            CloudFrame.write(block.mapped(), run.state, run.view.width(), run.view.height(), custom,
+                run.pack.customUniforms().slots());
+            block.flush();
+            long linear = host.linearSampler();
+            ByteBuffer push = ByteBuffer.allocateDirect(20).order(ByteOrder.nativeOrder()).putFloat(3f).putFloat(0f)
+                .putFloat(height).putFloat(20f).putFloat(what).flip();
+            vulkan.run(commands -> {
+                pipeline.bind(commands, block.buffer(), Map.of(
+                    "densities", new Descriptor.Storage(out.view()),
+                    "noise2d", new Descriptor.Sampled(run.noise.view(), vulkan.repeatSampler()),
+                    "noise3d", new Descriptor.Sampled(run.images.get("cloud_noise_img").view(), linear),
+                    "ground", new Descriptor.Sampled(run.images.get("cloud_smooth_img").view(), linear),
+                    "held", new Descriptor.Sampled(run.images.get("cloud_held_img").view(), linear),
+                    "clusters", new Descriptor.Sampled(run.images.get("cloud_cluster_now_img").view(), linear)));
+                pipeline.push(commands, push);
+                pipeline.dispatch(commands, GRID_WIDTH, GRID_HEIGHT);
+                SpirvPasses.barrier(commands);
+            });
+        }
+        ByteBuffer bytes = vulkan.download(out, 4);
+        float[] values = new float[GRID_WIDTH * GRID_HEIGHT];
+        bytes.asFloatBuffer().get(values);
+        return values;
+    }
+
+    /** Where along the wind the grid's points lie on average, weighted by values, in cluster cells from the giant's. */
+    static float alongCentre(float[] values) {
+        double sum = 0;
+        double weighted = 0;
+        for (int i = 0; i < values.length; i++) {
+            // The grid's x runs along the wind from 1.5 cells upwind of the giant's cell to 2.5 downwind.
+            sum += values[i];
+            weighted += values[i] * (-1.5 + 4.0 * (i % GRID_WIDTH + 0.5) / GRID_WIDTH);
+        }
+        return (float) (weighted / sum);
+    }
+
+    /**
+     * Anvils: a slab at 0.97 of the tropopause spreads downwind of a giant that reaches it (one giant alone in the sky,
+     * ClusterField.LONE_GIANT), at most half as dense as the body, and nothing over the capped heads; out of its slab
+     * Anvils changes nothing but the cap; at Anvils 0 there is none. (That GLSL and Slang agree on it is left to the
+     * march cases, anvils-high and anvils-thunder.)
+     */
+    @Test
+    void anvilsSpreadDownwindOfTallGiants() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("anvils-density", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of());
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                float[] anvil = anvilDensities(run, out, 1f, 0.97f, true);
+                float[] on = anvilDensities(run, out, 1f, 0.97f, false);
+                float[] off = anvilDensities(run, out, 0f, 0.97f, false);
+                int seen = 0;
+                int more = 0;
+                for (int i = 0; i < anvil.length; i++) {
+                    assertTrue(anvil[i] >= 0f && anvil[i] <= 0.5f, "the anvil is at most half dense: " + anvil[i]);
+                    assertTrue(on[i] >= anvil[i] - 1e-6f, "the density holds the anvil: " + on[i] + " < " + anvil[i]);
+                    seen += anvil[i] > 0.05f ? 1 : 0;
+                    more += on[i] > off[i] + 0.05f ? 1 : 0;
+                }
+                assertTrue(seen > 200, "an anvil about the giant (" + seen + " points over 0.05)");
+                assertTrue(more > 200, "Anvils 1 adds cloud where Anvils 0 had less (" + more + " points)");
+                // It lies downwind of the giant: its middle well past the middle of the giant in the cluster map.
+                float body = alongCentre(anvilDensities(run, out, 1f, 0.97f, 2f));
+                float spread = alongCentre(anvil);
+                assertTrue(spread > body + 0.25f, "the anvil's middle (" + spread + " cells) lies downwind of the giant's ("
+                    + body + ")");
+                for (float v : anvilDensities(run, out, 0f, 0.97f, true)) {
+                    assertEquals(0f, v, "no anvil at Anvils 0");
+                }
+                for (float height : new float[] {0.85f, 1.1f, 1.2f}) {
+                    for (float v : anvilDensities(run, out, 1f, height, true)) {
+                        assertEquals(0f, v, "no anvil outside its slab, at " + height + " of the tropopause");
+                    }
+                }
+                for (float v : anvilDensities(run, out, 2f, 1.1f, false)) {
+                    assertEquals(0f, v, "nothing over the capped heads, at 1.1 of the tropopause");
+                }
+                // Out of the slab Anvils 2 is Anvils 1: only the cap (the same at any Anvils above 0) changes the body.
+                assertSameDensities("Anvils 2 against 1 at 0.3 of the tropopause",
+                    anvilDensities(run, out, 1f, 0.3f, false), anvilDensities(run, out, 2f, 0.3f, false));
+            }
+        }
+    }
+
     @Test
     void historyRestartsWhenImagesAreRemade() throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");

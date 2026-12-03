@@ -33,7 +33,7 @@
 #define CUMULUS_DEEP_SHADE
 #endif
 // Anvils: the tallest giants stop at a tropopause (cumulusTropopause), as storm clouds stop where the air above
-// stops rising.
+// stops rising, and spread a thin slab of ice downwind there (cumulusAnvilAmount).
 #ifdef CUMULUS_GIANTS
 #define CUMULUS_ANVILS
 #endif
@@ -474,6 +474,63 @@ float cumulusShelfBillows = -1.0;
 float cumulusShelfFieldZ = 0.0;
 #endif
 
+#ifdef CUMULUS_ANVILS
+// How far downwind of its giant an anvil reaches, in cluster cells (a cell is 1,280 blocks at Cumulus Size 1).
+const float CUMULUS_ANVIL_REACH = 0.9;
+
+// The field (cumulusField) at the point cumulusBody last read, for the anvil (cumulusCloud).
+vec3 cumulusFieldHere = vec3(0.0);
+
+// How much of an anvil's slab a height above the base is in: 1 at 0.97 of the tropopause, nothing 0.05 of it above
+// or below, so the slab is a tenth of the tropopause deep and lies under the capped heads' tops (1.06).
+float cumulusAnvilBand(float above) {
+    float tropo = cumulusTropopause();
+    return 1.0 - smoothstep(0.0, 1.0, abs(above - 0.97 * tropo) / (0.05 * tropo));
+}
+
+// How much anvil can be at a point, 0 to 1, before its streaks (cumulusAnvil): where a giant upwind of it, within
+// CUMULUS_ANVIL_REACH, has grown to the tropopause (as a storm's top spreads out where the air above stops rising and
+// the wind aloft carries the ice downwind), thinning with the reach. field is cumulusField at the point. Outside the
+// slab, and at Anvils 0, nothing and no reads of the cluster map; inside it, three.
+float cumulusAnvilAmount(vec3 worldPos, vec3 field) {
+    if (agCloudMix2.z <= 0.0) {
+        return 0.0;
+    }
+    float band = cumulusAnvilBand(worldPos.y - cloudAltitude());
+    if (band <= 0.0) {
+        return 0.0;
+    }
+    float tropo = cumulusTropopause();
+    vec2 upwind = -normalize(clusterVelocity() + vec2(1e-4, 0.0));
+    float amount = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float s = 0.5 * CUMULUS_ANVIL_REACH * float(i);
+        vec4 from = clusterAt(worldPos.xz + upwind * s * clusterCell(), field);
+        float towers = cumulusTowers(from);
+        float size = cumulusSize(from);
+        // A giant, cloudy, whose top (at its middling height) would pass the tropopause.
+        float tall = smoothstep(0.95, 1.05, cumulusTopFrom(towers, from.w, size, 0.5) / tropo);
+        float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.15, -0.05, from.y);
+        amount = max(amount, giant * tall * (1.0 - 0.6 * s / CUMULUS_ANVIL_REACH));
+    }
+    return band * amount;
+}
+
+// The anvil's cloud where there is this much of it (cumulusAnvilAmount), 0 to 0.5: at most half as dense as the body,
+// denser with Anvils (agCloudMix2.z) and in thunder, and streaked along the wind by the wisps' fibres (it is ice),
+// read at a tower's size so they still show on the far giants, and giving way to their average as the reads spread.
+float cumulusAnvil(vec3 worldPos, vec3 field, float amount, float stepSize) {
+    if (amount <= 0.0) {
+        return 0.0;
+    }
+    float scale = 4.0 * cumulusFeature();
+    CUMULUS_PRECISE vec3 q = (worldPos + vec3(cloudWind().x, 0.0, cloudWind().y)) / scale;
+    float fibre = mix(cumulusFibre(q, cumulusRegion(field.z)), 0.5, smoothstep(0.25, 0.5, stepSize / scale));
+    float streaks = mix(0.6, 1.0, smoothstep(0.35, 0.65, fibre));
+    return clamp(0.5 * amount * streaks * agCloudMix2.z * (1.0 + thunderStrength), 0.0, 0.5);
+}
+#endif
+
 // Whether there can be no cloud at a point: above the top of the cloud there or below its base, or in air so clear
 // that no billow becomes cloud (the gaps between clusters). The march leaps through such air (CLOUD_EMPTY). Where
 // a shelf can be there is cloud to meet.
@@ -484,6 +541,11 @@ bool cumulusEmpty(vec3 worldPos) {
     if (cumulusShelfAt(worldPos, field, cluster) > 0.0) {
         return false;
     }
+#ifdef CUMULUS_ANVILS
+    if (cumulusAnvilAmount(worldPos, field) > 0.0) {
+        return false;
+    }
+#endif
 #else
     vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
 #endif
@@ -520,6 +582,9 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     cumulusShelfHere = cumulusShelfAt(worldPos, field, cluster);
     cumulusShelfBillows = -1.0;
     cumulusShelfFieldZ = field.z;
+#endif
+#ifdef CUMULUS_ANVILS
+    cumulusFieldHere = field;
 #endif
     if (h < 0.0 || h > 1.0) {
         return 0.0;
@@ -721,31 +786,37 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
 }
 
 // How much cloud there is at a point of the world (as cumulusBody, which see): the cloud's body and, across some of
-// the giants, their shelves. A shelf reaches out past its giant, where the body has read no billows: there they are
-// read here, at the point the body would read them, so the shelf is torn by one pattern inside the cloud and out.
+// the giants, their shelves, and the anvils of those that reach the tropopause. A shelf reaches out past its giant,
+// where the body has read no billows: there they are read here, at the point the body would read them, so the shelf
+// is torn by one pattern inside the cloud and out.
 float cumulusCloud(vec3 worldPos, float detail, float stepSize, float wisps) {
     float body = cumulusBody(worldPos, detail, stepSize, wisps);
 #ifdef CUMULUS_SHELVES
     float amount = cumulusShelfHere;
-    if (amount <= 0.0) {
-        return body;
+    if (amount > 0.0) {
+        float billows = cumulusShelfBillows;
+        if (billows < 0.0) {
+            float feature = cumulusFeature();
+            vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
+            p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (worldPos.y - cloudAltitude());
+            CUMULUS_PRECISE vec2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
+            vec2 warp = texture2D(noisetex, warpAt).rg - 0.5;
+            p.xz += warp * 30.0;
+            billows = mix(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
+                          smoothstep(0.25, 0.5, stepSize / feature));
+        }
+        float shelf = cumulusShelf(amount, billows, stepSize);
+        body = 1.0 - (1.0 - body) * (1.0 - shelf);
     }
-    float billows = cumulusShelfBillows;
-    if (billows < 0.0) {
-        float feature = cumulusFeature();
-        vec3 p = worldPos + vec3(cloudWind().x, 0.0, cloudWind().y);
-        p.xz += normalize(cloudWind() + vec2(1e-4, 0.0)) * 0.3 * agClouds.y * (worldPos.y - cloudAltitude());
-        CUMULUS_PRECISE vec2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
-        vec2 warp = texture2D(noisetex, warpAt).rg - 0.5;
-        p.xz += warp * 30.0;
-        billows = mix(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
-                      smoothstep(0.25, 0.5, stepSize / feature));
-    }
-    float shelf = cumulusShelf(amount, billows, stepSize);
-    return 1.0 - (1.0 - body) * (1.0 - shelf);
-#else
-    return body;
 #endif
+#ifdef CUMULUS_ANVILS
+    // The anvil, laid over as the shelves are (at Anvils 0 there is none, and the body is left bit for bit).
+    float anvil = cumulusAnvil(worldPos, cumulusFieldHere, cumulusAnvilAmount(worldPos, cumulusFieldHere), stepSize);
+    if (anvil > 0.0) {
+        body = 1.0 - (1.0 - body) * (1.0 - anvil);
+    }
+#endif
+    return body;
 }
 
 // The density the march's reads see: with the Wisps option's wisps (agWisps.x) where they have detail.

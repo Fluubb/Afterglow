@@ -464,6 +464,21 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     wooded cliff top continuing onto the water beside it, no seam at the shore. Not checked: that the patch lines up
     with the cloud overhead, drifting with the wind, low sun. Not seen on a GPU; GPU cost not measured (a field, cluster,
     warp and one or two billow reads per sunlit pixel).
+  - Stage C, anvils (`cumulusTropopause`, `cumulusCappedTop`, `cumulusAnvilAmount`, `cumulusAnvil` in
+    `lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`; Anvils `ANVILS` 0–2, mood, `agCloudMix2.z`;
+    High and Ultra only, with the giants): a tropopause at 0.6 of the tallest possible giant's height above the base
+    (2,700 blocks at the defaults); a giant's top is capped at 1.06 of it, in the body and in the light by height. A
+    slab of anvil, centred at 0.97 of it and a tenth of it deep, lies downwind of every cloudy giant whose middling top
+    would pass the tropopause: three reads of the cluster map, 0, 0.45 and 0.9 cells upwind, thinning 40 % over that
+    reach; at most 0.5 dense (×Anvils, ×(1 + thunder)), streaked by the wisps' fibres read at a tower's size (fading
+    as the reads spread past 80–160 blocks at Cumulus Size 1). Laid over the body as the shelves are, in the march's
+    and the light's reads; `cumulusEmpty` stops the leap at it. At Anvils 0: no cap and no anvil, bit for bit.
+    **Status:** unit tests (`BuiltinPackTest.theTallestGiantsStopAtTheTropopause`: none at Anvils 0, the body left
+    bit for bit without an anvil, the leap stops at it, nothing at Cloud Quality 1 and 2); the Slang anvil run on llvmpipe
+    (Mesa 25.2.8) in `CloudMarchDeviceTest.anvilsSpreadDownwindOfTallGiants` (fixture `src/passfixtures/anvils.slang`,
+    a lone giant: at most 0.5, its middle 0.31 cells downwind of the giant, none outside its slab or at Anvils 0, nothing
+    over the capped heads; flipping the upwind read's sign fails it). GLSL against Slang (`anvils-high`,
+    `anvils-thunder`): pending. Not seen in pictures, in the game or on a GPU; GPU cost not measured; values untuned.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and

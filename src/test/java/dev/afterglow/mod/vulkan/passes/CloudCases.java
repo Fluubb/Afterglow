@@ -113,6 +113,8 @@ final class CloudCases {
         GIANT_OVERHEAD,
         /** As GIANTS, with a giant two cells ahead (+x) as well. */
         GIANT_NEAR,
+        /** One giant three cells ahead (+x), as GIANTS's first, and nothing else: for the anvil's place. */
+        LONE_GIANT,
         /** As GIANTS, then wholly different (another salt) from frame 4 on: the keeper reseeding after a jump. */
         RESEEDED,
         /**
@@ -151,6 +153,9 @@ final class CloudCases {
         /** The cell dx, dz cells from the camera's. */
         float[] cell(int dx, int dz, int salt) {
             float[] giant = {1f, 1f, 20f, 1f};
+            if (this == LONE_GIANT) {
+                return dx == 3 && dz == 0 ? giant : new float[] {0f, 0f, 0f, 1f};
+            }
             if (this == GIANT_OVERHEAD && dx == 0 && dz == 0) {
                 return giant;
             }
@@ -188,8 +193,8 @@ final class CloudCases {
 
     /**
      * Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, four more at Half Medium,
-     * the giants' (one with Anvils 0), the wisps' (none, strong in thunder, strong in rain, strong at Full Ultra and on
-     * the giants), and an overcast day.
+     * the giants' (one with Anvils 0, two for the anvils), the wisps' (none, strong in thunder, strong in rain, strong
+     * at Full Ultra and on the giants), and an overcast day.
      */
     static List<Case> all() {
         List<Case> cases = new ArrayList<>();
@@ -208,6 +213,11 @@ final class CloudCases {
         // Anvils 0: the giants grow to their full size, as before the tropopause (every other case caps them).
         cases.add(new Case("half-high-giants-anvils0", 2, 3, 0f, 0f, 6000, 12000, true, ClusterField.GIANTS, START.y,
             1f, 0f, Map.of("ANVILS", "0.0")));
+        // The giants' anvils in the afternoon, and thicker in a thunderstorm.
+        cases.add(new Case("anvils-high", 2, 3, 0f, 0f, 9000, 12000, true, ClusterField.GIANTS, START.y, 1f, 0f,
+            Map.of()));
+        cases.add(new Case("anvils-thunder", 2, 3, 0f, 1f, 9000, 12000, true, ClusterField.GIANTS, START.y, 1f, 0f,
+            Map.of()));
         cases.add(Case.at("full-ultra-16000", 3, 4, ClusterField.GIANTS, 16000, true, START.y));
         cases.add(Case.at("high-camera", 2, 3, ClusterField.GIANTS, 12000, true, 300f));
         cases.add(Case.at("inside-giant", 2, 3, ClusterField.GIANT_OVERHEAD, 12000, true, 900f));

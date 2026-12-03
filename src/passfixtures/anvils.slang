@@ -1,0 +1,63 @@
+// For the tests only: the native march's Cumulus at a grid of world points about a giant, one per texel, for
+// CloudMarchDeviceTest's anvilsSpreadDownwindOfTallGiants. The grid lies level at a height given as a share of the
+// tropopause, along the wind (x: from 1.5 cells upwind of the giant's cell to 2.5 cells downwind) and across it (y: a
+// cell either side). It gives the density the march sees there, the anvil alone (cumulusAnvil), or where the giant
+// stands.
+import cloudmarch.frame;
+import cloudmarch.inputs;
+import cloudmarch.clouds;
+import cloudmarch.clusters;
+import cloudmarch.cumulus;
+
+[[vk::binding(1, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> densities;
+
+struct Push
+{
+    // The giant's cell, in cells from the camera's.
+    float cellX;
+    float cellZ;
+    // The grid's height above the base, as a share of the tropopause (cumulusTropopause).
+    float height;
+    // The reads' spacing, in blocks.
+    float stepSize;
+    // When 1, the anvil alone instead of the density; when 2, how much of a giant the cluster map puts there.
+    float only;
+};
+[[vk::push_constant]] Push push;
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void density(uint3 id : SV_DispatchThreadID)
+{
+    uint width;
+    uint height;
+    densities.GetDimensions(width, height);
+    int2 p = int2(id.xy);
+    if (p.x >= int(width) || p.y >= int(height))
+    {
+        return;
+    }
+    cloudFrameStart();
+    // The middle of the giant's texel in the cluster map (the camera's cell is texel 32, 32), in the world.
+    float2 cell = floor(clusterCellAt(frame.cameraPosition.xz)) + float2(push.cellX, push.cellZ) + 0.5;
+    float2 centre = cell * clusterCell() - cloudWind();
+    float2 along = normalize(clusterVelocity() + float2(1e-4, 0.0));
+    float2 across = float2(-along.y, along.x);
+    float a = (-1.5 + 4.0 * (float(p.x) + 0.5) / float(width)) * clusterCell();
+    float c = (-1.0 + 2.0 * (float(p.y) + 0.5) / float(height)) * clusterCell();
+    float2 xz = centre + along * a + across * c;
+    float3 at = float3(xz.x, cloudAltitude() + push.height * cumulusTropopause(), xz.y);
+    if (push.only > 1.5)
+    {
+        float4 cluster = clusterAt(at.xz, cumulusField(at.xz));
+        densities[p] = cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster));
+        return;
+    }
+    if (push.only > 0.5)
+    {
+        float3 field = cumulusField(at.xz);
+        densities[p] = cumulusAnvil(at, field, cumulusAnvilAmount(at, field), push.stepSize);
+        return;
+    }
+    densities[p] = cumulusDensity(at, 1.0, push.stepSize);
+}

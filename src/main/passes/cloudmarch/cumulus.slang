@@ -410,6 +410,61 @@ static float cumulusShelfHere = 0.0;
 static float cumulusShelfBillows = -1.0;
 static float cumulusShelfFieldZ = 0.0;
 
+// cumulus.glsl CUMULUS_ANVIL_REACH
+static const float CUMULUS_ANVIL_REACH = 0.9;
+
+// cumulus.glsl cumulusFieldHere (CUMULUS_ANVILS)
+static float3 cumulusFieldHere = float3(0.0);
+
+// cumulus.glsl cumulusAnvilBand() (CUMULUS_ANVILS)
+float cumulusAnvilBand(float above)
+{
+    float tropo = cumulusTropopause();
+    return 1.0 - smoothstep(0.0, 1.0, abs(above - 0.97 * tropo) / (0.05 * tropo));
+}
+
+// cumulus.glsl cumulusAnvilAmount() (CUMULUS_ANVILS)
+float cumulusAnvilAmount(float3 worldPos, float3 field)
+{
+    if (frame.agCloudMix2.z <= 0.0)
+    {
+        return 0.0;
+    }
+    float band = cumulusAnvilBand(worldPos.y - cloudAltitude());
+    if (band <= 0.0)
+    {
+        return 0.0;
+    }
+    float tropo = cumulusTropopause();
+    float2 upwind = -normalize(clusterVelocity() + float2(1e-4, 0.0));
+    float amount = 0.0;
+    for (int i = 0; i < 3; i++)
+    {
+        float s = 0.5 * CUMULUS_ANVIL_REACH * float(i);
+        float4 from = clusterAt(worldPos.xz + upwind * s * clusterCell(), field);
+        float towers = cumulusTowers(from);
+        float size = cumulusSize(from);
+        float tall = smoothstep(0.95, 1.05, cumulusTopFrom(towers, from.w, size, 0.5) / tropo);
+        float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.15, -0.05, from.y);
+        amount = max(amount, giant * tall * (1.0 - 0.6 * s / CUMULUS_ANVIL_REACH));
+    }
+    return band * amount;
+}
+
+// cumulus.glsl cumulusAnvil() (CUMULUS_ANVILS)
+float cumulusAnvil(float3 worldPos, float3 field, float amount, float stepSize)
+{
+    if (amount <= 0.0)
+    {
+        return 0.0;
+    }
+    float scale = 4.0 * cumulusFeature();
+    precise float3 q = (worldPos + float3(cloudWind().x, 0.0, cloudWind().y)) / scale;
+    float fibre = lerp(cumulusFibre(q, cumulusRegion(field.z)), 0.5, smoothstep(0.25, 0.5, stepSize / scale));
+    float streaks = lerp(0.6, 1.0, smoothstep(0.35, 0.65, fibre));
+    return clamp(0.5 * amount * streaks * frame.agCloudMix2.z * (1.0 + frame.thunderStrength), 0.0, 0.5);
+}
+
 // cumulus.glsl cumulusEmpty()
 bool cumulusEmpty(float3 worldPos)
 {
@@ -419,6 +474,10 @@ bool cumulusEmpty(float3 worldPos)
         float3 field = cumulusField(worldPos.xz);
         cluster = clusterAt(worldPos.xz, field);
         if (cumulusShelfAt(worldPos, field, cluster) > 0.0)
+        {
+            return false;
+        }
+        if (cumulusAnvilAmount(worldPos, field) > 0.0)
         {
             return false;
         }
@@ -454,6 +513,10 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
         cumulusShelfHere = cumulusShelfAt(worldPos, field, cluster);
         cumulusShelfBillows = -1.0;
         cumulusShelfFieldZ = field.z;
+    }
+    if (cumulusAnvils())
+    {
+        cumulusFieldHere = field;
     }
     if (h < 0.0 || h > 1.0)
     {
@@ -597,24 +660,32 @@ float cumulusCloud(float3 worldPos, float detail, float stepSize, float wisps)
         return body;
     }
     float amount = cumulusShelfHere;
-    if (amount <= 0.0)
+    if (amount > 0.0)
     {
-        return body;
+        float billows = cumulusShelfBillows;
+        if (billows < 0.0)
+        {
+            float feature = cumulusFeature();
+            float3 p = worldPos + float3(cloudWind().x, 0.0, cloudWind().y);
+            p.xz += normalize(cloudWind() + float2(1e-4, 0.0)) * 0.3 * frame.agClouds.y * (worldPos.y - cloudAltitude());
+            precise float2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
+            float2 warp = noise2d.SampleLevel(warpAt, 0.0).rg - 0.5;
+            p.xz += warp * 30.0;
+            billows = lerp(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
+                           smoothstep(0.25, 0.5, stepSize / feature));
+        }
+        float shelf = cumulusShelf(amount, billows, stepSize);
+        body = 1.0 - (1.0 - body) * (1.0 - shelf);
     }
-    float billows = cumulusShelfBillows;
-    if (billows < 0.0)
+    if (cumulusAnvils())
     {
-        float feature = cumulusFeature();
-        float3 p = worldPos + float3(cloudWind().x, 0.0, cloudWind().y);
-        p.xz += normalize(cloudWind() + float2(1e-4, 0.0)) * 0.3 * frame.agClouds.y * (worldPos.y - cloudAltitude());
-        precise float2 warpAt = p.xz / 2048.0 + cumulusTime() * 0.0004;
-        float2 warp = noise2d.SampleLevel(warpAt, 0.0).rg - 0.5;
-        p.xz += warp * 30.0;
-        billows = lerp(cumulusBase(p / feature, cumulusRegion(cumulusShelfFieldZ)), 0.5,
-                       smoothstep(0.25, 0.5, stepSize / feature));
+        float anvil = cumulusAnvil(worldPos, cumulusFieldHere, cumulusAnvilAmount(worldPos, cumulusFieldHere), stepSize);
+        if (anvil > 0.0)
+        {
+            body = 1.0 - (1.0 - body) * (1.0 - anvil);
+        }
     }
-    float shelf = cumulusShelf(amount, billows, stepSize);
-    return 1.0 - (1.0 - body) * (1.0 - shelf);
+    return body;
 }
 
 // cumulus.glsl cumulusDensity()

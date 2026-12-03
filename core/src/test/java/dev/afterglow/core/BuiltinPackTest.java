@@ -389,10 +389,19 @@ class BuiltinPackTest {
                 "the light by height in the cloud reads the same top the body is drawn to");
             assertEquals(1, cumulus.split("(?<![A-Za-z0-9_])ANVILS(?![A-Za-z0-9_])", -1).length - 1,
                 "a mood option, never a macro in the code");
+            // The anvil: nothing at Anvils 0 (before any read), laid over the body only where there is some, and the
+            // march's leap through empty air stops at it.
+            assertTrue(functionBody(cumulus, "float cumulusAnvilAmount(").contains(
+                "vec3 field) {\n    if (agCloudMix2.z <= 0.0) {\n        return 0.0;\n    }"), "none at Anvils 0");
+            assertTrue(functionBody(cumulus, "float cumulusCloud(").contains("if (anvil > 0.0) {"),
+                "the body is left bit for bit where there is no anvil");
+            assertTrue(functionBody(cumulus, "bool cumulusEmpty(").contains("cumulusAnvilAmount(worldPos, field) > 0.0"),
+                "the march does not leap past an anvil");
         }
         for (String quality : java.util.List.of("1", "2")) {
             String low = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
-            assertFalse(low.contains("cumulusTropopause(") || low.contains("cumulusCappedTop("),
+            assertFalse(low.contains("cumulusTropopause(") || low.contains("cumulusCappedTop(")
+                    || low.contains("cumulusAnvil(") || low.contains("cumulusAnvilAmount("),
                 "no giants at Cloud Quality " + quality);
             assertFalse(low.contains("CUMULUS_ANVILS"), "no giants at Cloud Quality " + quality);
         }
