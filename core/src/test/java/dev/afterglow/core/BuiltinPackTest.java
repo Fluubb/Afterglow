@@ -418,6 +418,33 @@ class BuiltinPackTest {
         }
     }
 
+    /**
+     * Giant Form (report C3): a mood option read as agGiantForm, never a macro; each of its changes (the cover, the
+     * giant's shapes' weights, its stem, its bumps) runs only where it is on, so at 0 the giants are drawn as before,
+     * to the bit (checked once against the code before it on llvmpipe; a weight of 0 in a shared sum or a mix with the
+     * old dome's terms changed the driver's fusing). The march's frame block carries it.
+     */
+    @Test
+    void giantFormIsAStormTowerOnlyWhereItIsOn() throws Exception {
+        for (String quality : java.util.List.of("3", "4")) {
+            String cumulus = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
+            assertEquals(1, cumulus.split("(?<![A-Za-z0-9_])GIANT_FORM(?![A-Za-z0-9_])", -1).length - 1,
+                "a mood option, never a macro in the code (its own #define only)");
+            String cover = functionBody(cumulus, "float cumulusCover(");
+            assertTrue(cover.contains("* agGiantForm;\n    if (form > 0.0) {\n        cover += "),
+                "the giant's cover only where Giant Form is on");
+            String body = functionBody(cumulus, "float cumulusBody(");
+            assertTrue(body.contains("if (agGiantForm > 0.0) {\n                shapes = mix(shapes, 0.5 * mass + 0.29 * lobes"
+                + " + 0.16 * column + 0.05 * billows, agGiantForm);"), "the shapes weighted by size only where it is on");
+            int stem = body.indexOf("if (form > 0.0) {\n        threshold += form * h * (GIANT_STEM_RISE - 0.12 + h * "
+                + "(GIANT_STEM_TAPER * h - 0.5));");
+            assertTrue(stem > body.indexOf("float threshold = 1.0 - cover + dome;"),
+                "the stem only where it is on, after the threshold, sharing nothing with the dome");
+            assertTrue(body.contains("if (form > 0.0) {\n        puff = "), "the bumps calmed only where it is on");
+        }
+        assertTrue(CloudFrame.OFFSETS.containsKey("agGiantForm"), "the march reads it");
+    }
+
     /** The compute program that keeps the Cumulus clusters, or null where there is none. */
     static String clusterPassSource(Map<String, String> options) throws Exception {
         return compile(options).computePrograms().stream().filter(p -> p.name().equals("shadowcomp3")).findFirst()

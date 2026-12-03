@@ -12,6 +12,11 @@ import cloudmarch.clusters;
 // Cumulus Distance (the pack's CUMULUS_DISTANCE), in blocks.
 [[vk::constant_id(2)]] const int DISTANCE = 4000;
 
+// cumulus.glsl GIANT_STEM_COVER, GIANT_STEM_RISE, GIANT_STEM_TAPER (Giant Form)
+static const float GIANT_STEM_COVER = 0.09;
+static const float GIANT_STEM_RISE = 0.05;
+static const float GIANT_STEM_TAPER = 0.15;
+
 // cumulus.glsl CUMULUS_FAR: how far out Cumulus clouds are drawn, in blocks.
 float cumulusFar()
 {
@@ -306,8 +311,14 @@ float cumulusCover(float4 cluster, float towers)
 {
     float mountain = clamp(frame.agMountainRange.x, 0.0, 1.0);
     float packed = towers * lerp(0.03, 0.12, smoothstep(1.5, 3.0, cumulusSize(cluster)));
-    return clamp(0.36 + (frame.agAirMix.y - 1.0) * 0.2 + 0.25 * frame.rainStrength + 0.15 * frame.thunderStrength + packed
-        + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
+    float cover = 0.36 + (frame.agAirMix.y - 1.0) * 0.2 + 0.25 * frame.rainStrength + 0.15 * frame.thunderStrength + packed
+        + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning();
+    float form = towers * smoothstep(1.5, 3.0, cumulusSize(cluster)) * frame.agGiantForm.x;
+    if (form > 0.0)
+    {
+        cover += (max(frame.agAirMix.y, 1.0) - frame.agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;
+    }
+    return clamp(cover, 0.02, 0.95);
 }
 
 // cumulus.glsl cumulusMassToSun() (CUMULUS_DEEP_SHADE)
@@ -542,8 +553,13 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     }
     float dome = lerp(0.02 * h + 0.16 * h * h * h, 0.3 * h * h * h, towers) + 0.5 * (1.0 - smoothstep(0.0, 0.05, h));
     dome = lerp(dome, 0.12 * h + 0.5 * h * h + 0.5 * (1.0 - smoothstep(0.0, 0.05, h)), giant);
+    float form = giant * frame.agGiantForm.x;
     float cover = cumulusCover(cluster, towers);
     float threshold = 1.0 - cover + dome;
+    if (form > 0.0)
+    {
+        threshold += form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));
+    }
     float feature = cumulusFeature();
     float shapeY = lerp(worldPos.y, max(worldPos.y, cloudAltitude() + 0.125 * top), giant);
     float3 p = float3(worldPos.x, shapeY, worldPos.z) + float3(cloudWind().x, 0.0, cloudWind().y);
@@ -574,7 +590,12 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
             float mass = lerp(cumulusBase(p * float3(1.0, 1.3, 1.0) / (16.0 * feature), region), 0.5, giantFade);
             float lobes = lerp(cumulusBase(p * float3(1.0, 1.6, 1.0) / (8.0 * feature) + 3.7, region), 0.5,
                                smoothstep(0.25, 0.5, shapeStep / (8.0 * feature)));
-            body = lerp(body, 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows, giant);
+            float shapes = 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows;
+            if (frame.agGiantForm.x > 0.0)
+            {
+                shapes = lerp(shapes, 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows, frame.agGiantForm.x);
+            }
+            body = lerp(body, shapes, giant);
         }
         base = lerp(billows, body, towers);
     }
@@ -586,6 +607,10 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     // precise, as the GLSL's: no driver may regroup the rise and the sum.
     precise float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
     float puff = 0.15 * max(frame.agWisps.y, 0.0) * (1.0 + 0.6 * giant);
+    if (form > 0.0)
+    {
+        puff = 0.15 * max(frame.agWisps.y, 0.0) * lerp(1.0 + 0.6 * giant, 0.12, form);
+    }
     float puffReach = 1.05 * puff;
     float clutter = 0.0;
     if (giant > 0.001 && frame.agWisps.w > 0.0 && detail > 0.0)

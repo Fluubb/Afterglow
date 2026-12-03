@@ -23,6 +23,7 @@ class CloudFrameTest {
             PassManifest manifest = fixture(name);
             assertTrue(CloudFrame.OFFSETS.containsKey("agWisps"));
             assertTrue(CloudFrame.OFFSETS.containsKey("agCloudBase"), "the day's cloud base reaches the march");
+            assertTrue(CloudFrame.OFFSETS.containsKey("agGiantForm"), "Giant Form reaches the march");
             assertEquals(CloudFrame.OFFSETS.size(), manifest.frame().size(), name);
             int end = 0;
             for (PassManifest.Member member : manifest.frame()) {

@@ -24,6 +24,7 @@ struct CloudFrame
     float4 agFogDensity;
     float4 agFogMood;
     float4 agFogTint;
+    float4 agGiantForm;
     float4 agHot;
     float4 agHumid;
     float4 agMoonStrength;

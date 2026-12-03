@@ -560,12 +560,29 @@ class CloudMarchDeviceTest {
     /** As above, with what 2: how much of a giant the cluster map puts at each point (where the giant stands). */
     static float[] anvilDensities(CloudCases.Run run, PassImage out, float anvils, float height, float what)
             throws Exception {
+        return anvilDensities(run, out, Map.of("agCloudMix2", new float[] {Float.NaN, Float.NaN, anvils, Float.NaN}),
+            height, what);
+    }
+
+    /**
+     * As above, with custom uniforms laid over the run's: for each name, the components that are not NaN (Anvils is
+     * agCloudMix2.z, Giant Form agGiantForm.x, the day's coverage agAirMix.y).
+     */
+    static float[] anvilDensities(CloudCases.Run run, PassImage out, Map<String, float[]> set, float height,
+                                  float what) throws Exception {
         try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), ANVIL_DENSITY, List.of(), null, null);
              PassPipeline pipeline = host.pipeline("anvils", "density", Map.of("QUALITY", run.c.quality()), "");
              PassBuffer block = new PassBuffer(vulkan.passDevice(Set.of()), "cloud frame", CloudFrame.SIZE, false,
                  true)) {
             float[] custom = run.pack.customUniforms().evaluate(run.state);
-            custom[run.pack.customUniforms().slots().get("agCloudMix2") * 4 + 2] = anvils;
+            for (Map.Entry<String, float[]> e : set.entrySet()) {
+                int slot = run.pack.customUniforms().slots().get(e.getKey()) * 4;
+                for (int i = 0; i < e.getValue().length; i++) {
+                    if (!Float.isNaN(e.getValue()[i])) {
+                        custom[slot + i] = e.getValue()[i];
+                    }
+                }
+            }
             CloudFrame.write(block.mapped(), run.state, run.view.width(), run.view.height(), custom,
                 run.pack.customUniforms().slots());
             block.flush();
@@ -581,12 +598,12 @@ class CloudMarchDeviceTest {
                     "held", new Descriptor.Sampled(run.images.get("cloud_held_img").view(), linear),
                     "clusters", new Descriptor.Sampled(run.images.get("cloud_cluster_now_img").view(), linear)));
                 pipeline.push(commands, push);
-                pipeline.dispatch(commands, GRID_WIDTH, GRID_HEIGHT);
+                pipeline.dispatch(commands, out.width(), out.height());
                 SpirvPasses.barrier(commands);
             });
         }
         ByteBuffer bytes = vulkan.download(out, 4);
-        float[] values = new float[GRID_WIDTH * GRID_HEIGHT];
+        float[] values = new float[out.width() * out.height()];
         bytes.asFloatBuffer().get(values);
         return values;
     }
@@ -1167,5 +1184,117 @@ class CloudMarchDeviceTest {
             }
         }
         javax.imageio.ImageIO.write(image, "png", file.toFile());
+    }
+
+    /** The lone giant's custom uniforms for the Giant Form tests: no anvil, Giant Form form, the day's coverage cover. */
+    static Map<String, float[]> giantForm(float form, float cover) {
+        return giantForm(form, cover, 0f);
+    }
+
+    /** As above, with Anvils (which also caps the giant's head at the tropopause). */
+    static Map<String, float[]> giantForm(float form, float cover, float anvils) {
+        float n = Float.NaN;
+        return Map.of("agCloudMix2", new float[] {n, n, anvils, n}, "agGiantForm", new float[] {form},
+            "agAirMix", new float[] {n, cover, n, n});
+    }
+
+    /** How many of the points the cluster map gives the giant are cloud (density over 0.05) in a slice. */
+    static float fill(float[] slice, float[] footprint) {
+        int cloud = 0;
+        int foot = 0;
+        for (int i = 0; i < slice.length; i++) {
+            foot += footprint[i] > 0.01f ? 1 : 0;
+            cloud += slice[i] > 0.05f ? 1 : 0;
+        }
+        return cloud / (float) foot;
+    }
+
+    /**
+     * Giant Form (report C3, docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md): a giant is a storm
+     * tower whose stem stays broad up to the tropopause, where today it is a cone gone by 0.6 of it. The share of the
+     * giant's footprint that is cloud, by height as a share of the tropopause, at the design's targets: 40-50 % at the
+     * base, 30-40 % half way up, 15-30 % at 0.9 (Anvils 0, so the body alone), none above the head Anvils caps. And the giant keeps its bulk on a thin day
+     * (coverage 0.36): within 5 points of an ordinary day's at every height. (Today: 34 %, 4.4 %, 0 at coverage 1, and
+     * 2 % at the base at 0.36.)
+     */
+    @Test
+    void giantsFillTheirTowerToTheTropopause() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("giant-form", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                float[] footprint = anvilDensities(run, out, giantForm(1f, 1f), 0.3f, 2f);
+                float[] heights = {0.05f, 0.5f, 0.9f};
+                float[][] range = {{0.40f, 0.50f}, {0.30f, 0.40f}, {0.15f, 0.30f}};
+                StringBuilder seen = new StringBuilder();
+                float[] full = new float[heights.length];
+                float[] thin = new float[heights.length];
+                for (int k = 0; k < heights.length; k++) {
+                    full[k] = fill(anvilDensities(run, out, giantForm(1f, 1f), heights[k], 0f), footprint);
+                    thin[k] = fill(anvilDensities(run, out, giantForm(1f, 0.36f), heights[k], 0f), footprint);
+                    seen.append(String.format(" %.2f: %.3f (thin day %.3f);", heights[k], full[k], thin[k]));
+                }
+                for (int k = 0; k < heights.length; k++) {
+                    assertTrue(full[k] >= range[k][0] && full[k] <= range[k][1], "the giant's fill at " + heights[k]
+                        + " of the tropopause is " + full[k] + ", not " + range[k][0] + "-" + range[k][1] + ":" + seen);
+                    assertTrue(Math.abs(thin[k] - full[k]) <= 0.05f, "on a thin day the giant keeps its bulk at "
+                        + heights[k] + ":" + seen);
+                }
+                assertEquals(0f, fill(anvilDensities(run, out, giantForm(1f, 1f, 1f), 1.1f, 0f), footprint),
+                    "nothing over the capped head, at 1.1 of the tropopause");
+            }
+        }
+    }
+
+    /**
+     * How ragged a slice's cloud is (density over 0.05, on a grid width wide): the length of its outline (edges between
+     * cloud and clear points) against the outline of one disc of the same area. A lone round cloud is about 1.3 (the
+     * grid's steps); foam, many small scraps and a ragged edge, is several times that.
+     */
+    static float roughness(float[] slice, int width) {
+        int height = slice.length / width;
+        int area = 0;
+        int edges = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                boolean in = slice[y * width + x] > 0.05f;
+                area += in ? 1 : 0;
+                if (x + 1 < width && in != slice[y * width + x + 1] > 0.05f) {
+                    edges++;
+                }
+                if (y + 1 < height && in != slice[(y + 1) * width + x] > 0.05f) {
+                    edges++;
+                }
+            }
+        }
+        return area == 0 ? 0f : edges / (float) (2.0 * Math.sqrt(Math.PI * area));
+    }
+
+    /**
+     * Giant Form calms a giant's small bumps (amplitude falling with size: H 0.82 for its large shapes, 0.65 below its
+     * columns), so its slices are a tower's, not foam: at 0.2 and 0.4 of the tropopause, on a grid 10 blocks apart,
+     * its outline is under 0.6 of Giant Form 0's against the area it holds (roughness).
+     */
+    @Test
+    void giantsAreTowersNotFoam() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("giant-foam", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            int width = 4 * GRID_WIDTH;
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                for (float height : new float[] {0.2f, 0.4f}) {
+                    float before = roughness(anvilDensities(run, out, giantForm(0f, 1f), height, 0f), width);
+                    float now = roughness(anvilDensities(run, out, giantForm(1f, 1f), height, 0f), width);
+                    assertTrue(now > 0f && now < 0.6f * before, "the giant's outline at " + height
+                        + " of the tropopause: " + now + " against " + before + " at Giant Form 0");
+                }
+            }
+        }
     }
 }

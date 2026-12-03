@@ -38,6 +38,13 @@
 #define CUMULUS_ANVILS
 #endif
 
+// Giant Form (agGiantForm, docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md): a giant drawn as a
+// storm tower. How much cover it gains (cumulusCover), and its stem's dome: the threshold climbs GIANT_STEM_RISE·h +
+// GIANT_STEM_TAPER·h³ up its local top h, so the stem stays broad and tapers only toward the head.
+const float GIANT_STEM_COVER = 0.09;
+const float GIANT_STEM_RISE = 0.05;
+const float GIANT_STEM_TAPER = 0.15;
+
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
 
@@ -354,8 +361,16 @@ float cumulusCover(vec4 cluster, float towers) {
     // Towers near the player stand apart, with sky between them: packed as close as a giant's mass they would be
     // one dark ceiling from below. A giant, far off, is a solid bank.
     float packed = towers * mix(0.03, 0.12, smoothstep(1.5, 3.0, cumulusSize(cluster)));
-    return clamp(0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength + packed
-        + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning(), 0.02, 0.95);
+    float cover = 0.36 + (agAirMix.y - 1.0) * 0.2 + 0.25 * rainStrength + 0.15 * thunderStrength + packed
+        + cluster.y + 0.1 * mountain * mountainAfternoon() - 0.1 * mountain * mountainMorning();
+    // Giant Form (agGiantForm): a giant is one dense tower, drawn whole whatever the day's coverage (giants are born
+    // only where the day grows towers, so one standing on a thin day was born before it thinned). Only where it is
+    // on, as every Giant Form change is, so at 0 the cover is today's to the bit.
+    float form = towers * smoothstep(1.5, 3.0, cumulusSize(cluster)) * agGiantForm;
+    if (form > 0.0) {
+        cover += (max(agAirMix.y, 1.0) - agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;
+    }
+    return clamp(cover, 0.02, 0.95);
 }
 
 #ifdef CUMULUS_DEEP_SHADE
@@ -622,9 +637,18 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // shows as a flat lid (and as a blade coming down when the cluster sinks away): its dome climbs past anything the
     // shapes reach, so every head rounds off at its own height below the top, the tallest lobes highest.
     dome = mix(dome, 0.12 * h + 0.5 * h * h + 0.5 * (1.0 - smoothstep(0.0, 0.05, h)), giant);
+    float form = giant * agGiantForm;
     // Cloud Coverage (agAirMix.y), rain and thunder fill the sky; towers stand in cloudier air.
     float cover = cumulusCover(cluster, towers);
     float threshold = 1.0 - cover + dome;
+    // Giant Form: a storm tower's stem stays broad up to its head (its updraught reaches the tropopause and spreads
+    // there): by the form's share, the giant's dome (0.12h + 0.5h²) gives way to the stem's, which climbs slowly and
+    // steepens only toward the top (GIANT_STEM_RISE·h + GIANT_STEM_TAPER·h³). Written as one correction sharing nothing
+    // with the dome above and only where it is on, so at 0 the threshold is today's to the bit (reusing the dome's
+    // terms let the driver fuse them differently).
+    if (form > 0.0) {
+        threshold += form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));
+    }
 
     float feature = cumulusFeature();
     // A giant stands on a flat shelf: all of it condenses at one level, so its underside is a plane and the billowing
@@ -674,7 +698,13 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
             // of every size and not a wall with small bumps.
             float lobes = mix(cumulusBase(p * vec3(1.0, 1.6, 1.0) / (8.0 * feature) + 3.7, region), 0.5,
                               smoothstep(0.25, 0.5, shapeStep / (8.0 * feature)));
-            body = mix(body, 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows, giant);
+            // Giant Form: each shape's weight falls with its size as a storm tower's outline does (amplitude ∝
+            // size^0.82: 1, 0.57, 0.32 and 0.10 of the mass's for the lobes, columns and billows, normalised).
+            float shapes = 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows;
+            if (agGiantForm > 0.0) {
+                shapes = mix(shapes, 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows, agGiantForm);
+            }
+            body = mix(body, shapes, giant);
         }
         base = mix(billows, body, towers);
     }
@@ -700,7 +730,12 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     CUMULUS_PRECISE vec3 q = (pb + vec3(0.0, 0.6, 0.0) * cumulusTime() * mix(1.0, 0.4, giant)) / feature;
     // Cloud Puffiness (agWisps.y) sets how far the bumps reach: 0.15 of the billows' range at 1, more on a giant. The
     // cellular noise seldom strays past 0.2 and 0.8, so all three together reach about 1.05 times that either way.
+    // Giant Form: on a storm tower the bumps fall with their size below its columns (size^0.65, as a cumulus outline's
+    // do), to 0.12 of a puff's: turrets of domes on domes, not speckle.
     float puff = 0.15 * max(agWisps.y, 0.0) * (1.0 + 0.6 * giant);
+    if (form > 0.0) {
+        puff = 0.15 * max(agWisps.y, 0.0) * mix(1.0 + 0.6 * giant, 0.12, form);
+    }
     float puffReach = 1.05 * puff;
     // Clutter on a giant (Giant Merge, agWisps.w): where its large shapes (the mass, the lobes, the columns) put the
     // point right at the edge, the small ones (the billows, the bumps on them, the wear) decide alone whether it is

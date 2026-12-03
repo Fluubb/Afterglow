@@ -163,173 +163,178 @@
       "size": 16
     },
     {
-      "name": "agHot",
+      "name": "agGiantForm",
       "offset": 512,
       "size": 16
     },
     {
-      "name": "agHumid",
+      "name": "agHot",
       "offset": 528,
       "size": 16
     },
     {
-      "name": "agMoonStrength",
+      "name": "agHumid",
       "offset": 544,
       "size": 16
     },
     {
-      "name": "agMountain",
+      "name": "agMoonStrength",
       "offset": 560,
       "size": 16
     },
     {
-      "name": "agMountainRange",
+      "name": "agMountain",
       "offset": 576,
       "size": 16
     },
     {
-      "name": "agSkyStrength",
+      "name": "agMountainRange",
       "offset": 592,
       "size": 16
     },
     {
-      "name": "agSkyTint",
+      "name": "agSkyStrength",
       "offset": 608,
       "size": 16
     },
     {
-      "name": "agSkyWeather",
+      "name": "agSkyTint",
       "offset": 624,
       "size": 16
     },
     {
-      "name": "agSunStrength",
+      "name": "agSkyWeather",
       "offset": 640,
       "size": 16
     },
     {
-      "name": "agSunTint",
+      "name": "agSunStrength",
       "offset": 656,
       "size": 16
     },
     {
-      "name": "agTwilight",
+      "name": "agSunTint",
       "offset": 672,
       "size": 16
     },
     {
-      "name": "agTwilight2",
+      "name": "agTwilight",
       "offset": 688,
       "size": 16
     },
     {
-      "name": "agWisps",
+      "name": "agTwilight2",
       "offset": 704,
       "size": 16
     },
     {
-      "name": "cameraPosition",
+      "name": "agWisps",
       "offset": 720,
-      "size": 12
+      "size": 16
     },
     {
-      "name": "near",
-      "offset": 732,
-      "size": 4
-    },
-    {
-      "name": "previousCameraPosition",
+      "name": "cameraPosition",
       "offset": 736,
       "size": 12
     },
     {
-      "name": "far",
+      "name": "near",
       "offset": 748,
       "size": 4
     },
     {
-      "name": "sunPosition",
+      "name": "previousCameraPosition",
       "offset": 752,
       "size": 12
     },
     {
-      "name": "frameTimeCounter",
+      "name": "far",
       "offset": 764,
       "size": 4
     },
     {
-      "name": "shadowLightPosition",
+      "name": "sunPosition",
       "offset": 768,
       "size": 12
     },
     {
-      "name": "afterglowWorldSeconds",
+      "name": "frameTimeCounter",
       "offset": 780,
       "size": 4
     },
     {
-      "name": "upPosition",
+      "name": "shadowLightPosition",
       "offset": 784,
       "size": 12
     },
     {
-      "name": "rainStrength",
+      "name": "afterglowWorldSeconds",
       "offset": 796,
       "size": 4
     },
     {
-      "name": "fogColor",
+      "name": "upPosition",
       "offset": 800,
       "size": 12
     },
     {
-      "name": "wetness",
+      "name": "rainStrength",
       "offset": 812,
       "size": 4
     },
     {
-      "name": "viewWidth",
+      "name": "fogColor",
       "offset": 816,
-      "size": 4
+      "size": 12
     },
     {
-      "name": "viewHeight",
-      "offset": 820,
-      "size": 4
-    },
-    {
-      "name": "thunderStrength",
-      "offset": 824,
-      "size": 4
-    },
-    {
-      "name": "cloudHeight",
+      "name": "wetness",
       "offset": 828,
       "size": 4
     },
     {
-      "name": "frameCounter",
+      "name": "viewWidth",
       "offset": 832,
       "size": 4
     },
     {
-      "name": "worldTime",
+      "name": "viewHeight",
       "offset": 836,
       "size": 4
     },
     {
-      "name": "worldDay",
+      "name": "thunderStrength",
       "offset": 840,
       "size": 4
     },
     {
-      "name": "isEyeInWater",
+      "name": "cloudHeight",
       "offset": 844,
       "size": 4
     },
     {
-      "name": "eyeBrightnessSmooth",
+      "name": "frameCounter",
       "offset": 848,
+      "size": 4
+    },
+    {
+      "name": "worldTime",
+      "offset": 852,
+      "size": 4
+    },
+    {
+      "name": "worldDay",
+      "offset": 856,
+      "size": 4
+    },
+    {
+      "name": "isEyeInWater",
+      "offset": 860,
+      "size": 4
+    },
+    {
+      "name": "eyeBrightnessSmooth",
+      "offset": 864,
       "size": 8
     }
   ]

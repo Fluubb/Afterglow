@@ -566,7 +566,7 @@ class WeatherPlanTest {
     @Test
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
-        assertEquals(56, u.slots().size());
+        assertEquals(57, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 

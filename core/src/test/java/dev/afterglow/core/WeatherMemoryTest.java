@@ -113,7 +113,7 @@ class WeatherMemoryTest {
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
         assertTrue(u.slots().containsKey("agAirMemory"));
-        assertEquals(56, u.slots().size());
+        assertEquals(57, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 

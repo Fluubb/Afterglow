@@ -125,7 +125,7 @@ and its note says so:
   the figures and links into the design note. Don't go on memory or on what other shader packs do. Where a choice
   departs from reality on purpose (for looks, scale or cost), say so in the note. Start from
   `docs/superpowers/specs/2026-12-02-afterglow-cumulus-realism-design.md`, which compares today's Cumulus with real
-  cumulus. Giants as storm towers (report C3, not built): `docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md`.
+  cumulus. Giants as storm towers (report C3, stage 1 built): `docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md`.
 - Pack-specific extensions are written as `shaders.properties` comments (`# afterglow.…`) so Iris/OptiFine
   ignore them.
 - Interface text lives in `src/main/resources/assets/afterglow/lang/en_us.json` (`Component.translatable`, or
@@ -514,6 +514,25 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     llvmpipe: the sheets still float, as the giants' drawn bodies never reach them (the lone giant's body has cloud
     up to about 0.2 of the tropopause only, though the cluster model gives it a top past it: report C3). Not seen in
     the game or on a GPU; GPU cost not measured; values untuned guesses.
+  - Giant Form (report C3, `docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md`, stage 1 of 3;
+    `GIANT_FORM` 0–1, default 1, mood, `agGiantForm`, in the march's frame block; `lib/clouds/cumulus.glsl`, copied line
+    for line in `cumulus.slang`). The giants are drawn as storm towers:
+    - the giant's shapes weighted by size (mass, lobes, columns, billows 0.5, 0.29, 0.16, 0.05; amplitude ∝ size^0.82);
+    - its bumps calmed to 0.12 of a puff's;
+    - its cover kept at Cloud Coverage 1 or more, plus `GIANT_STEM_COVER` 0.09;
+    - a stem whose threshold climbs `GIANT_STEM_RISE·h + GIANT_STEM_TAPER·h³` (0.05, 0.15), written as a correction
+      to the threshold that shares no terms with the dome.
+
+    Every change runs under `if (form > 0)`, so Giant Form 0 is today's look to the bit. This was checked once
+    against the old code, Slang only, on llvmpipe. A mix with weight 0 that shared the dome's terms moved 53 of 294k
+    densities by a float step, because the driver fused them differently. **Status:** run on a software Vulkan device
+    in a test: `CloudMarchDeviceTest.giantsFillTheirTowerToTheTropopause` (lone giant fill 47 / 39 / 17 % at 0.05 /
+    0.5 / 0.9 of the tropopause, was 34 / 4.4 / 0; within 5 points on a thin day) and `giantsAreTowersNotFoam`
+    (outline roughness 4.4 / 3.9, was 8.1 / 8.6), both failing on the old code. GLSL against Slang in every march case
+    (plus `half-high-giants-form0`, `-thin-day`). Unit test: `BuiltinPackTest.giantFormIsAStormTowerOnlyWhereItIsOn`.
+    Seen in `rendersViews` on llvmpipe: a solid tower now, but a triangular silhouette, vertical comb streaks on the
+    heads in the weather views, and a dappled close-up wall (all open, see the note's Progress). Not seen in the game
+    or on a GPU; GPU cost not measured; values tuned to the test's targets only.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only
   as a part of the giants' total weight (`cumulusCellGiant`: a cell's tower amount × its size past 1.5–3, read with

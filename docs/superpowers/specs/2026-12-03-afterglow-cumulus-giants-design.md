@@ -5,7 +5,7 @@ Date: 2026-12-03. Base: branch `ccr-b301cef7-t5m5hi` at `5c1ae94`. Style: Cumulu
 `2026-11-13-afterglow-cumulus-giants-design.md`. Evidence: `reports/Real clouds against Afterglow.md`, C3 and its
 "Sizing and fluffiness check" (measurements on llvmpipe, temporary test, not kept).
 
-Status: design only. Nothing here is built, and nothing has been seen in the game or on a GPU.
+Status: stage 1 built (see "Progress"); stages 2 and 3 not started. Nothing has been seen in the game or on a GPU.
 
 ## What real storm towers look like
 
@@ -91,7 +91,7 @@ giant would be about 1,300 wide and 2,860 tall, 1 : 2.2. There are two ways to r
   the far banks no longer stand as tall over the horizon, which the giants' design tuned on purpose.
 
 Recommendation: wider. The horizon's tall banks are the giants' point, and the keeper change is local to `clusterBirth`.
-To be decided after stage 1 is seen in `NAME-pack.png` pictures.
+**Decided 2026-12-03: wider.**
 
 ## Verification
 
@@ -114,3 +114,51 @@ about 30 blocks deep on 400-block chords, a depth/chord of 0.08 against a real 0
 weaker than H 0.65 asks: 0.045, 0.023, 0.011 against 0.083, 0.053, 0.034. A separate note, after this one: puff depth
 by type (humilis in the morning, mediocris later), the bump octaves halving by 2^−0.65 instead of 2^−1, and spacing
 held as cover falls (births thinned by area, not by size).
+
+## Progress
+
+### Stage 1 (2026-12-03)
+
+Built as designed, with two departures:
+- **The stem is written as a correction to the threshold**, `threshold += form·h·(RISE − 0.12 + h·(TAPER·h − 0.5))`, not as
+  a mix of the dome. For a full giant the curve is the same. For a partial giant (its fringe), the form's share of the
+  giant's dome polynomial (0.12h + 0.5h²) is replaced. The reason is bits: every change runs only under
+  `if (form > 0)`, so Giant Form 0 is today's look. A mix that reused the dome's terms, or the `smoothstep` at its
+  base, still moved 53 of 294,000 densities by a float step (up to 4.3e-7) at Giant Form 0, because the driver fused
+  the old expression differently. The correction shares no terms with the dome.
+- **Tuned values:** `GIANT_STEM_COVER` 0.09, `GIANT_STEM_RISE` 0.05, `GIANT_STEM_TAPER` 0.15. The body weights and
+  the bumps' 0.12 are as designed. Wear and Giant Merge are unchanged.
+
+New option: Giant Form (`GIANT_FORM` 0–1, default 1, mood, `agGiantForm`, 57 of 64 slots), in the march's frame block.
+
+Verification:
+- **Run on a software Vulkan device in a test** (llvmpipe, Mesa 25.2.8, Slang, anvils fixture, lone giant):
+  - `giantsFillTheirTowerToTheTropopause`: fill 46.9 % / 39.3 % / 17.1 % at 0.05 / 0.5 / 0.9 of the tropopause,
+    against today's 34 % / 4.4 % / 0. On a thin day (coverage 0.36) 42.8 % / 37.4 % / 16.6 %. Nothing at 1.1 with
+    Anvils on.
+  - `giantsAreTowersNotFoam`: outline roughness on a 10-block grid 4.4 and 3.9 at 0.2 and 0.4, against 8.1 and 8.6 at
+    Giant Form 0 (a disc is about 1.3).
+  - Both tests failed on the code before the change.
+- **GLSL against Slang:** every march case, plus new cases `half-high-giants-form0` and `half-high-giants-thin-day`.
+  The whole `./gradlew check` passes with `spirv-val` (912 core tests, 3 skipped; device tests all passing).
+- **Bit for bit at Giant Form 0:** checked once against the code before it (Slang only, lone giant, Anvils 0 and 1,
+  17 heights; temporary test, not kept). The GLSL side was not checked this way.
+- **Unit tests:** `BuiltinPackTest.giantFormIsAStormTowerOnlyWhereItIsOn` (every change guarded).
+
+Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Form 0 against 1; three kept under
+`research_notes/Real clouds against Afterglow/views/giant-form-stage1/`):
+- **Better:** the giant now stands as one solid tower reaching high (`giants-ground`, `giants-y400-fog0`), where at 0
+  it was scattered foam with a lone head floating above.
+- **Not yet right:**
+  1. **A triangle, not a stem.** The silhouette is a near-perfect triangle with straight sloping sides. Probably the
+     fringe: where the giant share is partial, the old steep dome still applies (not traced).
+  2. **Vertical comb streaks** on the giants' heads in the keeper-seeded weather views (`weather-5-building`,
+     `weather-8-unsettled`), not there at 0. Suspected cause: the 16-billow mass read's 8-bit filter weights (llvmpipe;
+     GPUs have similar sub-texel precision), magnified now that the stem's threshold barely changes with height and
+     no bumps break up the steps. The same kind of fault was found once before in `cumulusField` and fixed with
+     hand-blended reads. Not traced.
+  3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. The wear (billow-sized) is not
+     yet calmed by Giant Form.
+- **Next:** trace items 1 and 2 before stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
+  the wear, then stage 3 (wider).
+- Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).

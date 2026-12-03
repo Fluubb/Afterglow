@@ -99,6 +99,8 @@ uniform vec3 agCloudTint;
 uniform vec4 agCumulus;
 // How much Cumulus frays into wisps (Wisps), in x.
 uniform vec4 agWisps;
+// How far a Cumulus giant is drawn as one storm tower (Giant Form).
+uniform float agGiantForm;
 // Where Cumulus clusters form: x Near Clouds, y Far Clouds, z Cloud Day Cycle, w Clear Sun.
 uniform vec4 agCloudMix;
 // x Near Distance (blocks; 0: the render distance), y Giant Size, z Anvils, w Cloud Shadows.

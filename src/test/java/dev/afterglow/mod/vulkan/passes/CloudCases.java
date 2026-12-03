@@ -193,7 +193,7 @@ final class CloudCases {
 
     /**
      * Every case: each Cloud Resolution and Cloud Quality at noon with the mountain cloud, four more at Half Medium,
-     * the giants' (one with Anvils 0, two for the anvils), the wisps' (none, strong in thunder, strong in rain, strong
+     * the giants' (one with Anvils 0, two for the anvils, one at Giant Form 0, one on a thin day), the wisps' (none, strong in thunder, strong in rain, strong
      * at Full Ultra and on the giants), and an overcast day.
      */
     static List<Case> all() {
@@ -213,6 +213,12 @@ final class CloudCases {
         // Anvils 0: the giants grow to their full size, as before the tropopause (every other case caps them).
         cases.add(new Case("half-high-giants-anvils0", 2, 3, 0f, 0f, 6000, 12000, true, ClusterField.GIANTS, START.y,
             1f, 0f, Map.of("ANVILS", "0.0")));
+        // Giant Form 0: the giants as before the storm towers (every other case draws them as towers), and the towers
+        // on a thin day (Weather Variety Full, Clear locked: the giants keep their cover).
+        cases.add(new Case("half-high-giants-form0", 2, 3, 0f, 0f, 9000, 12000, true, ClusterField.GIANTS, START.y,
+            1f, 0f, Map.of("GIANT_FORM", "0.0")));
+        cases.add(new Case("half-high-giants-thin-day", 2, 3, 0f, 0f, 9000, 12000, true, ClusterField.GIANTS,
+            START.y, 1f, 0f, Map.of("WEATHER_LOCK", "1", "WEATHER_VARIETY", "2")));
         // The giants' anvils in the afternoon, and thicker in a thunderstorm.
         cases.add(new Case("anvils-high", 2, 3, 0f, 0f, 9000, 12000, true, ClusterField.GIANTS, START.y, 1f, 0f,
             Map.of()));
