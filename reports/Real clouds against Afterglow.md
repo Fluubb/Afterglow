@@ -274,6 +274,7 @@ These appear identically in the GLSL and Slang pictures, so they come from share
 
 **B2. Detached blobs floating high above the giants' mass** (giants-y400, top of frame).
 - **Found (2026-12-03):** they are the anvil. With Anvils 0 they vanish (giants-y400-fog0, llvmpipe). They hang as box-shaped lumps with sharp vertical sides, apart from the capped heads below.
+- **Done in part (2026-12-03, llvmpipe only):** the anvil's footprint had a rim: its gate on the parent's height (0.95–1.05 of the tropopause) cut through a top that falls from thousands of blocks to none across a cell's edge. The gate is now on the giant's top at full towers, and the footprint fades with the map's giant. The sheets still float: the giants' drawn bodies have cloud only up to about 0.2 of the tropopause (the lone giant fixture, 35–45 of 8,192 points at 0.1–0.2, none above 0.5), though the cluster model gives them tops past it. That is C3's foam, not the anvil.
 - **What was to check.** Whether these are anvil or shelf slabs whose parent column is cut away by the cap, or shapes from the slow field above the capped top (`cumulus.glsl:164-176, 395-468`).
 
 **B3. Pale translucent rectangles with vertical edges at the horizon** (weather-4-hazy, also faintly in the fair frames).
@@ -356,6 +357,7 @@ This avoids a Slang copy and works with every cloud style. The deck then does no
 **C4. Turn the anvil the right way up, and taper it.**
 - **What to change.** Make the slab's top a hard, flat cut at the tropopause. Move fibres and raggedness to the underside and the downwind edge, and thin the slab toward its far end. Optionally add an overshooting dome a few hundred blocks wide (scaled from 1–10 km), standing about 0.05–0.1 × tropopause above the anvil over strong giants.
 - **Why.** Stull's flat top, photo 4545's level top edge and frayed far end, and Bedka et al.'s overshooting tops.
+- **Done (2026-12-03, llvmpipe only), except the overshooting dome:** a flat lid fading over the top hundredth of the tropopause, a ragged underside from 0.9 to 0.98 of it (lower where thick, raised toward the thin edges, moved by the fibres). Test: `CloudMarchDeviceTest.anvilsFadeAtTheirEdgesAndLieFlatOnTop`. The WMO atlas: the upper part "nearly always flattened", spreading as an anvil or plume, a half anvil in strong shear; the NASA AMU anvil report (Phase I, 2000) measures anvils to the edge of their opaque part, with a transparent edge beyond.
 - **Payoff.** Medium (far storms only).
 - **Cost.** Small: `cumulus.glsl:477-531` and its Slang copy, plus the `anvils.slang` fixture's asserts (`CloudMarchDeviceTest.anvilsSpreadDownwindOfTallGiants`).
 

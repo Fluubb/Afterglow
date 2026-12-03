@@ -434,8 +434,8 @@ static float3 cumulusFieldHere = float3(0.0);
 // cumulus.glsl cumulusAnvilBand() (CUMULUS_ANVILS)
 float cumulusAnvilBand(float above)
 {
-    float tropo = cumulusTropopause();
-    return 1.0 - smoothstep(0.0, 1.0, abs(above - 0.97 * tropo) / (0.05 * tropo));
+    float h = above / cumulusTropopause();
+    return (1.0 - smoothstep(0.99, 1.0, h)) * smoothstep(0.9, 0.91, h);
 }
 
 // cumulus.glsl cumulusAnvilAmount() (CUMULUS_ANVILS)
@@ -459,8 +459,8 @@ float cumulusAnvilAmount(float3 worldPos, float3 field)
         float4 from = clusterAt(worldPos.xz + upwind * s * clusterCell(), field);
         float towers = cumulusTowers(from);
         float size = cumulusSize(from);
-        float tall = smoothstep(0.95, 1.05, cumulusTopFrom(towers, from.w, size, 0.5) / tropo);
-        float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.15, -0.05, from.y);
+        float tall = smoothstep(0.95, 1.05, cumulusTopFrom(1.0, from.w, size, 0.5) / tropo);
+        float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.3, 0.05, from.y);
         amount = max(amount, giant * tall * (1.0 - 0.6 * s / CUMULUS_ANVIL_REACH));
     }
     return band * amount;
@@ -477,7 +477,10 @@ float cumulusAnvil(float3 worldPos, float3 field, float amount, float stepSize)
     precise float3 q = (worldPos + float3(cloudWind().x, 0.0, cloudWind().y)) / scale;
     float fibre = lerp(cumulusFibre(q, cumulusRegion(field.z)), 0.5, smoothstep(0.25, 0.5, stepSize / scale));
     float streaks = lerp(0.6, 1.0, smoothstep(0.35, 0.65, fibre));
-    return clamp(0.5 * amount * streaks * frame.agCloudMix2.z * (1.0 + frame.thunderStrength), 0.0, 0.5);
+    float h = (worldPos.y - cloudAltitude()) / cumulusTropopause();
+    float underside = 0.9 + 0.06 * (1.0 - amount) + 0.04 * (fibre - 0.5);
+    float hang = smoothstep(underside, underside + 0.02, h);
+    return clamp(0.5 * amount * streaks * hang * frame.agCloudMix2.z * (1.0 + frame.thunderStrength), 0.0, 0.5);
 }
 
 // cumulus.glsl cumulusEmpty()

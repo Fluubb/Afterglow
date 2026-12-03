@@ -2,7 +2,8 @@
 // CloudMarchDeviceTest's anvilsSpreadDownwindOfTallGiants. The grid lies level at a height given as a share of the
 // tropopause, along the wind (x: from 1.5 cells upwind of the giant's cell to 2.5 cells downwind) and across it (y: a
 // cell either side). It gives the density the march sees there, the anvil alone (cumulusAnvil), where the giant
-// stands, or the most shelf (cumulusShelfAt) anywhere up the column (for shelvesCoverTheirGiants).
+// stands, the most shelf (cumulusShelfAt) anywhere up the column (for shelvesCoverTheirGiants), or the anvil's amount
+// (for anvilsFadeAtTheirEdgesAndLieFlatOnTop).
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.clouds;
@@ -21,7 +22,8 @@ struct Push
     // The reads' spacing, in blocks.
     float stepSize;
     // When 1, the anvil alone instead of the density; when 2, how much of a giant the cluster map puts there; when 3,
-    // the most shelf at any height from the base up to 3,600 blocks (in 6-block steps, finer than the thinnest shelf).
+    // the most shelf at any height from the base up to 3,600 blocks (in 6-block steps, finer than the thinnest shelf);
+    // when 4, how much anvil there can be (cumulusAnvilAmount), before its streaks and underside.
     float only;
 };
 [[vk::push_constant]] Push push;
@@ -48,6 +50,11 @@ void density(uint3 id : SV_DispatchThreadID)
     float c = (-1.0 + 2.0 * (float(p.y) + 0.5) / float(height)) * clusterCell();
     float2 xz = centre + along * a + across * c;
     float3 at = float3(xz.x, cloudAltitude() + push.height * cumulusTropopause(), xz.y);
+    if (push.only > 3.5)
+    {
+        densities[p] = cumulusAnvilAmount(at, cumulusField(at.xz));
+        return;
+    }
     if (push.only > 2.5)
     {
         float3 field = cumulusField(at.xz);

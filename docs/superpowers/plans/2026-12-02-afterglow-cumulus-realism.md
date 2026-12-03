@@ -395,5 +395,7 @@ lines (stages A, B, C) and in each commit message.
   C4 and as a suspect in the straight-line artefacts (B1).
 - The straight lines (B1) were the shelves, not the anvil: fixed after the pack-look work (see CLAUDE.md's "Cumulus
   shelves"). The anvil is the detached blobs (B2).
+- The anvil turned the right way up and given soft edges (C4, B2 in part). Its sheets still float because the giants'
+  drawn bodies never rise to them (C3).
 - Next: `docs/superpowers/plans/2026-12-03-afterglow-cloud-views-pack-look.md` (pictures in the pack's own look before
   any tuning).

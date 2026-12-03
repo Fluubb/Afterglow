@@ -655,6 +655,83 @@ class CloudMarchDeviceTest {
     }
 
     /**
+     * The anvil's shape, as a real one (report B2, C4): its outline fades (no rim where it starts, which drew box-shaped
+     * lumps with sheer sides), its top is a flat lid at the tropopause, and its underside is the ragged side, rising
+     * toward its thin edges (WMO: the upper part "nearly always flattened", mamma and virga beneath; an opaque anvil
+     * near the storm with a transparent edge downwind).
+     */
+    @Test
+    void anvilsFadeAtTheirEdgesAndLieFlatOnTop() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("anvils-shape", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of());
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                float[] amount = anvilDensities(run, out, 1f, 0.95f, 4f);
+                float most = 0f;
+                float jump = 0f;
+                for (int y = 0; y < GRID_HEIGHT; y++) {
+                    for (int x = 0; x < GRID_WIDTH; x++) {
+                        float v = amount[y * GRID_WIDTH + x];
+                        most = Math.max(most, v);
+                        if (x + 1 < GRID_WIDTH) {
+                            jump = Math.max(jump, Math.abs(v - amount[y * GRID_WIDTH + x + 1]));
+                        }
+                        if (y + 1 < GRID_HEIGHT) {
+                            jump = Math.max(jump, Math.abs(v - amount[(y + 1) * GRID_WIDTH + x]));
+                        }
+                    }
+                }
+                assertTrue(most > 0.5f, "an anvil about the giant (" + most + ")");
+                // Points 1/32 of a cell (40 blocks) apart: a fade over a few hundred blocks, as the cluster map's giant
+                // fades (up to 0.14 a point here), not a rim (0.6 in one point before 2026-12-03).
+                assertTrue(jump < 0.3f, "the anvil fades at its edges (largest step " + jump + ")");
+
+                int heights = 41;
+                float[][] slices = new float[heights][];
+                for (int k = 0; k < heights; k++) {
+                    slices[k] = anvilDensities(run, out, 1f, 0.84f + 0.005f * k, true);
+                }
+                double topSum = 0, topSq = 0, lowSum = 0, lowSq = 0;
+                int columns = 0;
+                for (int i = 0; i < GRID_WIDTH * GRID_HEIGHT; i++) {
+                    int top = -1;
+                    int low = -1;
+                    float peak = 0f;
+                    for (int k = 0; k < heights; k++) {
+                        peak = Math.max(peak, slices[k][i]);
+                        if (slices[k][i] > 0.02f) {
+                            top = k;
+                            low = low < 0 ? k : low;
+                        }
+                    }
+                    if (peak > 0.1f) {
+                        float t = 0.84f + 0.005f * top;
+                        float l = 0.84f + 0.005f * low;
+                        topSum += t;
+                        topSq += t * t;
+                        lowSum += l;
+                        lowSq += l * l;
+                        columns++;
+                    }
+                }
+                assertTrue(columns > 200, "the anvil stands in the grid (" + columns + " columns)");
+                double topMean = topSum / columns;
+                double topSpread = Math.sqrt(Math.max(0, topSq / columns - topMean * topMean));
+                double lowMean = lowSum / columns;
+                double lowSpread = Math.sqrt(Math.max(0, lowSq / columns - lowMean * lowMean));
+                String seen = String.format(" (top %.4f +- %.4f, underside %.4f +- %.4f of the tropopause)", topMean,
+                    topSpread, lowMean, lowSpread);
+                assertTrue(topMean > 0.975 && topMean < 1.01, "the top lies at the tropopause" + seen);
+                assertTrue(topSpread < 0.006, "the top is flat" + seen);
+                assertTrue(lowSpread > 2.5 * topSpread && lowSpread > 0.01, "the underside is the ragged side" + seen);
+            }
+        }
+    }
+
+    /**
      * Shelves: a giant carries its own shelf across its footprint (moved downwind), or none. Each cell's choice comes
      * from a hash of where it is, so the lone giant is moved across eight cells of the world in turn; in none may a
      * shelf lie only along the edge toward a neighbouring cell (which drew straight lines in perspective, report B1),

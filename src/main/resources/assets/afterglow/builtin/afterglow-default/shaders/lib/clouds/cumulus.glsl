@@ -496,11 +496,13 @@ const float CUMULUS_ANVIL_REACH = 0.9;
 // The field (cumulusField) at the point cumulusBody last read, for the anvil (cumulusCloud).
 vec3 cumulusFieldHere = vec3(0.0);
 
-// How much of an anvil's slab a height above the base is in: 1 at 0.97 of the tropopause, nothing 0.05 of it above
-// or below, so the slab is a tenth of the tropopause deep and lies under the capped heads' tops (1.06).
+// How much of an anvil's slab a height above the base is in: a flat lid at the tropopause (fading over its top
+// hundredth, as a real anvil is "nearly always flattened" on top, WMO cloud atlas), and nothing below 0.9 of it, the
+// lowest its ragged underside reaches (cumulusAnvil raises the underside in places). It lies under the capped heads'
+// tops (1.06).
 float cumulusAnvilBand(float above) {
-    float tropo = cumulusTropopause();
-    return 1.0 - smoothstep(0.0, 1.0, abs(above - 0.97 * tropo) / (0.05 * tropo));
+    float h = above / cumulusTropopause();
+    return (1.0 - smoothstep(0.99, 1.0, h)) * smoothstep(0.9, 0.91, h);
 }
 
 // How much anvil can be at a point, 0 to 1, before its streaks (cumulusAnvil): where a giant upwind of it, within
@@ -523,9 +525,11 @@ float cumulusAnvilAmount(vec3 worldPos, vec3 field) {
         vec4 from = clusterAt(worldPos.xz + upwind * s * clusterCell(), field);
         float towers = cumulusTowers(from);
         float size = cumulusSize(from);
-        // A giant, cloudy, whose top (at its middling height) would pass the tropopause.
-        float tall = smoothstep(0.95, 1.05, cumulusTopFrom(towers, from.w, size, 0.5) / tropo);
-        float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.15, -0.05, from.y);
+        // A giant, cloudy, whose top (at its middling height, at its full towers) would pass the tropopause. Where
+        // it is drawn is how much of a giant the map puts there (giant): its top there falls from thousands of
+        // blocks to none across a cell's edge, so a window on the top there would cut a hard rim.
+        float tall = smoothstep(0.95, 1.05, cumulusTopFrom(1.0, from.w, size, 0.5) / tropo);
+        float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.3, 0.05, from.y);
         amount = max(amount, giant * tall * (1.0 - 0.6 * s / CUMULUS_ANVIL_REACH));
     }
     return band * amount;
@@ -542,7 +546,12 @@ float cumulusAnvil(vec3 worldPos, vec3 field, float amount, float stepSize) {
     CUMULUS_PRECISE vec3 q = (worldPos + vec3(cloudWind().x, 0.0, cloudWind().y)) / scale;
     float fibre = mix(cumulusFibre(q, cumulusRegion(field.z)), 0.5, smoothstep(0.25, 0.5, stepSize / scale));
     float streaks = mix(0.6, 1.0, smoothstep(0.35, 0.65, fibre));
-    return clamp(0.5 * amount * streaks * agCloudMix2.z * (1.0 + thunderStrength), 0.0, 0.5);
+    // The ragged underside: the slab is deepest where the anvil is thick and thins toward its edges (opaque near the
+    // storm, transparent downwind), and its underside hangs lower or higher with the fibres, the top staying flat.
+    float h = (worldPos.y - cloudAltitude()) / cumulusTropopause();
+    float underside = 0.9 + 0.06 * (1.0 - amount) + 0.04 * (fibre - 0.5);
+    float hang = smoothstep(underside, underside + 0.02, h);
+    return clamp(0.5 * amount * streaks * hang * agCloudMix2.z * (1.0 + thunderStrength), 0.0, 0.5);
 }
 #endif
 

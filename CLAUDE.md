@@ -491,8 +491,10 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     `lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`; Anvils `ANVILS` 0–2, mood, `agCloudMix2.z`;
     High and Ultra only, with the giants): a tropopause at 0.6 of the tallest possible giant's height above the base
     (2,700 blocks at the defaults); a giant's top is capped at 1.06 of it, in the body and in the light by height. A
-    slab of anvil, centred at 0.97 of it and a tenth of it deep, lies downwind of every cloudy giant whose middling top
-    would pass the tropopause: three reads of the cluster map, 0, 0.45 and 0.9 cells upwind, thinning 40 % over that
+    slab of anvil, a flat lid at the tropopause (fading over its top hundredth) whose ragged underside hangs to 0.9–0.98
+    of it (lower where the anvil is thick, raised toward its thin edges, moved ±0.02 by the fibres), lies downwind of
+    every cloudy giant whose middling top at full towers would pass the tropopause, fading with how much of a giant the
+    map puts there (no rim): three reads of the cluster map, 0, 0.45 and 0.9 cells upwind, thinning 40 % over that
     reach; at most 0.5 dense (×Anvils, ×(1 + thunder)), streaked by the wisps' fibres read at a tower's size (fading
     as the reads spread past 80–160 blocks at Cumulus Size 1). Laid over the body as the shelves are, in the march's
     and the light's reads; `cumulusEmpty` stops the leap at it. At Anvils 0: no cap and no anvil, bit for bit.
@@ -504,8 +506,14 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     against Slang on llvmpipe, `anvils-high` and `anvils-thunder` with the other cases, all passing (46 tests, 1
     skipped: `rendersViews`). Looked at in `rendersViews` pictures on llvmpipe (`weather-5-building`, Anvils 1 against
     a temporary build at 0): a pale flat sheet over the left bank's head, nothing else changed much; its lower edge
-    reads hard and its upper edge ragged (a real anvil is the other way round: a flat smooth top, a ragged base). Not
-    seen in the game or on a GPU; GPU cost not measured; values untuned guesses.
+    reads hard and its upper edge ragged (a real anvil is the other way round: a flat smooth top, a ragged base). Since
+    2026-12-03 the right way up and without a rim (report B2, C4): `CloudMarchDeviceTest.anvilsFadeAtTheirEdgesAndLieFlatOnTop`
+    (fixture mode 4, the amount alone: no step over 0.3 between points 40 blocks apart, where it was 0.6; the top
+    flat at the tropopause, the underside varying more) failed on the old code and passes; the old band fails its
+    underside check. GLSL against Slang on llvmpipe (Mesa 25.2.8) in every march case. Seen in `rendersViews` on
+    llvmpipe: the sheets still float, as the giants' drawn bodies never reach them (the lone giant's body has cloud
+    up to about 0.2 of the tropopause only, though the cluster model gives it a top past it: report C3). Not seen in
+    the game or on a GPU; GPU cost not measured; values untuned guesses.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only
   as a part of the giants' total weight (`cumulusCellGiant`: a cell's tower amount × its size past 1.5–3, read with
