@@ -116,6 +116,17 @@ class BuiltinPackTest {
     }
 
     @Test
+    void theFinishIsSharedWithTheTests() throws Exception {
+        // final's colour work lives in lib/finish.glsl, so CloudMarchDeviceTest's pack-look pictures run the same code.
+        String fin = compositePassSource("final", Map.of());
+        assertTrue(fin.contains("vec3 finishColor(vec3 color, float exposure, float adapted, vec2 texcoord)"));
+        assertTrue(functionBody(fin, "void main(").contains("finishColor("), "final calls it");
+        for (String f : java.util.List.of("vec3 soft(", "vec3 agx(", "vec3 neutral(", "vec3 splitTone(")) {
+            assertEquals(1, fin.split(java.util.regex.Pattern.quote(f), -1).length - 1, f + " defined once");
+        }
+    }
+
+    @Test
     void screenAndWorldReflectionsCompileTogether() throws Exception {
         assertTrue(compositePassSource("composite1", Map.of()).contains("worldReflection("), "Screen + World traces the copy");
         assertTrue(compositePassSource("composite1", Map.of("REFLECTIONS", "2")).contains("worldReflection("), "World traces the copy");
