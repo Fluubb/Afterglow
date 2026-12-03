@@ -125,7 +125,7 @@ and its note says so:
   the figures and links into the design note. Don't go on memory or on what other shader packs do. Where a choice
   departs from reality on purpose (for looks, scale or cost), say so in the note. Start from
   `docs/superpowers/specs/2026-12-02-afterglow-cumulus-realism-design.md`, which compares today's Cumulus with real
-  cumulus.
+  cumulus. Giants as storm towers (report C3, not built): `docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md`.
 - Pack-specific extensions are written as `shaders.properties` comments (`# afterglow.…`) so Iris/OptiFine
   ignore them.
 - Interface text lives in `src/main/resources/assets/afterglow/lang/en_us.json` (`Component.translatable`, or
