@@ -83,7 +83,8 @@ without the game (whose cluster births change with the frame time, so builds can
 
 Writes `NAME-glsl.png`, `NAME-native.png` (the history) and `NAME-native-raw.png` (one frame's march) for each view
 in `CloudMarchDeviceTest.CloudView.all()`: frames of sky only, over the synthetic cluster field (which moves with the
-camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those. `weather-0-off` … `weather-8-unsettled` lock each
+camera). `AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,...` draws only those; `AFTERGLOW_CLOUD_VIEWS_OPTIONS="NAME=value,..."` lays
+options over every view's (e.g. `ANVILS=0.0`, to tell one feature's shapes from another's). `weather-0-off` … `weather-8-unsettled` lock each
 weather type (Variety Mild; 0 is Variety off) at 15:00 over the clusters the pack's own keeper (`shadowcomp3`) seeds
 (`ClusterField.KEEPER`: run before each frame, so Near/Far Clouds and Tower Amount count); the plain sky behind does
 not show the type's sky colour. **Judge looks from `NAME-pack.png`, not `-glsl`/`-native`:** it is the GLSL history over
@@ -105,7 +106,8 @@ and its note says so:
   the game (most is seen on llvmpipe or in unit tests only).
 - The weather spec's in-game checks ("How we'll know it works"), including its frame-time budget.
 - Which cloud style the quality profiles select: no profile picks Cumulus today (`profile.*` in `shaders.properties`),
-  so the realism work reaches only players who choose it.
+  so the realism work reaches only players who choose it. A separate selection is planned later; not part of the
+  Cumulus work now.
 
 ## Conventions
 
@@ -504,6 +506,17 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     a temporary build at 0): a pale flat sheet over the left bank's head, nothing else changed much; its lower edge
     reads hard and its upper edge ragged (a real anvil is the other way round: a flat smooth top, a ragged base). Not
     seen in the game or on a GPU; GPU cost not measured; values untuned guesses.
+- **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
+  shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only
+  as a part of the giants' total weight (`cumulusCellGiant`: a cell's tower amount × its size past 1.5–3, read with
+  `texelFetch`). Before 2026-12-03 the shares were measured against all four cells, giants or not, so near a cell edge
+  a shelf reached only where the blend passed 0.45: thin strips along cell edges, seen as straight lines converging on
+  the giants and straight bars beside them (report B1). **Status:** `CloudMarchDeviceTest.shelvesCoverTheirGiants`
+  (fixture mode 3 of `src/passfixtures/anvils.slang`, Slang only: a lone giant at eight camera offsets, the shelves
+  must cover at least half the columns under the giant and reach none where it has no share) failed on the old code
+  and passes; GLSL against Slang on llvmpipe (Mesa 25.2.8) in every march case. Seen on a software Vulkan device only
+  (`rendersViews`, giants-y400-fog0 and giant-side-fog0): the lines and bars are gone. A thin horizontal line at the
+  horizon in giants-y400 stays with Anvils 0 as well; not traced. Not seen in the game or on a GPU.
 - **Cumulus wisps** (`lib/clouds/cumulus.glsl`, copied line for line in `cumulus.slang`): Wisps option `WISPS` 0–2
   (mood, `agWisps.x`; none at Cloud Quality Low, which has no detail). `cumulusBody(p, detail, stepSize, wisps)` holds
   the shape and `cumulusCloud` lays the shelves over it; `cumulusDensity` passes `agWisps.x·detail`, and

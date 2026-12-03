@@ -270,8 +270,11 @@ These appear identically in the GLSL and Slang pictures, so they come from share
 - **First tests.** Anvils 0, Cloud Quality 2 (no leaps, no giants) and shelves off. Each run isolates one candidate.
 - **Payoff.** High: straight lines are the most obviously synthetic thing in the frames.
 
+*Fixed (2026-12-03, llvmpipe only).* The shelves: `cumulusShelfAt` measured each cell's share of a giant's shelves against all four neighbouring cells, giants or not, so near a cell edge the shelf survived only in thin strips where the blend crossed 0.45. Each share now counts against the giants' own weight. Leaps (a 40-block leap cap kept the lines) and anvils (Anvils 0 kept them) were ruled out first. Test: `CloudMarchDeviceTest.shelvesCoverTheirGiants`. A thin horizontal line at the horizon in giants-y400 remains with Anvils 0; not traced.
+
 **B2. Detached blobs floating high above the giants' mass** (giants-y400, top of frame).
-- **What to check.** Whether these are anvil or shelf slabs whose parent column is cut away by the cap, or shapes from the slow field above the capped top (`cumulus.glsl:164-176, 395-468`).
+- **Found (2026-12-03):** they are the anvil. With Anvils 0 they vanish (giants-y400-fog0, llvmpipe). They hang as box-shaped lumps with sharp vertical sides, apart from the capped heads below.
+- **What was to check.** Whether these are anvil or shelf slabs whose parent column is cut away by the cap, or shapes from the slow field above the capped top (`cumulus.glsl:164-176, 395-468`).
 
 **B3. Pale translucent rectangles with vertical edges at the horizon** (weather-4-hazy, also faintly in the fair frames).
 - **Candidate causes.** The Cumulus Distance fade over the last 15 % (`march.glsl:324-331`), the 16,000-block cap in `layerSpan` (`common.glsl:89-117`), or far cluster cells cut by their cell boundaries. Vertical edges point at a per-cell quantity, not a per-distance one.

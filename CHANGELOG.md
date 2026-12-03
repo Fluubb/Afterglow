@@ -38,6 +38,8 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 - The interface text can be translated (`assets/afterglow/lang/en_us.json`). Pack failure reasons are still English.
 
 ### Fixed
+- Cumulus giants in Afterglow Default no longer draw thin straight lines and bars beside them (their shelves
+  were cut into strips along the cloud cells' edges).
 - Profile buttons of packs that write their profiles as `OPTION:value` (Super Duper Vanilla, Shrimple, Visual
   Vibrance) now set those options.
 - Complementary's and Spooklementary's lower profiles turn colored lighting off again, and the option can be set

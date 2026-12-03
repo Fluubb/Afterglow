@@ -397,6 +397,18 @@ float cumulusMassToSun(vec3 worldPos, vec3 toSun, float from) {
 // reads its giant's size from the cluster map where it is (the gate in cumulusShelfAt).
 const float CUMULUS_SHELF_REACH = 0.3;
 
+// How much of a giant the cluster map keeps in one cell (a whole cell number, as clusterAt's filter blends them): its
+// towers and its size, read as cumulusShelfAt's gate reads them; 0 outside the map.
+float cumulusCellGiant(vec2 cell) {
+    ivec2 texel = ivec2(cell - clusterBase());
+    if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE)) {
+        return 0.0;
+    }
+    vec4 now = texelFetch(cloud_cluster_now_sampler, texel, 0);
+    float size = now.r > 0.01 ? now.b / now.r : 1.0;
+    return smoothstep(0.1, 0.55, now.r) * smoothstep(1.5, 3.0, size);
+}
+
 // How much of a giant's shelf there is at a point, 0 to 1, before its edge is torn (cumulusShelf). About half the
 // giants carry one or two: flat sheets a few tens of blocks deep, at about a third and two thirds of the giant's
 // full height, each cluster's at heights of its own. A shelf lies where its cluster is, moved downwind, so it stands
@@ -412,11 +424,13 @@ float cumulusShelfAt(vec3 worldPos, vec3 field, vec4 cluster) {
     vec2 upwind = -normalize(clusterVelocity() + vec2(1e-4, 0.0));
     vec2 at = worldPos.xz + upwind * CUMULUS_SHELF_REACH * clusterCell();
     // Which of the cells round that point carry shelves, and at what heights: each cell's own, weighted as the
-    // cluster map's filtered read weights the cells (clusterAt), so a shelf keeps one height right across its
-    // cluster and ends toward a neighbour that has none.
+    // cluster map's filtered read weights the cells (clusterAt), and by how much of a giant each holds, so a giant
+    // carries its own cell's shelf right across it, at one height, or none. (Weighted by the read alone, a giant
+    // whose cell drew none took a strip of a neighbour's along their shared edge: straight lines in the sky.)
     vec2 f = clusterCellAt(at) + (field.yz - vec2(0.0, 0.5)) * 0.7 - 0.5;
     vec2 first = floor(f);
     vec2 t = f - first;
+    float giants = 0.0;
     float lower = 0.0;
     float lowerHeight = 0.0;
     float upper = 0.0;
@@ -424,11 +438,12 @@ float cumulusShelfAt(vec3 worldPos, vec3 field, vec4 cluster) {
     for (int i = 0; i < 4; i++) {
         vec2 corner = vec2(float(i & 1), float(i >> 1));
         vec2 cell = first + corner;
+        vec2 w2 = mix(1.0 - t, t, corner);
+        float w = w2.x * w2.y * cumulusCellGiant(cell);
+        giants += w;
         if (clusterHash(cell, 71.0) >= 0.5) {
             continue;
         }
-        vec2 w2 = mix(1.0 - t, t, corner);
-        float w = w2.x * w2.y;
         lower += w;
         lowerHeight += w * (0.28 + 0.12 * clusterHash(cell, 72.0));
         if (clusterHash(cell, 74.0) < 0.5) {
@@ -436,15 +451,15 @@ float cumulusShelfAt(vec3 worldPos, vec3 field, vec4 cluster) {
             upperHeight += w * (0.58 + 0.14 * clusterHash(cell, 73.0));
         }
     }
-    if (lower <= 0.45) {
+    if (lower <= 0.45 * giants || giants <= 0.0) {
         return 0.0;
     }
     // The giant's full height: the shelf does not ride its top up and down, so it stays level.
     float full = 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * cluster.z;
     float halfDepth = 0.5 * max(0.02 * full, 24.0);
-    float slab = smoothstep(0.45, 0.7, lower) * (1.0 - smoothstep(0.0, 1.0, abs(above - lowerHeight / lower * full) / halfDepth));
-    if (upper > 0.45) {
-        slab = max(slab, smoothstep(0.45, 0.7, upper)
+    float slab = smoothstep(0.45, 0.7, lower / giants) * (1.0 - smoothstep(0.0, 1.0, abs(above - lowerHeight / lower * full) / halfDepth));
+    if (upper > 0.45 * giants) {
+        slab = max(slab, smoothstep(0.45, 0.7, upper / giants)
             * (1.0 - smoothstep(0.0, 1.0, abs(above - upperHeight / upper * full) / halfDepth)));
     }
     if (slab <= 0.0) {

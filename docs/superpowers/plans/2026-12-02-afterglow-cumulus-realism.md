@@ -393,5 +393,7 @@ lines (stages A, B, C) and in each commit message.
 - Known afterwards: the anvil's edges are the wrong way round (hard lower edge, ragged top; a real anvil is flat on top
   and ragged below), and it ships on by default (`ANVILS 1`). `reports/Real clouds against Afterglow.md` lists it as
   C4 and as a suspect in the straight-line artefacts (B1).
+- The straight lines (B1) were the shelves, not the anvil: fixed after the pack-look work (see CLAUDE.md's "Cumulus
+  shelves"). The anvil is the detached blobs (B2).
 - Next: `docs/superpowers/plans/2026-12-03-afterglow-cloud-views-pack-look.md` (pictures in the pack's own look before
   any tuning).

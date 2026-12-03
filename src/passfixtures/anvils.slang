@@ -1,8 +1,8 @@
 // For the tests only: the native march's Cumulus at a grid of world points about a giant, one per texel, for
 // CloudMarchDeviceTest's anvilsSpreadDownwindOfTallGiants. The grid lies level at a height given as a share of the
 // tropopause, along the wind (x: from 1.5 cells upwind of the giant's cell to 2.5 cells downwind) and across it (y: a
-// cell either side). It gives the density the march sees there, the anvil alone (cumulusAnvil), or where the giant
-// stands.
+// cell either side). It gives the density the march sees there, the anvil alone (cumulusAnvil), where the giant
+// stands, or the most shelf (cumulusShelfAt) anywhere up the column (for shelvesCoverTheirGiants).
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.clouds;
@@ -20,7 +20,8 @@ struct Push
     float height;
     // The reads' spacing, in blocks.
     float stepSize;
-    // When 1, the anvil alone instead of the density; when 2, how much of a giant the cluster map puts there.
+    // When 1, the anvil alone instead of the density; when 2, how much of a giant the cluster map puts there; when 3,
+    // the most shelf at any height from the base up to 3,600 blocks (in 6-block steps, finer than the thinnest shelf).
     float only;
 };
 [[vk::push_constant]] Push push;
@@ -47,6 +48,18 @@ void density(uint3 id : SV_DispatchThreadID)
     float c = (-1.0 + 2.0 * (float(p.y) + 0.5) / float(height)) * clusterCell();
     float2 xz = centre + along * a + across * c;
     float3 at = float3(xz.x, cloudAltitude() + push.height * cumulusTropopause(), xz.y);
+    if (push.only > 2.5)
+    {
+        float3 field = cumulusField(at.xz);
+        float4 cluster = clusterAt(at.xz, field);
+        float most = 0.0;
+        for (int k = 0; k < 600; k++)
+        {
+            most = max(most, cumulusShelfAt(float3(at.x, cloudAltitude() + 6.0 * float(k), at.z), field, cluster));
+        }
+        densities[p] = most;
+        return;
+    }
     if (push.only > 1.5)
     {
         float4 cluster = clusterAt(at.xz, cumulusField(at.xz));

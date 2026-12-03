@@ -339,6 +339,19 @@ float cumulusMassToSun(float3 worldPos, float3 toSun, float from)
 // cumulus.glsl CUMULUS_SHELF_REACH
 static const float CUMULUS_SHELF_REACH = 0.3;
 
+// cumulus.glsl cumulusCellGiant()
+float cumulusCellGiant(float2 cell)
+{
+    int2 texel = int2(cell - clusterBase());
+    if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE))
+    {
+        return 0.0;
+    }
+    float4 now = clusters.Load(int3(texel, 0));
+    float size = now.r > 0.01 ? now.b / now.r : 1.0;
+    return smoothstep(0.1, 0.55, now.r) * smoothstep(1.5, 3.0, size);
+}
+
 // cumulus.glsl cumulusShelfAt() (CUMULUS_SHELVES)
 float cumulusShelfAt(float3 worldPos, float3 field, float4 cluster)
 {
@@ -352,6 +365,7 @@ float cumulusShelfAt(float3 worldPos, float3 field, float4 cluster)
     float2 f = clusterCellAt(at) + (field.yz - float2(0.0, 0.5)) * 0.7 - 0.5;
     float2 first = floor(f);
     float2 t = f - first;
+    float giants = 0.0;
     float lower = 0.0;
     float lowerHeight = 0.0;
     float upper = 0.0;
@@ -360,12 +374,13 @@ float cumulusShelfAt(float3 worldPos, float3 field, float4 cluster)
     {
         float2 corner = float2(float(i & 1), float(i >> 1));
         float2 cell = first + corner;
+        float2 w2 = lerp(1.0 - t, t, corner);
+        float w = w2.x * w2.y * cumulusCellGiant(cell);
+        giants += w;
         if (clusterHash(cell, 71.0) >= 0.5)
         {
             continue;
         }
-        float2 w2 = lerp(1.0 - t, t, corner);
-        float w = w2.x * w2.y;
         lower += w;
         lowerHeight += w * (0.28 + 0.12 * clusterHash(cell, 72.0));
         if (clusterHash(cell, 74.0) < 0.5)
@@ -374,16 +389,16 @@ float cumulusShelfAt(float3 worldPos, float3 field, float4 cluster)
             upperHeight += w * (0.58 + 0.14 * clusterHash(cell, 73.0));
         }
     }
-    if (lower <= 0.45)
+    if (lower <= 0.45 * giants || giants <= 0.0)
     {
         return 0.0;
     }
     float full = 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength) * cluster.z;
     float halfDepth = 0.5 * max(0.02 * full, 24.0);
-    float slab = smoothstep(0.45, 0.7, lower) * (1.0 - smoothstep(0.0, 1.0, abs(above - lowerHeight / lower * full) / halfDepth));
-    if (upper > 0.45)
+    float slab = smoothstep(0.45, 0.7, lower / giants) * (1.0 - smoothstep(0.0, 1.0, abs(above - lowerHeight / lower * full) / halfDepth));
+    if (upper > 0.45 * giants)
     {
-        slab = max(slab, smoothstep(0.45, 0.7, upper)
+        slab = max(slab, smoothstep(0.45, 0.7, upper / giants)
             * (1.0 - smoothstep(0.0, 1.0, abs(above - upperHeight / upper * full) / halfDepth)));
     }
     if (slab <= 0.0)

@@ -654,6 +654,51 @@ class CloudMarchDeviceTest {
         }
     }
 
+    /**
+     * Shelves: a giant carries its own shelf across its footprint (moved downwind), or none. Each cell's choice comes
+     * from a hash of where it is, so the lone giant is moved across eight cells of the world in turn; in none may a
+     * shelf lie only along the edge toward a neighbouring cell (which drew straight lines in perspective, report B1),
+     * and some of them carry one.
+     */
+    @Test
+    void shelvesCoverTheirGiants() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("shelves", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of("ANVILS", "0.0"));
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                float cell = 1280f * run.pack.customUniforms().evaluate(run.state)[
+                    run.pack.customUniforms().slots().get("agCumulus") * 4];
+                int carrying = 0;
+                StringBuilder seen = new StringBuilder();
+                for (int k = 0; k < 8; k++) {
+                    run.camera.set(CloudCases.START.x + k * cell, CloudCases.START.y, CloudCases.START.z + (k % 3) * cell);
+                    run.state = CloudCases.frame(c, run.view, 0, run.camera, run.camera);
+                    float[] giant = anvilDensities(run, out, 0f, 0.5f, 2f);
+                    float[] shelf = anvilDensities(run, out, 0f, 0.5f, 3f);
+                    int under = 0;
+                    int covered = 0;
+                    int anywhere = 0;
+                    for (int i = 0; i < giant.length; i++) {
+                        anywhere += shelf[i] > 0.05f ? 1 : 0;
+                        if (giant[i] > 0.6f) {
+                            under++;
+                            covered += shelf[i] > 0.05f ? 1 : 0;
+                        }
+                    }
+                    seen.append(String.format(" [%d: %d of %d, %d in all]", k, covered, under, anywhere));
+                    assertTrue(under > 50, "the giant stands in the grid" + seen);
+                    assertTrue(anywhere == 0 || covered >= under / 2,
+                        "a shelf covers its giant or is not there, never a strip along a cell's edge:" + seen);
+                    carrying += anywhere > 0 ? 1 : 0;
+                }
+                assertTrue(carrying > 0, "some giants carry shelves:" + seen);
+            }
+        }
+    }
+
     @Test
     void historyRestartsWhenImagesAreRemade() throws Exception {
         CloudCases.Case c = CloudCases.find("half-medium-noon");
@@ -899,7 +944,17 @@ class CloudMarchDeviceTest {
             CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, v.thunder(), v.worldTime(), 12000,
                 true, v.field(), v.cameraY(), 1f, v.rain(), Map.of());
             CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
-            try (CloudCases.Run run = CloudCases.Run.look(vulkan, c, view, v.options());
+            // AFTERGLOW_CLOUD_VIEWS_OPTIONS="NAME=value,..." is laid over every view's options (to try a change on
+            // all of them without editing the list).
+            Map<String, String> options = new java.util.LinkedHashMap<>(v.options());
+            String extra = System.getenv("AFTERGLOW_CLOUD_VIEWS_OPTIONS");
+            if (extra != null && !extra.isBlank()) {
+                for (String pair : extra.split(",")) {
+                    String[] kv = pair.split("=", 2);
+                    options.put(kv[0].trim(), kv[1].trim());
+                }
+            }
+            try (CloudCases.Run run = CloudCases.Run.look(vulkan, c, view, options);
                  Port port = new Port(run, true)) {
                 int[] last = new int[1];
                 run.frames(v.frames(), CloudCases.Path.STILL, frame -> {
