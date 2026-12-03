@@ -60,6 +60,7 @@ test {
 	systemProperty 'afterglow.builtin', file('src/main/resources/assets/afterglow/builtin/afterglow-default').absolutePath
 	systemProperty 'afterglow.cloudfixtures', file('src/passfixtures/cloudmarch').absolutePath
 	inputs.dir('src/passfixtures/cloudmarch').withPropertyName('cloudFixtures')
+	inputs.dir('src/passfixtures/cloudlook').withPropertyName('cloudLook')
 	inputs.dir('src/main/resources/assets/afterglow/builtin/afterglow-default').withPropertyName('builtinPack')
 	// -PrequireVulkan (CI): the device tests fail instead of skipping where there is no Vulkan device or validation layer.
 	systemProperty 'afterglow.requireVulkan', providers.gradleProperty('requireVulkan').isPresent().toString()

@@ -777,6 +777,102 @@ class CloudMarchDeviceTest {
         }
     }
 
+    @Test
+    void packLookShowsTheSkyBehindTheClouds() throws Exception {
+        // The pack-look picture's plumbing: the sky really drawn (a blue noon sky, not the black of unset uniforms),
+        // the clouds laid over it, the exposure pass's meter read, the finish in display range.
+        CloudCases.Case c = new CloudCases.Case("look", 3, 3, 0f, 0f, 6000, 12000, true,
+            CloudCases.ClusterField.MIXED, 66f, 1f, 0f, Map.of());
+        CloudCases.View view = CloudCases.View.sky(96, 54, 20f, 70f);
+        try (CloudCases.Run run = CloudCases.Run.look(vulkan, c, view, Map.of("FOG_DENSITY", "0.0"))) {
+            run.frames(4, CloudCases.Path.STILL);
+            PackLook.Look look = PackLook.render(run);
+            int clear = 0;
+            int cloudy = 0;
+            for (int y = 0; y < view.height(); y++) {
+                for (int x = 0; x < view.width(); x++) {
+                    int i = (y * view.width() + x) * 4;
+                    for (int k = 0; k < 4; k++) {
+                        assertTrue(Float.isFinite(look.linear()[i + k]) && look.linear()[i + k] >= 0f,
+                            "linear " + x + "," + y + " is " + look.linear()[i + k]);
+                        assertTrue(look.shown()[i + k] >= 0f && look.shown()[i + k] <= 1f,
+                            "shown " + x + "," + y + " is " + look.shown()[i + k]);
+                    }
+                    float alpha = look.linear()[i + 3];
+                    if (alpha == 0f && CloudCases.viewDirection(view, x, y).y > 0.05f) {
+                        clear++;
+                        // About 0.39 in blue on llvmpipe; the high cloud and stars alone, without the sky, give 0.09.
+                        assertTrue(look.linear()[i + 2] > look.linear()[i] && look.linear()[i + 2] > 0.15f,
+                            "a blue noon sky at " + x + "," + y + ": " + look.linear()[i + 2]);
+                    } else if (alpha > 0.5f) {
+                        cloudy++;
+                    }
+                }
+            }
+            assertTrue(clear > 0, "some clear sky");
+            assertTrue(cloudy > 0, "some cloud");
+            assertTrue(look.exposure() > 0f, "metered " + look.exposure());
+        }
+    }
+
+    /**
+     * The pack-look picture of a run made with CloudCases.Run.look, after its frames: the clouds over the pack's own sky
+     * (deferred2_a, as gbuffers_skybasic and deferred2 draw them), metered by Afterglow's exposure pass with the frame
+     * block the game would write (PassFrame.write; one metering, which is the settled exposure: the pass takes it whole
+     * on its first frame), then finished by the pack's lib/finish.glsl (deferred2_b). Left out: the composites between
+     * deferred2 and final, and bloom. linear is the picture before exposure (cover in alpha), shown the display values.
+     */
+    static final class PackLook {
+        record Look(float[] linear, float exposure, float adapted, float[] shown) {}
+
+        static Look render(CloudCases.Run run) throws Exception {
+            int w = run.view.width();
+            int h = run.view.height();
+            run.writeUniforms();
+            vulkan.run(commands -> run.compose.dispatch(commands, run.uniforms, run.textures(), run.images, run.linear,
+                w, h));
+            float[] linear = run.rgba("cloud_look_img");
+            float[] metered = meter(run, linear, w, h);
+            ByteBuffer texel = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder());
+            texel.putShort(0, Float.floatToFloat16(metered[0])).putShort(2, Float.floatToFloat16(metered[1]));
+            vulkan.upload(run.images.get("cloud_look_exposure_img"), texel);
+            vulkan.run(commands -> run.finish.dispatch(commands, run.uniforms, run.textures(), run.images, run.linear,
+                w, h));
+            return new Look(linear, metered[0], metered[1], run.rgba("cloud_look_img"));
+        }
+
+        /** {exposure, adapted log2 brightness}: the exposure pass run once over the picture, as before final. */
+        static float[] meter(CloudCases.Run run, float[] linear, int w, int h) throws Exception {
+            NativePassesDeviceTest.Outputs outputs = new NativePassesDeviceTest.Outputs();
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "exposure_img",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT, 1, 1));
+            outputs.images.put("exposure_img", made[0]);
+            PassImage picture = vulkan.image("picture", w, h, linear);
+            PassBuffer frame = new PassBuffer(vulkan.passDevice(Set.of()), "frame", dev.afterglow.core.PassFrame.SIZE,
+                false, true);
+            dev.afterglow.core.PassFrame.write(frame.mapped(), run.state, w, h, run.custom,
+                run.pack.customUniforms().slots());
+            frame.flush();
+            try (SpirvPasses host = SpirvPasses.create(vulkan.passDevice(Set.of()), NativePassesDeviceTest.ASSETS,
+                    List.of(new dev.afterglow.core.NativePasses.PassRequest("exposure", "exposure_img",
+                        Map.of("DIMENSION", 0))), outputs,
+                    (request, hst, o) -> new ExposurePass(request, hst, o, line -> { }))) {
+                assertEquals(List.of(), host.failures());
+                vulkan.run(commands -> host.dispatchAll(new NativePass.Context(commands,
+                    new Descriptor.Sampled(picture.view(), host.linearSampler()), frame.buffer(), w, h),
+                    NativePass.Timer.NONE));
+                assertEquals(List.of(), host.failures());
+                float[] texel = vulkan.read(made[0]);
+                return new float[] {texel[0], texel[1]};
+            } finally {
+                picture.close();
+                frame.close();
+                made[0].close();
+            }
+        }
+    }
+
     /**
      * Not a check: pictures of the clouds to look at, from the GLSL reference and the native pass side by side, for
      * finding what a picture in the game shows without the game (whose cluster births change with the frame time).
@@ -784,7 +880,10 @@ class CloudMarchDeviceTest {
      * is a frame of sky only, the camera looking along +x, over the case's synthetic cluster field (which moves with
      * the camera: GIANTS has giants about 3 and 5 cells, some 3,800 and 6,400 blocks, ahead). The picture is the
      * history after the frames, laid over a plain sky colour and eased into 8 bits; NAME-native-raw.png is the native
-     * pass's last march alone. AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,NAME draws only those views.
+     * pass's last march alone. NAME-pack.png is the GLSL history as a player would see it: over the pack's own sky
+     * (sky colour, sun disc, stars, high cloud, the far surface), metered by the exposure pass and finished by the
+     * pack's final curve (PackLook; no bloom, no composites). AFTERGLOW_CLOUD_VIEWS_ONLY=NAME,NAME draws only those
+     * views.
      */
     @Test
     void rendersViews() throws Exception {
@@ -800,7 +899,7 @@ class CloudMarchDeviceTest {
             CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
                 v.field(), v.cameraY(), 1f, 0f, Map.of());
             CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
-            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c, view, v.options());
+            try (CloudCases.Run run = CloudCases.Run.look(vulkan, c, view, v.options());
                  Port port = new Port(run, true)) {
                 int[] last = new int[1];
                 run.frames(v.frames(), CloudCases.Path.STILL, frame -> {
@@ -815,6 +914,9 @@ class CloudMarchDeviceTest {
                 // And the last frame's march alone, before the history builds on it.
                 writeView(out.resolve(v.name() + "-native-raw.png"), vulkan.read(port.images.get("cloud_raw_img")),
                     view);
+                PackLook.Look look = PackLook.render(run);
+                writeShown(out.resolve(v.name() + "-pack.png"), look.shown(), view);
+                System.out.printf("view %s: exposure %.3f, adapted %.2f%n", v.name(), look.exposure(), look.adapted());
             }
         }
     }
@@ -870,6 +972,25 @@ class CloudMarchDeviceTest {
                 new CloudView("puffs-above-puff2", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8)));
             return views;
         }
+    }
+
+    /** Writes display values (0 to 1, already through the display's power) as 8 bits. */
+    static void writeShown(Path file, float[] rgba, CloudCases.View view) throws java.io.IOException {
+        int w = view.width();
+        int h = view.height();
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(w, h,
+            java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = (y * w + x) * 4;
+                int rgb = 0;
+                for (int k = 0; k < 3; k++) {
+                    rgb = rgb << 8 | Math.round(Math.min(Math.max(rgba[i + k], 0f), 1f) * 255f);
+                }
+                image.setRGB(x, h - 1 - y, rgb);
+            }
+        }
+        javax.imageio.ImageIO.write(image, "png", file.toFile());
     }
 
     /** Writes an rgba history image (premultiplied colour, cover in alpha) over a plain sky, eased into 8 bits. */

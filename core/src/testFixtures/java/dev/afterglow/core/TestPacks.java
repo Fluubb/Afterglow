@@ -89,6 +89,26 @@ public final class TestPacks {
     }
 
     /**
+     * The two programs of the cloud views' pack look (src/passfixtures/cloudlook): deferred2_a lays the clouds over the
+     * pack's sky, deferred2_b finishes the picture as final does. With CLOUD_LOOK_IMAGES added to shaders.properties.
+     */
+    public static Map<String, String> cloudLookFiles() throws IOException {
+        Path fixtures = Path.of(System.getProperty("afterglow.cloudfixtures")).resolveSibling("cloudlook");
+        Map<String, String> files = new LinkedHashMap<>();
+        for (String name : List.of("deferred2_a.csh", "deferred2_b.csh")) {
+            files.put("shaders/" + name, Files.readString(fixtures.resolve(name), StandardCharsets.UTF_8));
+        }
+        return files;
+    }
+
+    /** The images the pack-look programs write: the picture (window-sized) and the metered exposure. */
+    public static final String CLOUD_LOOK_IMAGES = """
+
+        image.cloud_look_img = cloud_look_sampler rgba rgba16f half_float false true 1.0 1.0
+        image.cloud_look_exposure_img = cloud_look_exposure_sampler rgba rgba16f half_float false false 1 1
+        """;
+
+    /**
      * A copy of the built-in pack with files put in (path under the pack's root to content) and its
      * shaders/shaders.properties passed through properties, compiled as compile does.
      */

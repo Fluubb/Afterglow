@@ -45,6 +45,14 @@ final class PackComputeReference {
         return TestPacks.compileBuiltinWith(TestPacks.cloudFixtureFiles(), p -> p, "minecraft:overworld", options);
     }
 
+    /** As above, with the cloud views' pack-look programs and their images too (TestPacks.cloudLookFiles). */
+    static PackCompiler.CompiledPack compileBuiltinWithLook(Map<String, String> options) throws Exception {
+        Map<String, String> files = new java.util.LinkedHashMap<>(TestPacks.cloudFixtureFiles());
+        files.putAll(TestPacks.cloudLookFiles());
+        return TestPacks.compileBuiltinWith(files, p -> p + TestPacks.CLOUD_LOOK_IMAGES, "minecraft:overworld",
+            options);
+    }
+
     /** One program built on the device. */
     static final class Program implements AutoCloseable {
         private final VulkanHarness vulkan;

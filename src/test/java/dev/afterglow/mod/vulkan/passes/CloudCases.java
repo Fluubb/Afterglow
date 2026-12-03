@@ -432,6 +432,9 @@ final class CloudCases {
         final List<PackComputeReference.Program> programs = new ArrayList<>();
         /** The pack's cluster keeper, run before deferred1 each frame with ClusterField.KEEPER. */
         PackComputeReference.Program keeper;
+        /** The pack-look programs (src/passfixtures/cloudlook), made by look() only: the sky and clouds, the finish. */
+        PackComputeReference.Program compose;
+        PackComputeReference.Program finish;
         final long linear;
         int frameIndex;
         final Vector3f camera;
@@ -441,13 +444,19 @@ final class CloudCases {
         FrameState state;
 
         private Run(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions) throws Exception {
+            this(vulkan, c, view, moreOptions, false);
+        }
+
+        private Run(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions, boolean look)
+                throws Exception {
             this.vulkan = vulkan;
             this.c = c;
             this.view = view;
             this.camera = new Vector3f(START.x, c.cameraY(), START.z);
             Map<String, String> options = new LinkedHashMap<>(c.options());
             options.putAll(moreOptions);
-            this.pack = PackComputeReference.compileBuiltinWithFixtures(options);
+            this.pack = look ? PackComputeReference.compileBuiltinWithLook(options)
+                : PackComputeReference.compileBuiltinWithFixtures(options);
             PassDevice device = vulkan.passDevice(Set.of());
             for (ImageDirectives.Image image : pack.images().images()) {
                 if (!image.name().startsWith("cloud_")) {
@@ -504,7 +513,37 @@ final class CloudCases {
         /** As above, drawing frame view, with moreOptions laid over the case's pack options. */
         static Run reference(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions)
                 throws Exception {
-            Run run = new Run(vulkan, c, view, moreOptions);
+            return reference(new Run(vulkan, c, view, moreOptions));
+        }
+
+        /**
+         * As reference, with the pack-look programs loaded too (compose, then finish), for pictures of the clouds over
+         * the pack's own sky, finished as final does (CloudMarchDeviceTest.PackLook).
+         */
+        static Run look(VulkanHarness vulkan, Case c, View view, Map<String, String> moreOptions) throws Exception {
+            Run run = reference(new Run(vulkan, c, view, moreOptions, true));
+            try {
+                for (PackCompiler.ComputeProgram p : run.pack.passComputePrograms().get("deferred2")) {
+                    PackComputeReference.Program loaded = PackComputeReference.load(vulkan, p, run.pack.images());
+                    if (p.name().equals("deferred2_a")) {
+                        run.compose = loaded;
+                    } else {
+                        run.finish = loaded;
+                    }
+                }
+                if (run.compose == null || run.finish == null) {
+                    throw new IllegalStateException("the pack-look programs did not compile into the pack");
+                }
+            } catch (Exception | Error e) {
+                run.close();
+                throw e;
+            }
+            return run;
+        }
+
+        private static Run reference(Run run) throws Exception {
+            Case c = run.c;
+            VulkanHarness vulkan = run.vulkan;
             try {
                 PackCompiler.ComputeProgram bake = run.pack.computePrograms().stream()
                     .filter(p -> p.name().equals("shadowcomp1")).findFirst().orElseThrow();
@@ -609,6 +648,12 @@ final class CloudCases {
         @Override
         public void close() {
             programs.forEach(PackComputeReference.Program::close);
+            if (compose != null) {
+                compose.close();
+            }
+            if (finish != null) {
+                finish.close();
+            }
             if (keeper != null) {
                 keeper.close();
             }
