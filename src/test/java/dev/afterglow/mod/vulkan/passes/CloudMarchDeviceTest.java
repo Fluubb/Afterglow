@@ -896,8 +896,8 @@ class CloudMarchDeviceTest {
             if (only != null && !only.isEmpty() && !java.util.Arrays.asList(only.split(",")).contains(v.name())) {
                 continue;
             }
-            CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, 0f, v.worldTime(), 12000, true,
-                v.field(), v.cameraY(), 1f, 0f, Map.of());
+            CloudCases.Case c = new CloudCases.Case(v.name(), 3, v.quality(), 0f, v.thunder(), v.worldTime(), 12000,
+                true, v.field(), v.cameraY(), 1f, v.rain(), Map.of());
             CloudCases.View view = CloudCases.View.sky(v.width(), v.height(), v.pitch(), v.fov());
             try (CloudCases.Run run = CloudCases.Run.look(vulkan, c, view, v.options());
                  Port port = new Port(run, true)) {
@@ -926,7 +926,14 @@ class CloudMarchDeviceTest {
      * time, field, options, frames.
      */
     record CloudView(String name, int width, int height, float pitch, float fov, float cameraY, int quality,
-                     int worldTime, CloudCases.ClusterField field, Map<String, String> options, int frames) {
+                     int worldTime, CloudCases.ClusterField field, Map<String, String> options, int frames,
+                     float rain, float thunder) {
+        /** Without rain or thunder. */
+        CloudView(String name, int width, int height, float pitch, float fov, float cameraY, int quality,
+                  int worldTime, CloudCases.ClusterField field, Map<String, String> options, int frames) {
+            this(name, width, height, pitch, fov, cameraY, quality, worldTime, field, options, frames, 0f, 0f);
+        }
+
         static List<CloudView> all() {
             Map<String, String> giants = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0");
             Map<String, String> giantsClear = Map.of("NEAR_CLOUDS", "0.0", "FAR_CLOUDS", "2.0", "FOG_DENSITY", "0.0");
@@ -970,6 +977,20 @@ class CloudMarchDeviceTest {
                 new CloudView("puffs-above-puff0", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "0.0"), 8),
                 new CloudView("puffs-ground-puff2", 640, 360, 25f, 70f, 66f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8),
                 new CloudView("puffs-above-puff2", 640, 360, -20f, 70f, 420f, 3, 6000, CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0", "CLOUD_PUFFINESS", "2.0"), 8)));
+            // What the report on real clouds asked to see (its A2): rain, thunder, every Cloud Quality, the fair day
+            // at dawn, at sunset and overhead. The keeper's views at another time see the clusters it seeds then.
+            CloudCases.ClusterField keeper = CloudCases.ClusterField.KEEPER;
+            Map<String, String> fair = Map.of("WEATHER_LOCK", "2");
+            views.addAll(List.of(
+                new CloudView("rain-fair", 640, 360, 8f, 70f, 66f, 3, 9000, keeper, fair, 8, 1f, 0f),
+                new CloudView("thunder-giants", 640, 360, 2f, 70f, 66f, 3, 9000, far, giants, 8, 1f, 1f),
+                new CloudView("fair-dawn", 640, 360, 8f, 70f, 66f, 3, 23500, keeper, fair, 8),
+                new CloudView("fair-sunset", 640, 360, 8f, 70f, 66f, 3, 12500, keeper, fair, 8),
+                new CloudView("fair-noon-up", 640, 360, 60f, 70f, 66f, 3, 6000, keeper, fair, 8)));
+            for (int quality = 1; quality <= 4; quality++) {
+                views.add(new CloudView("quality-" + quality, 640, 360, 25f, 70f, 66f, quality, 6000,
+                    CloudCases.ClusterField.MIXED, Map.of("FOG_DENSITY", "0.0"), 8));
+            }
             return views;
         }
     }
