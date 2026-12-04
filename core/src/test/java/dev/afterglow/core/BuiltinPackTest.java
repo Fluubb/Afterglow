@@ -420,7 +420,7 @@ class BuiltinPackTest {
 
     /**
      * Giant Form (report C3): a mood option read as agGiantForm, never a macro; each of its changes (the cover, the
-     * giant's shapes' weights, its stem, its bumps, its size read as a disc) runs only where it is on, so at 0 the giants are drawn as before,
+     * giant's shapes' weights, its stem, its bumps, its size read as a disc, its top's noise) runs only where it is on, so at 0 the giants are drawn as before,
      * to the bit (checked once against the code before it on llvmpipe; a weight of 0 in a shared sum or a mix with the
      * old dome's terms changed the driver's fusing). The march's frame block carries it.
      */
@@ -450,6 +450,11 @@ class BuiltinPackTest {
                 + "        now.b = clusterGiantDiscs(uv, now);\n    } else {\n        now.b = now.r > 0.01 ? now.b / now.r : 1.0;"),
                 "the discs only where Giant Form is on, and the size as before otherwise");
             assertTrue(functionBody(cumulus, "vec4 clusterAt(").contains("clusterRead(xz, field, true)"), "drawn with discs");
+            // A giant's top without the top's noise, whose texel-sized octaves combed its head.
+            String top = functionBody(cumulus, "float cumulusTopFrom(");
+            assertTrue(top.contains("* agGiantForm;\n    if (form > 0.0) {\n")
+                && top.contains("float calm = mix(clamp(vary, 0.0, 1.0), 0.5, form);\n        vary = calm;"),
+                "the giant's top calmed only where Giant Form is on");
             assertTrue(functionBody(cumulus, "float cumulusAnvilAmount(").contains("clusterAtBlended("),
                 "the anvils without them");
         }

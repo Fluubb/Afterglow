@@ -1377,4 +1377,50 @@ class CloudMarchDeviceTest {
                 + " tropopause:" + seen);
         }
     }
+
+    /**
+     * How combed a vertical slice through a giant's head is: on the fixture's finer grid (mode 10, 5 blocks a step),
+     * for each column the mean over the slice's rows of how far its density stands from its two neighbours' average.
+     * Grain from the body's shapes changes sign from row to row and averages out; a comb, a column whose whole height
+     * stands apart, does not. The largest over the columns.
+     */
+    static float comb(CloudCases.Run run, PassImage out, Map<String, float[]> set) throws Exception {
+        int rows = 40;
+        double[] sum = new double[GRID_WIDTH];
+        for (int k = 0; k < rows; k++) {
+            float[] d = anvilDensities(run, out, set, 0.75f + 0.25f * k / rows, 10f);
+            for (int x = 1; x + 1 < GRID_WIDTH; x++) {
+                int i = GRID_HEIGHT / 2 * GRID_WIDTH + x;
+                sum[x] += d[i] - 0.5 * (d[i - 1] + d[i + 1]);
+            }
+        }
+        double most = 0;
+        for (double v : sum) {
+            most = Math.max(most, Math.abs(v / rows));
+        }
+        return (float) most;
+    }
+
+    /**
+     * A giant's head is not combed into vertical teeth (Giant Form, report C3; seen in rendersViews, weather-5-building,
+     * giants-y400-fog0). The top's noise (cumulusTopVary, the noise texture's green channel at 1,500 blocks a tile) has
+     * texel-sized octaves, about 6 blocks; it scales the top by up to 15 %, which on a giant's 3,000 blocks moved the
+     * head by tens of blocks from one 6-block column to the next. In the GIANTS field at Giant Form 1 with Anvils,
+     * through the head (0.75 to 1 of the tropopause): no column stands more than 0.04 from its neighbours on average
+     * (0.071 before, 0.024 since).
+     */
+    @Test
+    void giantHeadsAreNotCombed() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("giant-comb", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.GIANTS, CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+            try (PassImage out = made[0]) {
+                float now = comb(run, out, giantForm(1f, 1f, 1f));
+                assertTrue(now <= 0.04f, "a column of the giant's head stands " + now + " from its neighbours");
+            }
+        }
+    }
 }

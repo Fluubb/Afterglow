@@ -525,7 +525,9 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     - its size read as a disc of 0.7 cells round its cell (`clusterGiantDiscs` in `lib/clouds/clusters.glsl`, copied
       in `clusters.slang`; four texel reads near a giant), not blended into a neighbouring tower's 1.5 over a whole
       cell, which drew a giant among towers as a triangle (its top is in proportion to its size). Towers and cover
-      stay blended; the anvils read `clusterAtBlended`, without the discs.
+      stay blended; the anvils read `clusterAtBlended`, without the discs;
+    - its top without the top's noise (`cumulusTopFrom`): that noise's finest octaves are texel-sized, about 6 blocks,
+      and scale the top by up to 15 %, which on a giant's 3,000 blocks combed its head into vertical teeth.
 
     Giant Form's sums (cover, stem, storm shapes) are `precise` on both sides (`CUMULUS_PRECISE`): Mesa fused them
     differently in the two builds, one half-float step in red that the history spread past 0.1 %.
@@ -539,8 +541,9 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     (plus `half-high-giants-form0`, `-thin-day`). Unit test: `BuiltinPackTest.giantFormIsAStormTowerOnlyWhereItIsOn`.
     `giantsStandAsTowersAmongTowers` (a giant among towers reaches 0.9 of the tropopause over 0.68 / 0.65 of its
     skirt, was 0.50 / 0.36; fails on the code before the discs). Seen in `rendersViews` on llvmpipe: a solid tower with
-    rounded shoulders now (the triangle traced and fixed), but vertical comb streaks on the heads in the weather views
-    and a dappled close-up wall (both open, see the note's Progress). Not seen in the game
+    rounded shoulders now (the triangle traced and fixed); `giantHeadsAreNotCombed` (a vertical slice's columns stand
+    at most 0.024 from their neighbours through the head, was 0.071; fails before), and the weather views' heads are
+    rounded masses, not teeth. Open: a dappled close-up wall (see the note's Progress). Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only

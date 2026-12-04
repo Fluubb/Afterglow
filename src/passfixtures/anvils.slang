@@ -23,7 +23,8 @@ struct Push
     float stepSize;
     // When 1, the anvil alone instead of the density; when 2, how much of a giant the cluster map puts there; when 3,
     // the most shelf at any height from the base up to 3,600 blocks (in 6-block steps, finer than the thinnest shelf);
-    // when 4, how much anvil there can be (cumulusAnvilAmount), before its streaks and underside.
+    // when 4, how much anvil there can be (cumulusAnvilAmount), before its streaks and underside; when 10, the density
+    // on a grid eight times finer (5 blocks a step at Cumulus Size 1), for giantHeadsAreNotCombed.
     float only;
 };
 [[vk::push_constant]] Push push;
@@ -48,8 +49,20 @@ void density(uint3 id : SV_DispatchThreadID)
     float2 across = float2(-along.y, along.x);
     float a = (-1.5 + 4.0 * (float(p.x) + 0.5) / float(width)) * clusterCell();
     float c = (-1.0 + 2.0 * (float(p.y) + 0.5) / float(height)) * clusterCell();
+    if (push.only > 9.5)
+    {
+        // Mode 10: eight times finer, a quarter cell along the wind either side of the giant's middle, a sixteenth
+        // across.
+        a = (-0.5 + (float(p.x) + 0.5) / float(width)) * clusterCell() * 0.5;
+        c = (-1.0 + 2.0 * (float(p.y) + 0.5) / float(height)) * clusterCell() / 8.0;
+    }
     float2 xz = centre + along * a + across * c;
     float3 at = float3(xz.x, cloudAltitude() + push.height * cumulusTropopause(), xz.y);
+    if (push.only > 9.5)
+    {
+        densities[p] = cumulusDensity(at, 1.0, push.stepSize);
+        return;
+    }
     if (push.only > 3.5)
     {
         densities[p] = cumulusAnvilAmount(at, cumulusField(at.xz));

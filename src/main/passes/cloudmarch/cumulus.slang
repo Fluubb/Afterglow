@@ -117,6 +117,12 @@ float cumulusTopVary(float2 xz)
 float cumulusTopFrom(float towers, float topScale, float size, float vary)
 {
     float top = lerp(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength) * size, towers) * topScale;
+    float form = towers * smoothstep(1.5, 3.0, size) * frame.agGiantForm.x;
+    if (form > 0.0)
+    {
+        precise float calm = lerp(clamp(vary, 0.0, 1.0), 0.5, form);
+        vary = calm;
+    }
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
 

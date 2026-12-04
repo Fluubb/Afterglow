@@ -133,8 +133,16 @@ float cumulusTopVary(vec2 xz) {
     return texture2D(noisetex, (xz + cloudWind()) / (1500.0 * agCumulus.x)).g;
 }
 
+// Giant Form: a giant's top takes none of that noise. Its finest octaves are texel-sized (about 6 blocks), a block or
+// two on a puff's or a tower's top but tens of blocks on a giant's, which combed its head into vertical teeth; its head
+// is flat under the tropopause, and its body's shapes give it its relief (report C3).
 float cumulusTopFrom(float towers, float topScale, float size, float vary) {
     float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size, towers) * topScale;
+    float form = towers * smoothstep(1.5, 3.0, size) * agGiantForm;
+    if (form > 0.0) {
+        CUMULUS_PRECISE float calm = mix(clamp(vary, 0.0, 1.0), 0.5, form);
+        vary = calm;
+    }
     return top * (1.0 + 0.3 * (clamp(vary, 0.0, 1.0) - 0.5));
 }
 

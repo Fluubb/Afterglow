@@ -153,13 +153,11 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
   1. **A triangle, not a stem.** The silhouette is a near-perfect triangle with straight sloping sides. Traced and
      fixed 2026-12-03, see "The triangle" below.
   2. **Vertical comb streaks** on the giants' heads in the keeper-seeded weather views (`weather-5-building`,
-     `weather-8-unsettled`), not there at 0. Suspected cause: the 16-billow mass read's 8-bit filter weights (llvmpipe;
-     GPUs have similar sub-texel precision), magnified now that the stem's threshold barely changes with height and
-     no bumps break up the steps. The same kind of fault was found once before in `cumulusField` and fixed with
-     hand-blended reads. Not traced.
+     `weather-8-unsettled`), not there at 0. Traced and fixed 2026-12-04, see "The comb" below (not the filter weights
+     guessed here).
   3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. The wear (billow-sized) is not
      yet calmed by Giant Form.
-- **Next:** trace item 2 before stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
+- **Next:** calm the wear (item 3), then stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
   the wear, then stage 3 (wider).
 - Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).
 
@@ -202,3 +200,27 @@ giants-y400-fog0-triangle-above-discs-below.png`. Not seen in the game or on a G
   (`CUMULUS_PRECISE`, as the warp and `q`), and every frame of that case is the same to the bit (Mesa 25.2.8).
 - Stage 3 (wider) could now be the disc's radius instead of the keeper's half shares, with the four reads it already
   makes (up to about a cell). Not decided; noted for that stage.
+
+### The comb (2026-12-04)
+
+Traced with a temporary finer mode of the anvils fixture (5 blocks a step; a pixel at the views' distance is about
+10) and a probe of `cumulusBody`'s terms. A vertical slice through a giant's head in the `GIANTS` field showed lines one
+step wide and the full height of the head. At those columns only the local top differed from the neighbours': 2,797
+blocks against the anvil's cap of 2,862 either side, so h and the threshold rose there (0.495 to 0.504 near the head)
+and the density fell (0.19 to 0.06).
+- **Cause:** `cumulusTopVary`, the noise texture's green channel at 1,500 blocks a tile, scales every top by up to
+  ±15 % "so neighbouring clouds don't share one ceiling". The channel's finest octave is texel-sized (about 6 blocks,
+  `tools/cloud-noise/make_cloud_noise.py`). On a puff or an ordinary tower that is a block or two; on a giant's
+  3,000 blocks it is tens, changing every 6 blocks across: a comb. It was there before Giant Form, but the old dome
+  stopped the giants by 0.6 of the tropopause, below where it shows; the filled stem reaches it.
+- **Fix** (`cumulusTopFrom`, both sides): with Giant Form on, the noise is mixed out by the giant's share (`vary` →
+  0.5, `precise`). A giant's head is flat under the tropopause anyway (Anvils caps it at 1.06 of it), and its body's
+  shapes give the head its relief. Every reader of the top follows (the body, the leap, the shelves' heights, the light
+  by height). Puffs and ordinary towers keep the noise; the anvils' own top read was already at 0.5.
+- **Test:** `CloudMarchDeviceTest.giantHeadsAreNotCombed` (fixture mode 10, the density on the finer grid; `GIANTS`,
+  Giant Form 1, Anvils 1, 40 rows from 0.75 to 1 of the tropopause): for each column the mean over the rows of how far
+  it stands from its two neighbours' average; at most 0.04. Before 0.071 (fails), after 0.024.
+- **Seen on a software Vulkan device only** (`rendersViews`, llvmpipe): `weather-5-building` and `weather-8-unsettled`
+  show rounded heads where they showed teeth (kept: `research_notes/Real clouds against Afterglow/views/giant-form-stage1/
+  weather-5-building-comb-above-calm-top-below.png`); `giants-y400-fog0` a tower without streaks. Not seen in the game or on a
+  GPU. No GPU cost (no new reads).
