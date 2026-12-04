@@ -550,7 +550,11 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     `clusterRead`'s gate; only under Giant Form), `giantSkinsAreNotPuffs` (0.79 before, 0.53 since) and
     `giantShapesChangeSmoothlyThroughTheCloud` (2,563 steps over 0.1 in `GIANTS` with the size share, none since), bit
     for bit at Giant Form 0 (checked once, Slang); seen on llvmpipe in `rendersViews` only. The straight vertical walls
-    left on a giant are folds of its own straight-sided wall, not seams (the note's "The straight walls"): stage 2. Not seen in the game
+    left on a giant are folds of its own straight-sided wall, not seams (the note's "The straight walls"). Stage 2, the head
+    (`GIANT_HEAD_FROM` 0.75 of the tropopause, `GIANT_HEAD_SPREAD` 2): above it the edge softens to twice the flanks'
+    and the bumps fade (calvus), and in the anvil's band the merge's fibres are laid across it (capillatus);
+    `giantHeadsAreSoftAboveTheFreezingHeight` (head 1.63 / 1.94 times as soft as the stem, 0.83 / 1.20 without), a new
+    view `giant-head-fog0` (subtle there; no fibres seen in any view). Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only

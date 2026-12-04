@@ -1107,6 +1107,9 @@ class CloudMarchDeviceTest {
                 // The giant two cells ahead, its lower part (from the base up past the lowest eighth) close up.
                 new CloudView("giant-near-base", 640, 360, 6f, 20f, 66f, 3, 9000, near, giants, 8),
                 new CloudView("giant-near-base-fog0", 640, 360, 6f, 20f, 66f, 3, 9000, near, giantsClear, 8),
+                // The giant three cells ahead from the ground, looking up at its head (Giant Form's head, above 0.75
+                // of the tropopause) and the anvil.
+                new CloudView("giant-head-fog0", 640, 360, 42f, 60f, 66f, 3, 9000, far, giantsClear, 8),
                 // The giant three cells ahead from above the near towers' tops, level with its lower part.
                 new CloudView("giant-side-fog0", 640, 360, -1f, 20f, 450f, 3, 9000, far, giantsClear, 8),
                 // The same giants with Giant Merge off: their cluttered edges left as the small shapes draw them.
@@ -1399,6 +1402,70 @@ class CloudMarchDeviceTest {
         }
         System.out.println("giantSkinsAreNotPuffs:" + seen);
         assertTrue(most <= RELIEF, "the giant's outline is carved by small shapes:" + seen);
+    }
+
+    /**
+     * A giant's head is soft above the freezing height (Giant Form stage 2, calvus: "a whitish mass without sharp
+     * outlines", WMO; docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md, "Stage 2: the head"). Level
+     * slices of the lone giant and the GIANTS field's, 10 blocks a texel, within 0.9 cells of the giant's middle: how
+     * soft the edge is (the points neither clear nor solid, density 0.05 to 0.95, against the outline's length) at
+     * 0.9 of the tropopause, against the same giant's at 0.5, below the freezing height. Before the head, the edge
+     * grew firmer toward the top (the towers' rule): 0.89 and 1.07 times the stem's.
+     */
+    @Test
+    void giantHeadsAreSoftAboveTheFreezingHeight() throws Exception {
+        StringBuilder seen = new StringBuilder();
+        boolean soft = true;
+        CloudCases.ClusterField[] fields = {CloudCases.ClusterField.LONE_GIANT, CloudCases.ClusterField.GIANTS};
+        for (CloudCases.ClusterField field : fields) {
+            CloudCases.Case c = new CloudCases.Case("giant-head", 2, 3, 0f, 0f, 9000, 12000, true, field,
+                CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+                PassImage[] made = new PassImage[1];
+                int width = 4 * GRID_WIDTH;
+                vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+                try (PassImage out = made[0]) {
+                    float below = softness(anvilDensities(run, out, giantForm(1f, 1f), 0.5f, 0f), width, 192, 128,
+                        0.9f * 128f);
+                    float head = softness(anvilDensities(run, out, giantForm(1f, 1f), 0.9f, 0f), width, 192, 128,
+                        0.9f * 128f);
+                    seen.append(String.format(" %s: %.2f at 0.5, %.2f at 0.9;", field, below, head));
+                    soft &= head >= HEAD_SOFTER * below;
+                }
+            }
+        }
+        System.out.println("giantHeadsAreSoftAboveTheFreezingHeight:" + seen);
+        assertTrue(soft, "the giant's head is no softer than its stem:" + seen);
+    }
+
+    /** giantHeadsAreSoftAboveTheFreezingHeight's limit: the head's edge at least this many times as soft as the stem's. */
+    static final float HEAD_SOFTER = 1.5f;
+
+    /**
+     * How soft a slice's edge is within radius of (cx, cy): the points neither clear nor solid (density 0.05 to 0.95)
+     * against the outline's length (neighbour pairs either side of density 0.5).
+     */
+    static float softness(float[] slice, int width, int cx, int cy, float radius) {
+        int height = slice.length / width;
+        int between = 0;
+        int edges = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > radius * radius) {
+                    continue;
+                }
+                int i = y * width + x;
+                between += slice[i] > 0.05f && slice[i] < 0.95f ? 1 : 0;
+                if (x + 1 < width && (slice[i] > 0.5f) != (slice[i + 1] > 0.5f)) {
+                    edges++;
+                }
+                if (y + 1 < height && (slice[i] > 0.5f) != (slice[i + width] > 0.5f)) {
+                    edges++;
+                }
+            }
+        }
+        return edges == 0 ? 0f : between / (float) edges;
     }
 
     /**

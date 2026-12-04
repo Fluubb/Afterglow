@@ -5,7 +5,7 @@ Date: 2026-12-03. Base: branch `ccr-b301cef7-t5m5hi` at `5c1ae94`. Style: Cumulu
 `2026-11-13-afterglow-cumulus-giants-design.md`. Evidence: `reports/Real clouds against Afterglow.md`, C3 and its
 "Sizing and fluffiness check" (measurements on llvmpipe, temporary test, not kept).
 
-Status: stage 1 built (see "Progress"); stages 2 and 3 not started. Nothing has been seen in the game or on a GPU.
+Status: stages 1 and 2 built (see "Progress"); stage 3 not started. Nothing has been seen in the game or on a GPU.
 
 ## What real storm towers look like
 
@@ -17,6 +17,14 @@ Status: stage 1 built (see "Progress"); stages 2 and 3 not started. Nothing has 
 - Congestus heads are domes made of domes, at three or more scales (WMO atlas photo 4766). Above the freezing level
   the top glaciates: calvus is "a whitish mass without sharp outlines", and capillatus is fibrous, often an anvil
   ([WMO, Cb remarks](https://cloudatlas.wmo.int/en/explanatory-remarks-and-special-clouds-cumulonimbus.html)).
+- Where the head freezes: cloud tops glaciate anywhere from about −5 to −37 °C, near −15 °C on average for half
+  the water frozen ([Komurcu et al. 2014, via KIT](https://publikationen.bibliothek.kit.edu/1000082995/18357049));
+  congestus summits are said to freeze as they pass about −30 °C
+  ([colweather](https://colweather.org.uk/gal-clouds-cumulonimbus.php), one observer's page). A calvus top holds
+  little ice, so it stays rounded but loses its sharp outline, and soon turns fibrous
+  ([Wikipedia, Cumulonimbus calvus](https://www.wikipedia.com/wiki/Cumulonimbus_calvus)). In a summer standard
+  atmosphere (about 25 °C at the ground, 6.5 K/km) −30 °C lies near 8.5 km, under a tropopause of 11–12 km: about
+  0.7–0.75 of the way up. Stage 2 takes 0.75.
 - The updraught core reaches the tropopause and spreads out there as the anvil. A mature Cb is as massive near its
   top as below; it does not thin into a spire.
 
@@ -162,8 +170,8 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
      2026-12-04 (the giant's shapes follow its share of the cloud; see "The dapples" and "The straight walls"). Real Cb flanks seen close are cauliflower-like
      (turrets): what is left of the relief, and the straight walls the fix uncovered (traced: folds of the giant's
      own vertical wall, not a seam in the reads), are for stage 2 and the turrets to judge.
-- **Next:** stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
-  the wear, then stage 3 (wider).
+- **Next:** stage 2 (built 2026-12-04, below), then calm the wear, then stage 3 (wider). The flanks' turrets (goal 2's
+  H 0.65 on the giant's sides, which would also break up "The straight walls") are not in any stage yet.
 - Not seen in the game or on a GPU. GPU cost not measured (the bumps are read less often; since "The straight walls",
   four more cluster-map reads per density read).
 
@@ -338,3 +346,35 @@ what the reads saw (not kept).
   `weather-5-building` and `giants-y400-fog0` change little. Not seen in the game or on a GPU. GPU cost not measured:
   four more texel reads of the cluster map in every Cumulus density read at High and Ultra with Giant Form on (the
   march's and the light's), giant or not.
+
+### Stage 2, the head (2026-12-04)
+
+Built as designed, with one departure: **the head's edge is GIANT_HEAD_SPREAD (2) times the flanks' spread, not twice
+the top's.** The towers' rule makes every edge firmer toward the top (×0.6 from 0.3 to 0.8 of the local top), so
+doubling the firmed spread left the head barely softer than the stem: 1.13 and 1.40 times on the test below. The head
+mixes from the firmed spread to twice the unfirmed one.
+
+- `cumulusBody` (both sides): `head = formShapes · smoothstep(GIANT_HEAD_FROM, 0.95, height / tropopause)`
+  (`GIANT_HEAD_FROM` 0.75; see "What real storm towers look like"); `spread = mix(spread, 2·flank, head)`; the bumps'
+  reach × (1 − head); and where `cumulusAnvilAmount` is above 0 (its band, 0.9–1.0 of the tropopause, downwind of a
+  giant that reaches it), the merge's fibres are laid across the head with fray `formShapes · amount · fibreFade`
+  (capillatus). Under `#ifdef CUMULUS_ANVILS` (High and Ultra) and `formShapes > 0`, so Giant Form 0 is not touched.
+  Not checked bit for bit this time; the guard is the same kind as stage 1's.
+- **Test:** `CloudMarchDeviceTest.giantHeadsAreSoftAboveTheFreezingHeight` (Slang, anvils fixture, Giant Form 1,
+  coverage 1, Anvils 0; the lone giant and `GIANTS`, within 0.9 cells of the giant's middle): how soft the edge is (the
+  points with density 0.05–0.95 against the outline's length) at 0.9 of the tropopause, at least 1.5 times the same
+  giant's at 0.5. Without the head (its guard switched off, temporary): 0.83 and 1.20 times, fails. With it: 5.81 →
+  9.46 and 5.46 → 10.60 (1.63, 1.94). The capillatus part has no device test of its own: the fixture cannot switch it
+  off without also changing the anvil or the cap. It runs in the march cases with anvils (`anvils-high`,
+  `anvils-thunder`), GLSL against Slang. `BuiltinPackTest.giantFormIsAStormTowerOnlyWhereItIsOn` pins the guards.
+- **Checks:** the whole `./gradlew check --continue` passes on llvmpipe (Mesa 25.2.8) with `spirv-val` (995 tests, 4
+  skipped, none failed; every march case GLSL against Slang).
+- **Seen on a software Vulkan device only** (`rendersViews`, llvmpipe, `NAME-pack.png`, against a temporary build
+  without the head): a new kept view, `giant-head-fog0`, looks up at the `GIANTS` giant from the ground. Its top is a
+  little softer and hazier at the edge (kept: `giant-head-fog0-no-head-above-head-below.png` and the close crop
+  `giant-head-fog0-head-close-no-head-left-head-right.png`). The difference is subtle: on that giant the part above
+  0.75 of the tropopause is a narrow tip, and the field's own puffs hang in front of it. `giants-ground-fog0` and
+  `giants-y400-fog0` change in under 1 % of pixels (the head is above their frames), `weather-5-building`,
+  `thunder-giants` and `giant-side-fog0` not at all (no giant head in them reaches 0.75). No fibres were seen on any
+  head: no view shows a head inside its anvil's band. Not seen in the game or on a GPU. GPU cost not measured (in the
+  anvil's band, three more cluster-map reads per read of a giant's head).

@@ -44,6 +44,11 @@
 const float GIANT_STEM_COVER = 0.09;
 const float GIANT_STEM_RISE = 0.05;
 const float GIANT_STEM_TAPER = 0.15;
+// Its head (stage 2): above GIANT_HEAD_FROM of the tropopause, where a real storm's top freezes (near -30 °C, some
+// 0.7-0.75 of the way to the tropopause in a summer atmosphere), its edge softens to GIANT_HEAD_SPREAD times its
+// flanks' by 0.95 of it and its bumps fade (calvus: "a whitish mass without sharp outlines").
+const float GIANT_HEAD_FROM = 0.75;
+const float GIANT_HEAD_SPREAD = 2.0;
 
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
@@ -778,7 +783,20 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     float keep = 1.0 - mix(mix(puffFade, towerFade, towers), giantFade, giant);
     float spread = mix(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
     // Firmer toward the top, where the rising air keeps a cloud's edge hard; the base and the flanks stay soft.
+    float flank = spread;
     spread *= mix(1.0, 0.6, smoothstep(0.3, 0.8, h));
+    // Giant Form, the head: a storm tower's top freezes above GIANT_HEAD_FROM of the tropopause (calvus), its edge soft
+    // and its bumps gone; where its anvil spreads (cumulusAnvilAmount), fibres are laid across it (capillatus, below).
+    // Its edge is GIANT_HEAD_SPREAD times its flanks', not the firm top's. Only where it is on, so at 0 it is today's.
+    float head = 0.0;
+#ifdef CUMULUS_ANVILS
+    if (formShapes > 0.0) {
+        head = formShapes * smoothstep(GIANT_HEAD_FROM, 0.95, (worldPos.y - cloudAltitude()) / cumulusTropopause());
+        if (head > 0.0) {
+            spread = mix(spread, GIANT_HEAD_SPREAD * flank, head);
+        }
+    }
+#endif
     // Billows on the billows: rounded bumps half, a quarter and an eighth their size (the volume's cellular noise,
     // highest at each cell's middle and creased between), so the edges grow lobes of their own. They only move the
     // edge, so they are read only where it is within their reach; each gives way to its average as the reads spread
@@ -796,7 +814,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // do), to 0.12 of a puff's: turrets of domes on domes, not speckle.
     float puff = 0.15 * max(agWisps.y, 0.0) * (1.0 + 0.6 * giant);
     if (formShapes > 0.0) {
-        puff = 0.15 * max(agWisps.y, 0.0) * mix(1.0 + 0.6 * giant, 0.12, formShapes);
+        puff = 0.15 * max(agWisps.y, 0.0) * mix(1.0 + 0.6 * giant, 0.12, formShapes) * (1.0 - head);
     }
     float puffReach = 1.05 * puff;
     // Clutter on a giant (Giant Merge, agWisps.w): where its large shapes (the mass, the lobes, the columns) put the
@@ -842,6 +860,12 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     float upwindBillows = -1.0;
     // The merge's fibres where a giant is cluttered (above), as strong as Wisps 1's on a torn edge.
     float merge = clutter * fibreFade;
+#ifdef CUMULUS_ANVILS
+    // Giant Form, the head: where its anvil spreads, the frozen head is fibrous (capillatus), as much as the anvil there.
+    if (head > 0.0) {
+        merge = max(merge, formShapes * cumulusAnvilAmount(worldPos, field) * fibreFade);
+    }
+#endif
     float fray0 = max(wisps * fibreFade, merge);
     if (fray0 > 0.0 && abs(base - threshold) < spread + 0.075 * fray0) {
         upwindBillows = cumulusBase(p / feature + upwind, region);

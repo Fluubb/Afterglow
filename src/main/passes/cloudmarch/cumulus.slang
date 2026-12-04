@@ -17,6 +17,10 @@ static const float GIANT_STEM_COVER = 0.09;
 static const float GIANT_STEM_RISE = 0.05;
 static const float GIANT_STEM_TAPER = 0.15;
 
+// cumulus.glsl GIANT_HEAD_FROM, GIANT_HEAD_SPREAD (Giant Form, the head)
+static const float GIANT_HEAD_FROM = 0.75;
+static const float GIANT_HEAD_SPREAD = 2.0;
+
 // cumulus.glsl CUMULUS_FAR: how far out Cumulus clouds are drawn, in blocks.
 float cumulusFar()
 {
@@ -652,7 +656,17 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     }
     float keep = 1.0 - lerp(lerp(puffFade, towerFade, towers), giantFade, giant);
     float spread = lerp(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
+    float flank = spread;
     spread *= lerp(1.0, 0.6, smoothstep(0.3, 0.8, h));
+    float head = 0.0;
+    if (cumulusAnvils() && formShapes > 0.0)
+    {
+        head = formShapes * smoothstep(GIANT_HEAD_FROM, 0.95, (worldPos.y - cloudAltitude()) / cumulusTropopause());
+        if (head > 0.0)
+        {
+            spread = lerp(spread, GIANT_HEAD_SPREAD * flank, head);
+        }
+    }
     float4 n = float4(0.5);
     bool read = false;
     // precise, as the GLSL's: no driver may regroup the rise and the sum.
@@ -660,7 +674,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float puff = 0.15 * max(frame.agWisps.y, 0.0) * (1.0 + 0.6 * giant);
     if (formShapes > 0.0)
     {
-        puff = 0.15 * max(frame.agWisps.y, 0.0) * lerp(1.0 + 0.6 * giant, 0.12, formShapes);
+        puff = 0.15 * max(frame.agWisps.y, 0.0) * lerp(1.0 + 0.6 * giant, 0.12, formShapes) * (1.0 - head);
     }
     float puffReach = 1.05 * puff;
     float clutter = 0.0;
@@ -692,6 +706,10 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float3 upwind = float3(normalize(cloudWind() + float2(1e-4, 0.0)), 0.0).xzy * 0.5;
     float upwindBillows = -1.0;
     float merge = clutter * fibreFade;
+    if (cumulusAnvils() && head > 0.0)
+    {
+        merge = max(merge, formShapes * cumulusAnvilAmount(worldPos, field) * fibreFade);
+    }
     float fray0 = max(wisps * fibreFade, merge);
     if (fray0 > 0.0 && abs(base - threshold) < spread + 0.075 * fray0)
     {

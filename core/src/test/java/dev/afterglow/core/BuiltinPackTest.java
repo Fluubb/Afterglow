@@ -455,6 +455,14 @@ class BuiltinPackTest {
             assertTrue(share.contains("giants += c * towers * smoothstep(1.5, 3.0, size);")
                 && share.contains("(1.0 - smoothstep(0.8, 1.0, above / max(top, 1.0)))")
                 && share.contains("return giants / max(cloud, 0.1);"), "the giants' share of the cover, up to each cell's top");
+            // The head (stage 2): soft above the freezing height and fibrous where the anvil spreads, only where it is on.
+            assertTrue(body.contains("    if (formShapes > 0.0) {\n"
+                + "        head = formShapes * smoothstep(GIANT_HEAD_FROM, 0.95, (worldPos.y - cloudAltitude()) / cumulusTropopause());\n"
+                + "        if (head > 0.0) {\n            spread = mix(spread, GIANT_HEAD_SPREAD * flank, head);"),
+                "the head's soft edge only where Giant Form is on");
+            assertTrue(body.contains("mix(1.0 + 0.6 * giant, 0.12, formShapes) * (1.0 - head);"), "the head's bumps fade");
+            assertTrue(body.contains("    if (head > 0.0) {\n        merge = max(merge, formShapes * cumulusAnvilAmount(worldPos, field) * fibreFade);"),
+                "the head is fibrous where its anvil spreads");
             assertTrue(body.contains("body = mix(body, shapes, giantShapes);") && body.contains("base = mix(billows, body, skin);")
                 && body.contains("mix(mix(1.0, 0.3, h), 0.35, giantShapes)"), "the skin, the storm's shapes and the wear by it");
             // The giants' discs (the size, not blended into a neighbouring tower's), only where it is on; the anvils
