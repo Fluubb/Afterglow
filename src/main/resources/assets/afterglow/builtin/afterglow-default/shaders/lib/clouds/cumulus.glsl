@@ -189,7 +189,10 @@ float cumulusGiantShapes(vec3 worldPos, vec3 field, vec4 cluster) {
         vec2 w2 = mix(1.0 - t, t, corner);
         vec4 cell = clusterTexel(ivec2(first + corner));
         float size = cell.r > 0.01 ? cell.b / cell.r : 1.0;
-        float towers = smoothstep(0.1, 0.55, cell.r);
+        // A giant's cell counts whole, its own or one it lends a share of itself to (clusterLent, a quarter at its
+        // corners): its towers there are thin only because the share fades toward the giant's edge, which the cover's
+        // weight already gives. (Weighted by those towers, the giant's rim drew puffs' billows: dapples again.)
+        float towers = max(smoothstep(0.1, 0.55, cell.r), step(0.01, cell.r) * smoothstep(1.5, 3.0, size));
         float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size, towers) * cell.a;
         float c = w2.x * w2.y * smoothstep(0.1, 0.45, cell.g) * (1.0 - smoothstep(0.8, 1.0, above / max(top, 1.0)));
         cloud += c;
@@ -477,6 +480,23 @@ float cumulusCellGiant(vec2 cell) {
     return smoothstep(0.1, 0.55, now.r) * smoothstep(1.5, 3.0, size);
 }
 
+// Which giant a cell's shelves belong to, for their hashes: the cell itself, or with Giant Form on, where the cell
+// holds a giant, that giant's size (to an eighth), which the keeper lends the giant's neighbours unchanged
+// (clusterLent): the cells of one wide giant then choose alike, so it carries one shelf right across it, or none.
+// (By the cell, a giant spread over nine cells took nine choices: shelves over parts of it, edged along the cells.)
+vec2 cumulusShelfSeed(vec2 cell) {
+    if (agGiantForm <= 0.0) {
+        return cell;
+    }
+    ivec2 texel = ivec2(cell - clusterBase());
+    if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE)) {
+        return cell;
+    }
+    vec4 now = texelFetch(cloud_cluster_now_sampler, texel, 0);
+    float size = now.r > 0.01 ? now.b / now.r : 1.0;
+    return size < 1.5 ? cell : vec2(floor(size * 8.0 + 0.5), -7.0);
+}
+
 // How much of a giant's shelf there is at a point, 0 to 1, before its edge is torn (cumulusShelf). About half the
 // giants carry one or two: flat sheets a few tens of blocks deep, at about a third and two thirds of the giant's
 // full height, each cluster's at heights of its own. A shelf lies where its cluster is, moved downwind, so it stands
@@ -509,14 +529,15 @@ float cumulusShelfAt(vec3 worldPos, vec3 field, vec4 cluster) {
         vec2 w2 = mix(1.0 - t, t, corner);
         float w = w2.x * w2.y * cumulusCellGiant(cell);
         giants += w;
-        if (clusterHash(cell, 71.0) >= 0.5) {
+        vec2 seed = cumulusShelfSeed(cell);
+        if (clusterHash(seed, 71.0) >= 0.5) {
             continue;
         }
         lower += w;
-        lowerHeight += w * (0.28 + 0.12 * clusterHash(cell, 72.0));
-        if (clusterHash(cell, 74.0) < 0.5) {
+        lowerHeight += w * (0.28 + 0.12 * clusterHash(seed, 72.0));
+        if (clusterHash(seed, 74.0) < 0.5) {
             upper += w;
-            upperHeight += w * (0.58 + 0.14 * clusterHash(cell, 73.0));
+            upperHeight += w * (0.58 + 0.14 * clusterHash(seed, 73.0));
         }
     }
     if (lower <= 0.45 * giants || giants <= 0.0) {
@@ -560,6 +581,9 @@ float cumulusShelfFieldZ = 0.0;
 #ifdef CUMULUS_ANVILS
 // How far downwind of its giant an anvil reaches, in cluster cells (a cell is 1,280 blocks at Cumulus Size 1).
 const float CUMULUS_ANVIL_REACH = 0.9;
+// With Giant Form on, the reach grows with the giants' width: the keeper's lent shares (clusterLent) make a giant twice
+// as wide, and an anvil reaching 0.9 cells lay over its own giant. A real anvil trails far downwind of its stem.
+const float CUMULUS_ANVIL_WIDE = 2.0;
 
 // The field (cumulusField) at the point cumulusBody last read, for the anvil (cumulusCloud).
 vec3 cumulusFieldHere = vec3(0.0);
@@ -588,8 +612,9 @@ float cumulusAnvilAmount(vec3 worldPos, vec3 field) {
     float tropo = cumulusTropopause();
     vec2 upwind = -normalize(clusterVelocity() + vec2(1e-4, 0.0));
     float amount = 0.0;
+    float reach = CUMULUS_ANVIL_REACH * mix(1.0, CUMULUS_ANVIL_WIDE, agGiantForm);
     for (int i = 0; i < 3; i++) {
-        float s = 0.5 * CUMULUS_ANVIL_REACH * float(i);
+        float s = 0.5 * reach * float(i);
         vec4 from = clusterAtBlended(worldPos.xz + upwind * s * clusterCell(), field);
         float towers = cumulusTowers(from);
         float size = cumulusSize(from);
@@ -598,7 +623,7 @@ float cumulusAnvilAmount(vec3 worldPos, vec3 field) {
         // blocks to none across a cell's edge, so a window on the top there would cut a hard rim.
         float tall = smoothstep(0.95, 1.05, cumulusTopFrom(1.0, from.w, size, 0.5) / tropo);
         float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.3, 0.05, from.y);
-        amount = max(amount, giant * tall * (1.0 - 0.6 * s / CUMULUS_ANVIL_REACH));
+        amount = max(amount, giant * tall * (1.0 - 0.6 * s / reach));
     }
     return band * amount;
 }

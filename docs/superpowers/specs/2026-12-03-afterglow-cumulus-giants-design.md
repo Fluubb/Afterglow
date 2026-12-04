@@ -415,3 +415,34 @@ giant it was 0.35 of a puff's at every height, so its flanks were torn like a pu
   stripes and pixel noise on the giant's wall behind the puffs in `giant-near-base-fog0` (kept:
   `giant-near-base-fog0-wall-stripes-close.png`). Not seen in the game or on a GPU. No GPU cost (no new reads).
 
+
+### Stage 3, wider (2026-12-04)
+
+**Real widths.** The simplest thunderstorm has "a nearly vertical stem of diameter roughly equal to its depth", of
+order 10–15 km ([Stull, Practical Meteorology ch. 14](https://geo.libretexts.org/Bookshelves/Meteorology_and_Climate_Science/Practical_Meteorology_(Stull)/14%3A_Thunderstorm_Fundamentals/14.00%3A_Section_1-)).
+The updraught inside it is much narrower, about 0.5–2.5 km at 3–8 km up, rarely over 4 km
+([Britannica, Types of thunderstorms](https://www.britannica.com/science/thunderstorm/Types-of-thunderstorms)).
+Supercells reach up to 50 km at the base ([MeteoSwiss](https://www.meteoswiss.admin.ch/weather/weather-and-climate-from-a-to-z/supercells.html)).
+Afterglow's giants are about 2,700 blocks deep (the tropopause), so a real stem would be about 2,700 blocks across.
+The cloud is drawn, not the updraught, so the target is the stem: width about equal to depth.
+
+**Plan, as built.**
+- Where: the keeper, not the reader. Its readers (`clusterRead` and its discs, the giant shapes, the shelves, the
+  anvils, `cumulusMassToSun`, cloud shadows) see the 2x2 cells round a point. A wider disc read there could not pass
+  about one cell without cutting off at that neighbourhood's edge. Spreading in the map moves all of them together,
+  at 9 reads per cell once a frame (4,096 cells). The ground map reads no clusters, so it is untouched; the note's
+  earlier list was wrong there.
+- How: `shadowcomp3` now writes each cell to `cloud_cluster_own_img`. A new program, `shadowcomp4` (after the barrier,
+  so no cell reads a neighbour mid-write), writes `cloud_cluster_now_img` with `clusterLent`. Each giant
+  (`smoothstep(1.5, 3, size)`, × Giant Form) lends its four side neighbours a share of 0.5 (`CLUSTER_GIANT_LEND`) and
+  its four corners 0.25. A cell takes the larger of its own towers and cover and the lent ones. It takes the giant's
+  size (weighted by the towers) and top where the lent share outweighs its own. Read bilinearly, a lone giant's
+  towers and cover are then its own cell's at exactly twice the scale (the tent `1 − |x|/2` in place of `1 − |x|`
+  each way). The width doubles and the shape stays the same, so the stage 1 fill targets, measured against the
+  giant's own footprint, still hold. A tower beside a giant keeps its towers but takes up to half the giant's
+  size, as a shoulder (flanking towers feeding a storm); not looked at yet.
+- Giant Form 0 returns the cell as the keeper left it (an early return), so the map is as before bit for bit.
+- GLSL only: the march's Slang reads the map, so it needs no change. In the tests, synthetic fields are uploaded as
+  the keeper's own image and the pack's `shadowcomp4` runs on them (`CloudCases.Run.lend`). It runs once after
+  upload, each frame after the keeper, and before every fixture read with that read's Giant Form. Both builds read
+  what it writes.

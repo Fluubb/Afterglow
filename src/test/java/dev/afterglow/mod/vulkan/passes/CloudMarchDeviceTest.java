@@ -583,6 +583,8 @@ class CloudMarchDeviceTest {
                     }
                 }
             }
+            // The image the clouds read holds the giants' shares as this Giant Form lends them (shadowcomp4).
+            run.lend(custom);
             CloudFrame.write(block.mapped(), run.state, run.view.width(), run.view.height(), custom,
                 run.pack.customUniforms().slots());
             block.flush();
@@ -1217,9 +1219,11 @@ class CloudMarchDeviceTest {
      * tower whose stem stays broad up to the tropopause, where today it is a cone gone by 0.6 of it. The share of the
      * giant's footprint that is cloud, by height as a share of the tropopause, at the design's targets: 40-50 % at the
      * base, 30-40 % half way up (42 since the wear on a giant's flanks was calmed: the scraps it tore off were part
-     * of the tuning), 15-30 % at 0.9 (Anvils 0, so the body alone), none above the head Anvils caps. And the giant keeps its bulk on a thin day
-     * (coverage 0.36): within 5 points of an ordinary day's at every height. (Today: 34 %, 4.4 %, 0 at coverage 1, and
-     * 2 % at the base at 0.36.)
+     * of the tuning), 15-30 % at 0.9 (Anvils 0, so the body alone), none above the head Anvils caps. And the giant keeps
+     * its bulk on a thin day (coverage 0.36): within 5 points of an ordinary day's at every height. (Today: 34 %, 4.4 %,
+     * 0 at coverage 1, and 2 % at the base at 0.36.) The footprint is the cluster map's at the same Giant Form, with
+     * the shares the giant lends its neighbours (stage 3, shadowcomp4), on the wide grid that holds all of it; until
+     * stage 3 it was Giant Form 0's, a cell wide, on the narrow grid.
      */
     @Test
     void giantsFillTheirTowerToTheTropopause() throws Exception {
@@ -1228,19 +1232,17 @@ class CloudMarchDeviceTest {
         try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
             PassImage[] made = new PassImage[1];
             vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
-                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, WIDE_GRID, WIDE_GRID));
             try (PassImage out = made[0]) {
-                // The footprint the targets were set on: the cluster map blended (Giant Form 0), not the disc Giant
-                // Form reads a giant's cell as.
-                float[] footprint = anvilDensities(run, out, giantForm(0f, 1f), 0.3f, 2f);
+                float[] footprint = anvilDensities(run, out, giantForm(1f, 1f), 0.3f, WIDE + 2f);
                 float[] heights = {0.05f, 0.5f, 0.9f};
                 float[][] range = {{0.40f, 0.50f}, {0.30f, 0.42f}, {0.15f, 0.30f}};
                 StringBuilder seen = new StringBuilder();
                 float[] full = new float[heights.length];
                 float[] thin = new float[heights.length];
                 for (int k = 0; k < heights.length; k++) {
-                    full[k] = fill(anvilDensities(run, out, giantForm(1f, 1f), heights[k], 0f), footprint);
-                    thin[k] = fill(anvilDensities(run, out, giantForm(1f, 0.36f), heights[k], 0f), footprint);
+                    full[k] = fill(anvilDensities(run, out, giantForm(1f, 1f), heights[k], WIDE), footprint);
+                    thin[k] = fill(anvilDensities(run, out, giantForm(1f, 0.36f), heights[k], WIDE), footprint);
                     seen.append(String.format(" %.2f: %.3f (thin day %.3f);", heights[k], full[k], thin[k]));
                 }
                 for (int k = 0; k < heights.length; k++) {
@@ -1249,8 +1251,74 @@ class CloudMarchDeviceTest {
                     assertTrue(Math.abs(thin[k] - full[k]) <= 0.05f, "on a thin day the giant keeps its bulk at "
                         + heights[k] + ":" + seen);
                 }
-                assertEquals(0f, fill(anvilDensities(run, out, giantForm(1f, 1f, 1f), 1.1f, 0f), footprint),
+                assertEquals(0f, fill(anvilDensities(run, out, giantForm(1f, 1f, 1f), 1.1f, WIDE), footprint),
                     "nothing over the capped head, at 1.1 of the tropopause");
+            }
+        }
+    }
+
+    /** The wide grid at 10 blocks a texel (Cumulus Size 1): 128 texels a cell, the giant's middle at the middle. */
+    static final int WIDE_FINE = 640;
+    /**
+     * How far round a giant's middle the slice tests measure its skin, in cells: 0.9 until stage 3 (a giant a cell
+     * wide), 1.8 since its neighbours' lent shares doubled its width.
+     */
+    static final float GIANT_REACH = 1.8f;
+
+    /** The anvils fixture's wide grid (any mode plus WIDE): 2.5 cells either side of the giant's middle each way. */
+    static final float WIDE = 20f;
+    /** The wide grid's texels each way (5 cells: 25 blocks a texel at Cumulus Size 1). */
+    static final int WIDE_GRID = 256;
+
+    /** The tropopause's height above the cloud base, in blocks, as cumulusTropopause gives it (no thunder). */
+    static float tropopause(CloudCases.Run run) {
+        float[] cu = run.pack.customUniforms().evaluate(run.state);
+        Map<String, Integer> slots = run.pack.customUniforms().slots();
+        float size = cu[slots.get("agCloudMix") * 4 + 1] > 0f
+            ? Math.clamp(1f + 29f * cu[slots.get("agCloudMix2") * 4 + 1], 1f, 30f) : 1.5f;
+        return 0.6f * Math.max(40f * cu[slots.get("agClouds") * 4 + 3], 150f * cu[slots.get("agCumulus") * 4 + 2] * size);
+    }
+
+    /**
+     * Giant Form, stage 3: a giant is about as wide as it is tall, as a real storm cell's stem is about as wide as the
+     * cloud is deep (Stull, Practical Meteorology ch. 14). shadowcomp4 lends each of the giant's eight neighbours a
+     * share of it, so its stem, as the diameter of a disc of the area its slice holds (density over 0.05, wide grid), is
+     * at least 0.8 of the tropopause at its base and half way up. (Before: 1,332 and 472 blocks against a tropopause of
+     * about 2,700: one cell, blended.) At Giant Form 0 nothing is lent: the stem is as before, under half of it.
+     */
+    @Test
+    void giantsAreAsWideAsTheyAreTall() throws Exception {
+        CloudCases.Case c = new CloudCases.Case("giant-width", 2, 3, 0f, 0f, 9000, 12000, true,
+            CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+        try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+            PassImage[] made = new PassImage[1];
+            vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, WIDE_GRID, WIDE_GRID));
+            try (PassImage out = made[0]) {
+                float cell = 1280f * run.pack.customUniforms().evaluate(run.state)[
+                    run.pack.customUniforms().slots().get("agCumulus") * 4];
+                float texel = 5f * cell / WIDE_GRID;
+                float tropopause = tropopause(run);
+                StringBuilder seen = new StringBuilder(String.format(" (tropopause %.0f blocks;", tropopause));
+                float[][] stems = new float[2][2];
+                float[] heights = {0.05f, 0.5f};
+                for (int f = 0; f < 2; f++) {
+                    for (int k = 0; k < heights.length; k++) {
+                        float[] slice = anvilDensities(run, out, giantForm(f, 1f, 0f), heights[k], WIDE);
+                        int area = 0;
+                        for (float v : slice) {
+                            area += v > 0.05f ? 1 : 0;
+                        }
+                        stems[f][k] = (float) (2.0 * Math.sqrt(area / Math.PI)) * texel;
+                        seen.append(String.format(" Giant Form %d at %.2f: %.0f;", f, heights[k], stems[f][k]));
+                    }
+                }
+                seen.append(")");
+                for (int k = 0; k < heights.length; k++) {
+                    assertTrue(stems[1][k] >= 0.8f * tropopause, "the giant's stem at " + heights[k]
+                        + " of the tropopause is as wide as the giant is tall" + seen);
+                    assertTrue(stems[0][k] < 0.5f * tropopause, "at Giant Form 0 the stem is as before" + seen);
+                }
             }
         }
     }
@@ -1373,7 +1441,7 @@ class CloudMarchDeviceTest {
      * (giant-side-fog0) the wall was dappled with 30-60-block recesses: where a giant faces puffs or clear sky its blended
      * tower amount falls across the outer part of its disc, and the giant share it scaled let the puffs' 80-block
      * billows and a tower's shapes set its outline there. Level slices at 0.2 and 0.5 of the tropopause, 10 blocks a
-     * texel, of the lone giant and of the GIANTS field's, within 0.9 cells of the giant's middle (the puffs and towers
+     * texel, of the lone giant and of the GIANTS field's, within GIANT_REACH cells of the giant's middle (the puffs and towers
      * beyond keep their billows): the shapes narrower than 100 blocks (a disc of radius 5) carve the outline at most
      * RELIEF texels deep on average.
      */
@@ -1387,14 +1455,14 @@ class CloudMarchDeviceTest {
                 CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
             try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
                 PassImage[] made = new PassImage[1];
-                int width = 4 * GRID_WIDTH;
+                int width = WIDE_FINE;
                 vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
-                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, width));
                 try (PassImage out = made[0]) {
                     for (float height : new float[] {0.2f, 0.5f}) {
-                        // The fixture's grid: 1.5 cells upwind to 2.5 downwind, a cell either side; 128 texels a cell.
-                        float relief = smallRelief(anvilDensities(run, out, giantForm(1f, 1f), height, 0f), width, 5,
-                            192, 128, 0.9f * 128f);
+                        // The fixture's wide grid: 2.5 cells either side of the giant's middle; 128 texels a cell.
+                        float relief = smallRelief(anvilDensities(run, out, giantForm(1f, 1f), height, WIDE), width, 5,
+                            WIDE_FINE / 2, WIDE_FINE / 2, GIANT_REACH * 128f);
                         seen.append(String.format(" %s at %.1f: %.3f;", field, height, relief));
                         most = Math.max(most, relief);
                     }
@@ -1408,7 +1476,7 @@ class CloudMarchDeviceTest {
     /**
      * A giant's head is soft above the freezing height (Giant Form stage 2, calvus: "a whitish mass without sharp
      * outlines", WMO; docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md, "Stage 2: the head"). Level
-     * slices of the lone giant and the GIANTS field's, 10 blocks a texel, within 0.9 cells of the giant's middle: how
+     * slices of the lone giant and the GIANTS field's, 10 blocks a texel, within GIANT_REACH cells of the giant's middle: how
      * soft the edge is (the points neither clear nor solid, density 0.05 to 0.95, against the outline's length) at
      * 0.9 of the tropopause, against the same giant's at 0.5, below the freezing height. Before the head, the edge
      * grew firmer toward the top (the towers' rule): 0.89 and 1.07 times the stem's.
@@ -1423,14 +1491,14 @@ class CloudMarchDeviceTest {
                 CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
             try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
                 PassImage[] made = new PassImage[1];
-                int width = 4 * GRID_WIDTH;
+                int width = WIDE_FINE;
                 vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
-                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, width));
                 try (PassImage out = made[0]) {
-                    float below = softness(anvilDensities(run, out, giantForm(1f, 1f), 0.5f, 0f), width, 192, 128,
-                        0.9f * 128f);
-                    float head = softness(anvilDensities(run, out, giantForm(1f, 1f), 0.9f, 0f), width, 192, 128,
-                        0.9f * 128f);
+                    float below = softness(anvilDensities(run, out, giantForm(1f, 1f), 0.5f, WIDE), width, WIDE_FINE / 2, WIDE_FINE / 2,
+                        GIANT_REACH * 128f);
+                    float head = softness(anvilDensities(run, out, giantForm(1f, 1f), 0.9f, WIDE), width, WIDE_FINE / 2, WIDE_FINE / 2,
+                        GIANT_REACH * 128f);
                     seen.append(String.format(" %s: %.2f at 0.5, %.2f at 0.9;", field, below, head));
                     soft &= head >= HEAD_SOFTER * below;
                 }
@@ -1488,14 +1556,14 @@ class CloudMarchDeviceTest {
                 CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
             try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
                 PassImage[] made = new PassImage[1];
-                int width = 4 * GRID_WIDTH;
+                int width = WIDE_FINE;
                 vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
-                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, width));
                 try (PassImage out = made[0]) {
                     float flanks = 0f;
                     for (float height : new float[] {0.2f, 0.5f}) {
-                        flanks = Math.max(flanks, smallRelief(anvilDensities(run, out, giantForm(1f, 1f), height, 0f),
-                            width, 5, 192, 128, 0.9f * 128f));
+                        flanks = Math.max(flanks, smallRelief(anvilDensities(run, out, giantForm(1f, 1f), height, WIDE),
+                            width, 5, WIDE_FINE / 2, WIDE_FINE / 2, GIANT_REACH * 128f));
                     }
                     seen.append(String.format(" %s: %.3f;", field, flanks));
                     ok &= flanks <= (field == CloudCases.ClusterField.LONE_GIANT ? FLANK_RELIEF_LONE : FLANK_RELIEF);

@@ -1,7 +1,7 @@
 // The Cumulus clusters as the march reads them: copied line for line from the reading half of the built-in pack's
 // lib/clouds/clusters.glsl (each function names its original), which names this copy. The keeper's half (births,
-// lives) stays in the pack's shadowcomp3, which writes the image read here. CloudMarchDeviceTest runs the pack's GLSL
-// against it.
+// lives) stays in the pack's shadowcomp3 and shadowcomp4 (the giants' lent shares), which write the image read here.
+// CloudMarchDeviceTest runs the pack's GLSL against it.
 import cloudmarch.frame;
 import cloudmarch.inputs;
 import cloudmarch.clouds;

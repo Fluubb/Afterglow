@@ -19,10 +19,11 @@
 //                           its top reaches at its fullest (below 1: flatter).
 // Both wrap: a cell lives at the texel its number gives modulo CLUSTER_SIZE, so it stays in the same texel while the
 // camera moves (as lib/eased.glsl's columns do).
-//   cloud_cluster_now_img   what each cell is at this moment, for drawing: r towers, g how cloudy (0..1), b size
-//                           times towers,
-//                           a the top's scale. Laid out in the window's own order (texel = cell - clusterBase()), so
-//                           one filtered read blends neighbouring cells; rewritten every frame.
+//   cloud_cluster_own_img   what each cell is at this moment: r towers, g how cloudy (0..1), b size times towers,
+//                           a the top's scale. Laid out in the window's own order (texel = cell - clusterBase());
+//                           rewritten every frame.
+//   cloud_cluster_now_img   the same with the share of themselves the giants round each cell lend it (clusterLent,
+//                           shadowcomp4), for drawing: one filtered read blends neighbouring cells.
 
 const float CLUSTER_SIZE = 64.0;
 
@@ -235,7 +236,53 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
 #ifdef CLUSTER_WRITER
 uniform image2D cloud_cluster_img;
 uniform image2D cloud_cluster_kind_img;
+uniform image2D cloud_cluster_own_img;
 uniform image2D cloud_cluster_now_img;
+
+// Giant Form, stage 3 (wider giants): a giant lends each of its eight neighbours a share of itself in
+// cloud_cluster_now_img, CLUSTER_GIANT_LEND to the four beside it and its square to the four at its corners. Blended
+// bilinearly, as the clouds read the map, a lone giant's towers and cover are then exactly its own cell's spread over
+// twice the width (1 - |x| / 2 for 1 - |x|, each way): about 2,600 blocks across where it was 1,300, as wide as it is
+// tall. (A real storm cell's stem is about as wide as the cloud is deep: Stull, Practical Meteorology ch. 14.)
+const float CLUSTER_GIANT_LEND = 0.5;
+const float CLUSTER_GIANT_LEND_COVER = 0.75;
+
+// What the cell at window holds once its neighbours' giants have lent it their share (own: what the keeper left there,
+// in cloud_cluster_own_img's layout): its towers and cover the most of its own and the share; where the giant's share
+// (its towers times its size) outweighs the cell's own, the cell is part of the giant, with the giant's size and top.
+// (A tower beside a giant that took half the giant's size stood as a shoulder whose top frayed half way up the giant.)
+// Exactly own at Giant Form 0.
+vec4 clusterLent(ivec2 window, vec4 own) {
+    if (agGiantForm <= 0.0) {
+        return own;
+    }
+    vec4 lent = vec4(0.0);
+    float lentSize = 1.0;
+    float lentTop = 1.0;
+    for (int k = 0; k < 9; k++) {
+        ivec2 o = ivec2(k % 3 - 1, k / 3 - 1);
+        ivec2 at = window + o;
+        if (k == 4 || at.x < 0 || at.y < 0 || at.x >= int(CLUSTER_SIZE) || at.y >= int(CLUSTER_SIZE)) {
+            continue;
+        }
+        vec4 n = imageLoad(cloud_cluster_own_img, at);
+        float size = n.r > 0.01 ? n.b / n.r : 1.0;
+        float share = agGiantForm * smoothstep(1.5, 3.0, size)
+            * (o.x == 0 || o.y == 0 ? CLUSTER_GIANT_LEND : CLUSTER_GIANT_LEND * CLUSTER_GIANT_LEND);
+        if (share * n.b > lent.b) {
+            lent = share * n;
+            lent.g = n.g * agGiantForm * smoothstep(1.5, 3.0, size)
+                * (o.x == 0 || o.y == 0 ? CLUSTER_GIANT_LEND_COVER : CLUSTER_GIANT_LEND_COVER * CLUSTER_GIANT_LEND_COVER);
+            lentSize = size;
+            lentTop = n.a;
+        }
+    }
+    vec2 rg = max(own.rg, lent.rg);
+    if (lent.b <= own.b) {
+        return vec4(rg, own.ba);
+    }
+    return vec4(rg, rg.x * lentSize, lentTop);
+}
 #endif
 
 #if defined CLOUD_CLUSTERS && !defined CLUSTER_WRITER
