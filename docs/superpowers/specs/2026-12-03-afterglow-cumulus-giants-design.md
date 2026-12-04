@@ -158,10 +158,11 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
   3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. Not the wear: a temporary
      build with no wear at all on giants (2026-12-04, `rendersViews` on llvmpipe, `giant-side-fog0` and
      `giant-near-base-fog0`) looked nearly the same. Traced 2026-12-04, see "The dapples" below: the outer part of a
-     giant facing puffs or clear sky is drawn as half a puff, as its tower amount is blended down there. Not fixed yet.
-     Real Cb flanks seen close are cauliflower-like (turrets), so how much of this should go is a question of the look
-     to settle before changing anything.
-- **Next:** decide on item 3's look, then stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
+     giant facing puffs or clear sky is drawn as half a puff, as its tower amount is blended down there. Fixed
+     2026-12-04 (the giant's shapes follow its size; see "The dapples"). Real Cb flanks seen close are cauliflower-like
+     (turrets): what is left of the relief, and the straight walls the fix uncovered low on the giant, are for stage 2
+     and the turrets to judge.
+- **Next:** stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
   the wear, then stage 3 (wider).
 - Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).
 
@@ -267,8 +268,32 @@ columns 320).
   `research_notes/Real clouds against Afterglow/views/giant-form-stage1/giant-side-fog0-dapples-above-giant-shapes-on-skin-below.png`;
   the share and the flat light in `giant-side-fog0-giant-share-above-flat-light-below.png`).
 - **The wear** is a small part (no wear at all: 19.3), as the earlier trial found.
-- **Not done:** no fix chosen. A fix would give a giant's form to its whole disc, not only where its towers are full,
-  for example the tower amount read as a disc as the size is (`clusterGiantDiscs`), or the form's weights taken from the
-  size's share alone. Either changes the giant's skin, its outline against neighbouring puffs, and the cases' bits, so
-  it waits for the look's decision (item 3). Only the GLSL side was changed in these trials, and only this view was
-  measured: not seen in the game or on a GPU.
+- Only the GLSL side was changed in these trials, and only this view was measured.
+- **Fix** (`cumulusBody`, both sides): with Giant Form on, which shapes draw a giant follows its size alone, the share
+  `smoothstep(1.5, 3, size)` that the discs give over the whole disc: the base's share of the body (`skin`, was
+  `towers`), the storm's shapes' share (`giantShapes`, was `giant`), the bumps' calming (`formShapes`, was `form`) and
+  the wear's, each the larger of the old weight and that share. The towers and the cover stay blended, so the edge lies
+  where they put it (reading the towers as a disc too would widen the cover to the disc's edge: the box tried for the
+  triangle). Not the tower amount as a disc, for that reason. Only under `if (agGiantForm > 0.0)`: at Giant Form 0 the
+  shares are the old ones. Checked once against the code before (Slang, the anvils fixture, the lone giant and
+  `GIANTS`, Anvils 0 and 1, 17 heights, 8.9 million densities): the same to the bit; temporary test, not kept.
+- **Test:** `CloudMarchDeviceTest.giantSkinsAreNotPuffs` (Slang, anvils fixture, level slices 10 blocks a texel at 0.2
+  and 0.5 of the tropopause, Giant Form 1, coverage 1, Anvils 0; the lone giant and the `GIANTS` field's, within 0.9
+  cells of its middle): how deep the shapes narrower than 100 blocks carve the outline (the cloud the slice gains or
+  loses when it is opened and closed by a disc of radius 5 texels, against the outline's length), at most 0.65 texels.
+  Before: 0.79 and 0.75 on the lone giant (`GIANTS`, whose giant has towers on some sides, 0.50 and 0.38): fails.
+  After: 0.44, 0.53, 0.35, 0.29. The limit was set after seeing both. Giving the whole slice the giant's form changed
+  nothing more, so the size's share already covers the giant's skin; most of what is left is the wear (none at all:
+  0.35, 0.35, 0.37, 0.20), whose calming is a step of its own (Next, above). The bumps' and the wear's shares took the
+  lone giant at 0.5 from 0.56 to 0.53. `BuiltinPackTest.giantFormIsAStormTowerOnlyWhereItIsOn` pins the guard.
+- **Checks:** the whole `./gradlew check --continue` passes on llvmpipe (Mesa 25.2.8) with `spirv-val` (core 912 tests,
+  3 skipped; `CloudMarchDeviceTest` 56, 1 skipped: `rendersViews`; every march case GLSL against Slang).
+- **Seen on a software Vulkan device only** (`rendersViews`, llvmpipe, `NAME-pack.png`): on `giant-side-fog0` the
+  measure above went from 21.1 and 13.5 % to 13.6 and 4.9 %: the wall is the giant's lobes and columns with large
+  shaded recesses, not 50-block puffs (kept: `giant-side-fog0-dapples-above-skin-by-size-below.png`). The fix uncovers
+  straight vertical walls and a sharp vertical crease low on the giant, which the puffs' billows had hidden: most
+  likely its lowest eighth, where the large shapes are read at the shelf's height so the body comes straight down to
+  its base (not traced). `weather-5-building` (kept: `weather-5-building-dapples-above-skin-by-size-below.png`),
+  `weather-8-unsettled`, `giants-y400-fog0`, `giants-ground-fog0` and `giant-near-base-fog0` change little. Not seen in
+  the game or on a GPU. No GPU cost measured; where a giant's skin had no towers it now reads the column, mass and
+  lobes (three more reads there).

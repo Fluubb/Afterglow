@@ -25,7 +25,7 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
   sets how dense; 0 lets the giants grow to their full height with no anvil. Cloud Quality High or Ultra.
 - The far Cumulus giants in Afterglow Default are drawn as storm towers: a broad stem that stays broad up to the
   anvil's height, alone or among other towers, built of large smooth masses instead of a cone of small bumps, and as
-  full on a thin day as on a cloudy one. **Giant Form** (Cumulus settings) sets how far; 0 keeps the giants as
+  full on a thin day as on a cloudy one, with no puff-sized dapples on their walls close up. **Giant Form** (Cumulus settings) sets how far; 0 keeps the giants as
   before. Cloud Quality High or Ultra.
 - Afterglow's keys (shader pack screen, reload, on/off) are in **Options > Controls**, under **Afterglow**, and can be
   rebound there. The old `menuKey`/`reloadKey`/`toggleKey` in `config/afterglow.json` now only set their defaults.

@@ -590,11 +590,23 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     }
     float base = billows;
     float giantFade = smoothstep(0.25, 0.5, shapeStep / (16.0 * feature));
-    if (towers > 0.001)
+    // Giant Form: which shapes draw a giant follows its size alone (its disc), not its towers, as the GLSL's (its skin
+    // was drawn as half a puff where its towers fall: report C3, "The dapples"); its bumps and wear too.
+    float skin = towers;
+    float giantShapes = giant;
+    float formShapes = form;
+    if (frame.agGiantForm.x > 0.0)
+    {
+        float share = smoothstep(1.5, 3.0, size) * frame.agGiantForm.x;
+        skin = max(towers, share);
+        giantShapes = max(giant, share);
+        formShapes = max(form, share);
+    }
+    if (skin > 0.001)
     {
         float column = lerp(cumulusBase(p * float3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
         float body = 0.6 * column + 0.4 * billows;
-        if (giant > 0.001)
+        if (giantShapes > 0.001)
         {
             float mass = lerp(cumulusBase(p * float3(1.0, 1.3, 1.0) / (16.0 * feature), region), 0.5, giantFade);
             float lobes = lerp(cumulusBase(p * float3(1.0, 1.6, 1.0) / (8.0 * feature) + 3.7, region), 0.5,
@@ -605,9 +617,9 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
                 precise float storm = 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows;
                 shapes = lerp(shapes, storm, frame.agGiantForm.x);
             }
-            body = lerp(body, shapes, giant);
+            body = lerp(body, shapes, giantShapes);
         }
-        base = lerp(billows, body, towers);
+        base = lerp(billows, body, skin);
     }
     float keep = 1.0 - lerp(lerp(puffFade, towerFade, towers), giantFade, giant);
     float spread = lerp(0.03, sqrt(0.0693 - 0.0597 * keep * keep), smoothstep(2.0, 16.0, stepSize));
@@ -617,9 +629,9 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     // precise, as the GLSL's: no driver may regroup the rise and the sum.
     precise float3 q = (pb + float3(0.0, 0.6, 0.0) * cumulusTime() * lerp(1.0, 0.4, giant)) / feature;
     float puff = 0.15 * max(frame.agWisps.y, 0.0) * (1.0 + 0.6 * giant);
-    if (form > 0.0)
+    if (formShapes > 0.0)
     {
-        puff = 0.15 * max(frame.agWisps.y, 0.0) * lerp(1.0 + 0.6 * giant, 0.12, form);
+        puff = 0.15 * max(frame.agWisps.y, 0.0) * lerp(1.0 + 0.6 * giant, 0.12, formShapes);
     }
     float puffReach = 1.05 * puff;
     float clutter = 0.0;
@@ -694,7 +706,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     }
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, shapeStep / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, shapeStep / feature));
-    float wear = w * 0.5 * detail * lerp(lerp(1.0, 0.3, h), 0.35, giant);
+    float wear = w * 0.5 * detail * lerp(lerp(1.0, 0.3, h), 0.35, giantShapes);
     if (upwindBillows < 0.0)
     {
         upwindBillows = cumulusBase(p / feature + upwind, region);

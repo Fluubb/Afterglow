@@ -442,7 +442,15 @@ class BuiltinPackTest {
             assertTrue(stem > body.indexOf("float threshold = 1.0 - cover + dome;") && body.contains(
                 "float stem = form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));\n"
                 + "        threshold += stem;"), "the stem only where it is on, after the threshold, sharing nothing with the dome");
-            assertTrue(body.contains("if (form > 0.0) {\n        puff = "), "the bumps calmed only where it is on");
+            assertTrue(body.contains("if (formShapes > 0.0) {\n        puff = "), "the bumps calmed only where it is on");
+            // Which shapes draw a giant follows its size (its disc), not its blended towers, only where it is on: at 0
+            // the shares are the towers and the giant's as before (report C3, "The dapples").
+            assertTrue(body.contains("float skin = towers;\n    float giantShapes = giant;\n    float formShapes = form;\n"
+                + "    if (agGiantForm > 0.0) {\n        float share = smoothstep(1.5, 3.0, size) * agGiantForm;\n"
+                + "        skin = max(towers, share);\n        giantShapes = max(giant, share);\n"
+                + "        formShapes = max(form, share);\n    }"), "the giant's shapes by its size only where it is on");
+            assertTrue(body.contains("body = mix(body, shapes, giantShapes);") && body.contains("base = mix(billows, body, skin);")
+                && body.contains("mix(mix(1.0, 0.3, h), 0.35, giantShapes)"), "the skin, the storm's shapes and the wear by it");
             // The giants' discs (the size, not blended into a neighbouring tower's), only where it is on; the anvils
             // read without them.
             String read = functionBody(cumulus, "vec4 clusterRead(");

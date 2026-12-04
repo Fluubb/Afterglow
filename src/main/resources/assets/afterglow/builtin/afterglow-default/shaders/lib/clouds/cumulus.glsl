@@ -700,10 +700,26 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // A giant's body is a column sixteen billows wide, carrying the tower-sized columns as its lobes and the billows
     // on those.
     float giantFade = smoothstep(0.25, 0.5, shapeStep / (16.0 * feature));
-    if (towers > 0.001) {
+    // Giant Form: which shapes draw a giant follows its size alone (its disc, clusterGiantDiscs), not its towers. Its
+    // towers are blended toward the cells round it and fall to none across the outer part of its disc where it faces
+    // puffs or clear sky; that is where its edge, the skin we see, lies. Scaled by them, the skin was drawn as half a
+    // puff, the puffs' billows and a tower's shapes setting where it lay, and the sun's side lit their relief into
+    // dapples 30 to 60 blocks across (report C3, "The dapples"). Its towers still give its cover and its top, so the
+    // edge stays where they put it. The bumps (below) and the wear follow the size as well. Only where it is on, so at 0
+    // the shapes are today's.
+    float skin = towers;
+    float giantShapes = giant;
+    float formShapes = form;
+    if (agGiantForm > 0.0) {
+        float share = smoothstep(1.5, 3.0, size) * agGiantForm;
+        skin = max(towers, share);
+        giantShapes = max(giant, share);
+        formShapes = max(form, share);
+    }
+    if (skin > 0.001) {
         float column = mix(cumulusBase(p * vec3(1.0, 2.0, 1.0) / (4.0 * feature), region), 0.5, towerFade);
         float body = 0.6 * column + 0.4 * billows;
-        if (giant > 0.001) {
+        if (giantShapes > 0.001) {
             float mass = mix(cumulusBase(p * vec3(1.0, 1.3, 1.0) / (16.0 * feature), region), 0.5, giantFade);
             // Lobes between the body and the towers on it, eight billows wide, so a giant's side is built of masses
             // of every size and not a wall with small bumps.
@@ -716,9 +732,9 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
                 CUMULUS_PRECISE float storm = 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows;
                 shapes = mix(shapes, storm, agGiantForm);
             }
-            body = mix(body, shapes, giant);
+            body = mix(body, shapes, giantShapes);
         }
-        base = mix(billows, body, towers);
+        base = mix(billows, body, skin);
     }
     // Reads further apart than the billows see the share of the sky they cover, not single billows. The noise's spread
     // (about 0.13) is taken from the billows as they fade, so the edge widens by as much: together they stay the
@@ -745,8 +761,8 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // Giant Form: on a storm tower the bumps fall with their size below its columns (size^0.65, as a cumulus outline's
     // do), to 0.12 of a puff's: turrets of domes on domes, not speckle.
     float puff = 0.15 * max(agWisps.y, 0.0) * (1.0 + 0.6 * giant);
-    if (form > 0.0) {
-        puff = 0.15 * max(agWisps.y, 0.0) * mix(1.0 + 0.6 * giant, 0.12, form);
+    if (formShapes > 0.0) {
+        puff = 0.15 * max(agWisps.y, 0.0) * mix(1.0 + 0.6 * giant, 0.12, formShapes);
     }
     float puffReach = 1.05 * puff;
     // Clutter on a giant (Giant Merge, agWisps.w): where its large shapes (the mass, the lobes, the columns) put the
@@ -845,7 +861,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, shapeStep / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, shapeStep / feature));
     // (A giant's base is worn little: it is a flat shelf, not a ragged underside.)
-    float wear = w * 0.5 * detail * mix(mix(1.0, 0.3, h), 0.35, giant);
+    float wear = w * 0.5 * detail * mix(mix(1.0, 0.3, h), 0.35, giantShapes);
     // The side the wind blows toward wears most: there the cloud trails off in scraps, while the side it comes from
     // stays firm. Where more cloud lies upwind of a point than at it, the point is on that trailing side.
     if (upwindBillows < 0.0) {

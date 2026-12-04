@@ -1300,6 +1300,113 @@ class CloudMarchDeviceTest {
         }
     }
 
+    /** The mask (density over 0.05) eroded (grow false) or dilated (grow true) by a disc radius r texels wide. */
+    static boolean[] morph(boolean[] mask, int width, int r, boolean grow) {
+        int height = mask.length / width;
+        boolean[] out = new boolean[mask.length];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                boolean v = !grow;
+                for (int dy = -r; dy <= r && v != grow; dy++) {
+                    for (int dx = -r; dx <= r; dx++) {
+                        if (dx * dx + dy * dy > r * r) {
+                            continue;
+                        }
+                        int xx = x + dx;
+                        int yy = y + dy;
+                        // Outside the grid is clear sky.
+                        boolean m = xx >= 0 && yy >= 0 && xx < width && yy < height && mask[yy * width + xx];
+                        if (m == grow) {
+                            v = grow;
+                            break;
+                        }
+                    }
+                }
+                out[y * width + x] = v;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * How deep the shapes smaller than a disc r texels wide carve a slice's outline (density over 0.05, on a grid width
+     * wide): the points the slice's cloud gains or loses when every bump narrower than the disc is opened away and
+     * every notch narrower than it closed, against the length of the outline (edges between cloud and clear points),
+     * so in texels; counted within radius texels of cx, cy only. An outline drawn by large shapes alone is near 0; one carved into bumps and notches that size is
+     * deep.
+     */
+    static float smallRelief(float[] slice, int width, int r, int cx, int cy, float radius) {
+        boolean[] mask = new boolean[slice.length];
+        for (int i = 0; i < slice.length; i++) {
+            mask[i] = slice[i] > 0.05f;
+        }
+        boolean[] smooth = morph(morph(mask, width, r, false), width, r, true);
+        smooth = morph(morph(smooth, width, r, true), width, r, false);
+        int height = mask.length / width;
+        int changed = 0;
+        int edges = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > radius * radius) {
+                    continue;
+                }
+                int i = y * width + x;
+                changed += mask[i] != smooth[i] ? 1 : 0;
+                if (x + 1 < width && mask[i] != mask[i + 1]) {
+                    edges++;
+                }
+                if (y + 1 < height && mask[i] != mask[i + width]) {
+                    edges++;
+                }
+            }
+        }
+        return edges == 0 ? 0f : changed / (float) edges;
+    }
+
+    /**
+     * A giant's skin is a storm tower's, not puffs (Giant Form, report C3, "The dapples" in
+     * docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md). Seen close in rendersViews
+     * (giant-side-fog0) the wall was dappled with 30-60-block recesses: where a giant faces puffs or clear sky its blended
+     * tower amount falls across the outer part of its disc, and the giant share it scaled let the puffs' 80-block
+     * billows and a tower's shapes set its outline there. Level slices at 0.2 and 0.5 of the tropopause, 10 blocks a
+     * texel, of the lone giant and of the GIANTS field's, within 0.9 cells of the giant's middle (the puffs and towers
+     * beyond keep their billows): the shapes narrower than 100 blocks (a disc of radius 5) carve the outline at most
+     * RELIEF texels deep on average.
+     */
+    @Test
+    void giantSkinsAreNotPuffs() throws Exception {
+        StringBuilder seen = new StringBuilder();
+        float most = 0f;
+        CloudCases.ClusterField[] fields = {CloudCases.ClusterField.LONE_GIANT, CloudCases.ClusterField.GIANTS};
+        for (CloudCases.ClusterField field : fields) {
+            CloudCases.Case c = new CloudCases.Case("giant-skin", 2, 3, 0f, 0f, 9000, 12000, true, field,
+                CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+                PassImage[] made = new PassImage[1];
+                int width = 4 * GRID_WIDTH;
+                vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+                try (PassImage out = made[0]) {
+                    for (float height : new float[] {0.2f, 0.5f}) {
+                        // The fixture's grid: 1.5 cells upwind to 2.5 downwind, a cell either side; 128 texels a cell.
+                        float relief = smallRelief(anvilDensities(run, out, giantForm(1f, 1f), height, 0f), width, 5,
+                            192, 128, 0.9f * 128f);
+                        seen.append(String.format(" %s at %.1f: %.3f;", field, height, relief));
+                        most = Math.max(most, relief);
+                    }
+                }
+            }
+        }
+        System.out.println("giantSkinsAreNotPuffs:" + seen);
+        assertTrue(most <= RELIEF, "the giant's outline is carved by small shapes:" + seen);
+    }
+
+    /**
+     * giantSkinsAreNotPuffs's limit: 0.75-0.79 on the lone giant before (the GIANTS field's giant, with towers round
+     * part of it, 0.38-0.50), 0.44-0.53 since; most of what is left is the wear (none: 0.35).
+     */
+    static final float RELIEF = 0.65f;
+
     /**
      * The highest height (as a share of the tropopause, in steps of 0.05 up to 1.2) with cloud (density over 0.05) over
      * each grid point, Giant Form form, coverage 1, Anvils 0.
