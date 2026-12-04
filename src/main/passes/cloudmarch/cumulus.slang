@@ -501,7 +501,7 @@ static float cumulusShelfFieldZ = 0.0;
 // cumulus.glsl CUMULUS_ANVIL_REACH
 static const float CUMULUS_ANVIL_REACH = 0.9;
 // cumulus.glsl CUMULUS_ANVIL_WIDE
-static const float CUMULUS_ANVIL_WIDE = 2.0;
+static const float CUMULUS_ANVIL_WIDE = 1.4;
 
 // cumulus.glsl cumulusFieldHere (CUMULUS_ANVILS)
 static float3 cumulusFieldHere = float3(0.0);

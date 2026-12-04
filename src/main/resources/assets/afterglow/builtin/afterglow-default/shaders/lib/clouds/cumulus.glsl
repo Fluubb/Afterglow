@@ -581,9 +581,10 @@ float cumulusShelfFieldZ = 0.0;
 #ifdef CUMULUS_ANVILS
 // How far downwind of its giant an anvil reaches, in cluster cells (a cell is 1,280 blocks at Cumulus Size 1).
 const float CUMULUS_ANVIL_REACH = 0.9;
-// With Giant Form on, the reach grows with the giants' width: the keeper's lent shares (clusterLent) make a giant twice
-// as wide, and an anvil reaching 0.9 cells lay over its own giant. A real anvil trails far downwind of its stem.
-const float CUMULUS_ANVIL_WIDE = 2.0;
+// With Giant Form on, the reach grows with the giants' width: the keeper's lent shares (clusterLent) make a giant about
+// 1.4 times as wide, and an anvil reaching 0.9 cells lay over its own giant. A real anvil trails far downwind of its
+// stem.
+const float CUMULUS_ANVIL_WIDE = 1.4;
 
 // The field (cumulusField) at the point cumulusBody last read, for the anvil (cumulusCloud).
 vec3 cumulusFieldHere = vec3(0.0);

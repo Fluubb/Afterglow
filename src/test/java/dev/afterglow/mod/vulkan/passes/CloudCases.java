@@ -151,6 +151,14 @@ final class CloudCases {
             return out;
         }
 
+        /** LONE_GIANT's texels with a giant of this size (LONE_GIANT's is 20). */
+        static ByteBuffer loneGiant(float size) {
+            ByteBuffer out = LONE_GIANT.texels(0);
+            int i = (64 / 2) * 64 + 64 / 2 + 3;
+            out.putShort((i * 4 + 2) * 2, Float.floatToFloat16(size));
+            return out;
+        }
+
         /** The cell dx, dz cells from the camera's. */
         float[] cell(int dx, int dz, int salt) {
             float[] giant = {1f, 1f, 20f, 1f};

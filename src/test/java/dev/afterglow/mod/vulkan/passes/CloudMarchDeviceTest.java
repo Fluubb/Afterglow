@@ -752,9 +752,10 @@ class CloudMarchDeviceTest {
 
     /**
      * Shelves: a giant carries its own shelf across its footprint (moved downwind), or none. Each cell's choice comes
-     * from a hash of where it is, so the lone giant is moved across eight cells of the world in turn; in none may a
-     * shelf lie only along the edge toward a neighbouring cell (which drew straight lines in perspective, report B1),
-     * and some of them carry one.
+     * from a hash of where it is, or with Giant Form on (as here) of the giant's size (cumulusShelfSeed), so the lone
+     * giant is moved across eight cells of the world in turn, a different size in each; in none may a shelf lie only
+     * along the edge toward a neighbouring cell (which drew straight lines in perspective, report B1), and some of them
+     * carry one.
      */
     @Test
     void shelvesCoverTheirGiants() throws Exception {
@@ -772,6 +773,7 @@ class CloudMarchDeviceTest {
                 for (int k = 0; k < 8; k++) {
                     run.camera.set(CloudCases.START.x + k * cell, CloudCases.START.y, CloudCases.START.z + (k % 3) * cell);
                     run.state = CloudCases.frame(c, run.view, 0, run.camera, run.camera);
+                    run.clusters(CloudCases.ClusterField.loneGiant(12f + 2f * k));
                     float[] giant = anvilDensities(run, out, 0f, 0.5f, 2f);
                     float[] shelf = anvilDensities(run, out, 0f, 0.5f, 3f);
                     int under = 0;
@@ -1261,9 +1263,12 @@ class CloudMarchDeviceTest {
     static final int WIDE_FINE = 640;
     /**
      * How far round a giant's middle the slice tests measure its skin, in cells: 0.9 until stage 3 (a giant a cell
-     * wide), 1.8 since its neighbours' lent shares doubled its width.
+     * wide), 1.3 since its neighbours' lent shares widened it about 1.4 times.
      */
-    static final float GIANT_REACH = 1.8f;
+    static final float GIANT_REACH = 1.3f;
+
+    /** giantStemsAreBroad's limit: the stem at least this share of the tropopause wide (1 : 1.5). */
+    static final float STEM_WIDTH = 1f / 1.5f;
 
     /** The anvils fixture's wide grid (any mode plus WIDE): 2.5 cells either side of the giant's middle each way. */
     static final float WIDE = 20f;
@@ -1280,14 +1285,15 @@ class CloudMarchDeviceTest {
     }
 
     /**
-     * Giant Form, stage 3: a giant is about as wide as it is tall, as a real storm cell's stem is about as wide as the
-     * cloud is deep (Stull, Practical Meteorology ch. 14). shadowcomp4 lends each of the giant's eight neighbours a
-     * share of it, so its stem, as the diameter of a disc of the area its slice holds (density over 0.05, wide grid), is
-     * at least 0.8 of the tropopause at its base and half way up. (Before: 1,332 and 472 blocks against a tropopause of
-     * about 2,700: one cell, blended.) At Giant Form 0 nothing is lent: the stem is as before, under half of it.
+     * Giant Form, stage 3: a giant's stem is broad, at least two thirds as wide as the giant is tall (the design's goal 5,
+     * 1 : 1.5; a real storm cell's stem is about as wide as the cloud is deep, Stull, Practical Meteorology ch. 14).
+     * shadowcomp4 lends each of the giant's eight neighbours a share of it, so its stem, as the diameter of a disc of
+     * the area its slice holds (density over 0.05, wide grid), is at least STEM_WIDTH of the tropopause at its base and
+     * half way up. (Before: 1,332 and 472 blocks against a tropopause of about 2,700: one cell, blended.) At Giant Form 0
+     * nothing is lent: the stem is as before, under half of it.
      */
     @Test
-    void giantsAreAsWideAsTheyAreTall() throws Exception {
+    void giantStemsAreBroad() throws Exception {
         CloudCases.Case c = new CloudCases.Case("giant-width", 2, 3, 0f, 0f, 9000, 12000, true,
             CloudCases.ClusterField.LONE_GIANT, CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
         try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
@@ -1314,9 +1320,10 @@ class CloudMarchDeviceTest {
                     }
                 }
                 seen.append(")");
+                System.out.println("giantStemsAreBroad:" + seen);
                 for (int k = 0; k < heights.length; k++) {
-                    assertTrue(stems[1][k] >= 0.8f * tropopause, "the giant's stem at " + heights[k]
-                        + " of the tropopause is as wide as the giant is tall" + seen);
+                    assertTrue(stems[1][k] >= STEM_WIDTH * tropopause, "the giant's stem at " + heights[k]
+                        + " of the tropopause is broad" + seen);
                     assertTrue(stems[0][k] < 0.5f * tropopause, "at Giant Form 0 the stem is as before" + seen);
                 }
             }

@@ -5,7 +5,7 @@ Date: 2026-12-03. Base: branch `ccr-b301cef7-t5m5hi` at `5c1ae94`. Style: Cumulu
 `2026-11-13-afterglow-cumulus-giants-design.md`. Evidence: `reports/Real clouds against Afterglow.md`, C3 and its
 "Sizing and fluffiness check" (measurements on llvmpipe, temporary test, not kept).
 
-Status: stages 1 and 2 built (see "Progress"); stage 3 not started. Nothing has been seen in the game or on a GPU.
+Status: stages 1 and 2 built (see "Progress"); stage 3 tried, not converged (see "Stage 3, wider"). Nothing has been seen in the game or on a GPU.
 
 ## What real storm towers look like
 
@@ -446,3 +446,36 @@ The cloud is drawn, not the updraught, so the target is the stem: width about eq
   the keeper's own image and the pack's `shadowcomp4` runs on them (`CloudCases.Run.lend`). It runs once after
   upload, each frame after the keeper, and before every fixture read with that read's Giant Form. Both builds read
   what it writes.
+
+**What was tried, and what it showed (2026-12-04; seen on a software Vulkan device only, llvmpipe, `rendersViews`,
+pack look; device tests on llvmpipe).** Status: not converged; nothing of stage 3 is fit to keep as it stands.
+1. *Lend 0.5 (towers and cover), giant's size to the lent cells.* A lone giant was 2,934 / 2,736 blocks across at
+   0.05 / 0.5 of the tropopause (was 1,332 / 472), and its fill against its own footprint stayed in the targets (0.44 /
+   0.38 / 0.30). But the walls were large flat facets with straight folds (the footprint is bilinear between cells,
+   exactly the one-cell shape at twice the scale, and the body's large shapes are tuned to one cell). Two giants two
+   cells apart merged into one wall. The views' cameras now stood at the wall, where the old ring stripes show.
+   Pictures: `weather-5-building-stage2-above-wide-lend-0.5-below.png`,
+   `giants-y400-fog0-stage2-above-wide-lend-0.5-below.png`.
+2. *Lend 0.3, bilinear.* The edge then lies on the outer cell's shallow slope (0.3 a cell), which the noise tears
+   about three times as deep: `giantFlanksAreCrisp` 0.543 (limit 0.45).
+3. *Lend as a marker, round edge in the reader* (`clusterGiantDiscs`: the giants among the nine cells round the
+   nearest one, towers and cover `1 − smoothstep(from, to, d)` from the giant's middle). Steep (0.55–1.35 cells): a
+   solid cylinder, fill 0.79 of the footprint, relief 0.11. Gentle (0.2–1.45): fill 0.70, relief 0.26 on the lone
+   giant, 0.45 on `GIANTS`; width 2,400 blocks (0.89 of the tropopause). The bilinear one-cell giant was fill 0.44,
+   relief 0.42: crisp flanks and a carved body pull against each other through the edge's slope. In the views:
+   rounder banks in `weather-8-unsettled`, but a straight vertical cut down one bank of `weather-5-building` (not
+   traced; letting a giant absorb the towers beside it did not remove it), and in `giants-ground-fog0` a flat-topped
+   block with no shape at the new size. Pictures: `weather-5-building-stage2-above-round-edge-below.png`,
+   `giants-ground-fog0-stage2-above-round-edge-below.png`.
+4. Along the way: shelves chosen per cell break up over a giant spread across cells (fixed by a hash of the giant's
+   size under Giant Form, `cumulusShelfSeed`); the anvil's reach has to grow with the width (`CUMULUS_ANVIL_WIDE`);
+   `cumulusGiantShapes` must count a lent cell as a whole giant or the rim draws puffs again; the slice tests measure
+   within a fixed 0.9 cells and must scale with the giant; and `giantShapesChangeSmoothlyThroughTheCloud` finds steps
+   (0.167) where the share is divided by its 0.1 floor.
+
+**Why it does not converge.** A giant is drawn from the 64×64 cluster map, 1,280 blocks a cell. Widened there, it is
+interpolated in straight lines between cells (facets, folds, merging); widened in the reader, it needs reads beyond
+the four cells round the point (gate, cuts). And its large shapes, which should carve a 3 km tower into lobes, are
+sized for a one-cell giant. A design that could work: giants kept apart from the cells, as a short list of round
+discs (middle, radius, size, top) the keeper writes, read analytically, with the large shapes scaled to the disc's
+radius. That is a stage of its own and needs deciding.

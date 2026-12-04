@@ -59,6 +59,9 @@ float2 clusterVelocity()
 // clusters.glsl CLUSTER_GIANT_RADIUS, CLUSTER_GIANT_EDGE
 static const float CLUSTER_GIANT_RADIUS = 0.7;
 static const float CLUSTER_GIANT_EDGE = 0.25;
+// clusters.glsl CLUSTER_GIANT_WIDE_FROM, CLUSTER_GIANT_WIDE_TO
+static const float CLUSTER_GIANT_WIDE_FROM = 0.2;
+static const float CLUSTER_GIANT_WIDE_TO = 1.45;
 
 // clusters.glsl clusterTexel()
 float4 clusterTexel(int2 texel)
@@ -71,7 +74,7 @@ float4 clusterTexel(int2 texel)
 }
 
 // clusters.glsl clusterGiantDiscs()
-float clusterGiantDiscs(float2 uv, float4 filtered)
+float clusterGiantDiscs(float2 uv, inout float4 filtered)
 {
     // precise, as the GLSL's: no driver may regroup them.
     precise float2 t = uv * CLUSTER_SIZE - 0.5;
@@ -103,6 +106,18 @@ float clusterGiantDiscs(float2 uv, float4 filtered)
     precise float outside = rest.r > 0.01 * restWeight && restWeight > 1e-4 ? rest.b / rest.r : filtered.b / filtered.r;
     precise float inside = giant.r > 0.01 ? giant.b / giant.r : 1.0;
     precise float size = lerp(outside, inside, disc * frame.agGiantForm.x);
+    float2 nearest = floor(t + 0.5);
+    float2 wide = float2(0.0);
+    for (int k = 0; k < 9; k++)
+    {
+        float2 o = float2(float(k % 3 - 1), float(k / 3 - 1));
+        float4 cell = clusterTexel(int2(nearest + o));
+        precise float cellSize = cell.r > 0.01 ? cell.b / cell.r : 1.0;
+        precise float reach = step(0.5, cell.r) * smoothstep(1.5, 3.0, cellSize)
+            * (1.0 - smoothstep(CLUSTER_GIANT_WIDE_FROM, CLUSTER_GIANT_WIDE_TO, length(t - nearest - o)));
+        wide = max(wide, reach * cell.rg);
+    }
+    filtered.rg = lerp(filtered.rg, max(rest.rg, wide), frame.agGiantForm.x);
     return size;
 }
 
@@ -116,7 +131,8 @@ float4 clusterRead(float2 xz, float3 field, bool discs)
     }
     if (discs && frame.agGiantForm.x > 0.0 && now.r > 0.01 && now.b > 1.55 * now.r)
     {
-        now.b = clusterGiantDiscs(uv, now);
+        float size = clusterGiantDiscs(uv, now);
+        now.b = size;
     }
     else
     {

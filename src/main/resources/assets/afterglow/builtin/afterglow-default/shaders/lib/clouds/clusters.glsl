@@ -240,18 +240,23 @@ uniform image2D cloud_cluster_own_img;
 uniform image2D cloud_cluster_now_img;
 
 // Giant Form, stage 3 (wider giants): a giant lends each of its eight neighbours a share of itself in
-// cloud_cluster_now_img, CLUSTER_GIANT_LEND to the four beside it and its square to the four at its corners. Blended
-// bilinearly, as the clouds read the map, a lone giant's towers and cover are then exactly its own cell's spread over
-// twice the width (1 - |x| / 2 for 1 - |x|, each way): about 2,600 blocks across where it was 1,300, as wide as it is
-// tall. (A real storm cell's stem is about as wide as the cloud is deep: Stull, Practical Meteorology ch. 14.)
-const float CLUSTER_GIANT_LEND = 0.5;
-const float CLUSTER_GIANT_LEND_COVER = 0.75;
+// cloud_cluster_now_img, CLUSTER_GIANT_LEND of its towers and CLUSTER_GIANT_LEND_COVER of its cover to the four beside
+// it, the squares of those to the four at its corners. Blended bilinearly, as the clouds read the map, a lone giant's
+// towers then reach about a cell from its middle along the cells' rows and 0.9 of one on the diagonals, where they
+// reached 0.7 and 0.45: about 1.4 times as wide and nearly round (the corners' 0.09 falls under the towers' 0.1). A
+// real storm cell's stem is about as wide as the cloud is deep (Stull, Practical Meteorology ch. 14); half as wide again
+// as here would need shares that blend into flat facets with straight folds (0.5: seen in rendersViews), and two giants
+// two cells apart into one wall.
+const float CLUSTER_GIANT_LEND = 0.3;
+const float CLUSTER_GIANT_LEND_COVER = 0.3;
 
 // What the cell at window holds once its neighbours' giants have lent it their share (own: what the keeper left there,
-// in cloud_cluster_own_img's layout): its towers and cover the most of its own and the share; where the giant's share
-// (its towers times its size) outweighs the cell's own, the cell is part of the giant, with the giant's size and top.
-// (A tower beside a giant that took half the giant's size stood as a shoulder whose top frayed half way up the giant.)
-// Exactly own at Giant Form 0.
+// in cloud_cluster_own_img's layout). A cell that is not a giant itself becomes the giant's edge, as a growing storm
+// takes in the towers beside it: the share's towers (its own fade out with Giant Form), the more of its own cover and
+// the share's, the giant's size and top. A giant beside a giant stays as it is, with the cover of both. The share's
+// towers are what tells the reads a giant is near (clusterRead's gate), so every cell round a giant carries them: a
+// tower beside a giant that kept its own let the giant's round edge (clusterGiantDiscs) be cut off straight beyond
+// it. Exactly own at Giant Form 0.
 vec4 clusterLent(ivec2 window, vec4 own) {
     if (agGiantForm <= 0.0) {
         return own;
@@ -277,11 +282,12 @@ vec4 clusterLent(ivec2 window, vec4 own) {
             lentTop = n.a;
         }
     }
-    vec2 rg = max(own.rg, lent.rg);
-    if (lent.b <= own.b) {
-        return vec4(rg, own.ba);
+    float ownSize = own.r > 0.01 ? own.b / own.r : 1.0;
+    if (lent.r <= 0.0 || ownSize >= 1.5) {
+        return vec4(own.r, max(own.g, lent.g), own.ba);
     }
-    return vec4(rg, rg.x * lentSize, lentTop);
+    float r = max(lent.r, own.r * (1.0 - agGiantForm));
+    return vec4(r, max(own.g, lent.g), r * mix(ownSize, lentSize, agGiantForm), mix(own.a, lentTop, agGiantForm));
 }
 #endif
 
@@ -302,6 +308,14 @@ uniform sampler2D cloud_cluster_now_sampler;
 const float CLUSTER_GIANT_RADIUS = 0.7;
 const float CLUSTER_GIANT_EDGE = 0.25;
 
+// Giant Form, stage 3: a giant's towers and cover are read round, from its own cell's middle, full out to
+// CLUSTER_GIANT_WIDE_FROM cells and gone by CLUSTER_GIANT_WIDE_TO, in place of the cells blended bilinearly (a giant's
+// own cell and those it lends a share to, clusterLent). Blended, the lent shares drew the giant's edge on the outer
+// cell's shallow slope, which the noise tore three times as deep, and as flat facets with straight folds. The lent
+// shares stay what tells the reads a giant is near (clusterRead's gate), out to two cells.
+const float CLUSTER_GIANT_WIDE_FROM = 0.2;
+const float CLUSTER_GIANT_WIDE_TO = 1.45;
+
 // clusterAt's texel of the cell at texel (empty outside the window), as the filtered read sees it.
 vec4 clusterTexel(ivec2 texel) {
     if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE)) {
@@ -311,8 +325,9 @@ vec4 clusterTexel(ivec2 texel) {
 }
 
 // The size at uv (in clusterAt's texture space) with the giants among the four cells round it read as discs, mixed in
-// by Giant Form; filtered is the filtered read there.
-float clusterGiantDiscs(vec2 uv, vec4 filtered) {
+// by Giant Form; filtered is the filtered read there, whose towers and cover (r, g) it gives the giants' round reach
+// (CLUSTER_GIANT_WIDE_FROM), mixed in by Giant Form.
+float clusterGiantDiscs(vec2 uv, inout vec4 filtered) {
     // Precise, as the warp's coordinate: no driver may regroup them (CUMULUS_PRECISE, cumulus.glsl).
     CUMULUS_PRECISE vec2 t = uv * CLUSTER_SIZE - 0.5;
     vec2 corner = floor(t);
@@ -341,6 +356,20 @@ float clusterGiantDiscs(vec2 uv, vec4 filtered) {
     CUMULUS_PRECISE float outside = rest.r > 0.01 * restWeight && restWeight > 1e-4 ? rest.b / rest.r : filtered.b / filtered.r;
     CUMULUS_PRECISE float inside = giant.r > 0.01 ? giant.b / giant.r : 1.0;
     CUMULUS_PRECISE float size = mix(outside, inside, disc * agGiantForm);
+    // The giants' own cells (whole towers: a lent share is at most CLUSTER_GIANT_LEND) among the nine round the
+    // nearest cell, which hold every giant whose reach comes here: each giant's towers and cover, round its middle.
+    vec2 nearest = floor(t + 0.5);
+    vec2 wide = vec2(0.0);
+    for (int k = 0; k < 9; k++) {
+        vec2 o = vec2(float(k % 3 - 1), float(k / 3 - 1));
+        vec4 cell = clusterTexel(ivec2(nearest + o));
+        CUMULUS_PRECISE float cellSize = cell.r > 0.01 ? cell.b / cell.r : 1.0;
+        CUMULUS_PRECISE float reach = step(0.5, cell.r) * smoothstep(1.5, 3.0, cellSize)
+            * (1.0 - smoothstep(CLUSTER_GIANT_WIDE_FROM, CLUSTER_GIANT_WIDE_TO, length(t - nearest - o)));
+        wide = max(wide, reach * cell.rg);
+    }
+    // Outside the giants, the other cells blended as before (the giants' cells, own and lent, left out).
+    filtered.rg = mix(filtered.rg, max(rest.rg, wide), agGiantForm);
     return size;
 }
 #endif
@@ -363,7 +392,8 @@ vec4 clusterRead(vec2 xz, vec3 field, bool discs) {
     // its own rounded heads, where a slope would draw it as a peak. Near a giant (sizes above an ordinary tower's
     // 1.5), with Giant Form on, the giants' discs give the size.
     if (discs && agGiantForm > 0.0 && now.r > 0.01 && now.b > 1.55 * now.r) {
-        now.b = clusterGiantDiscs(uv, now);
+        float size = clusterGiantDiscs(uv, now);
+        now.b = size;
     } else {
         now.b = now.r > 0.01 ? now.b / now.r : 1.0;
     }
