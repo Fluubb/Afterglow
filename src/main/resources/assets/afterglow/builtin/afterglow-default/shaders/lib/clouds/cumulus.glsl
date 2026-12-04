@@ -159,6 +159,40 @@ float cumulusSize(vec4 cluster) {
 #endif
 }
 
+// Giant Form: how much the cloud at worldPos is a giant's, for which shapes draw it (cumulusBody): of the cloud the
+// four cells round the point give it there (each cell's cover, weighted as clusterAt's filtered read weights it, and
+// only up to that cell's own top, fading over its top fifth as the cloud does), the giants' share. 1 right out to the
+// edge of a giant facing clear sky, where its towers fade (drawn by them, its skin was half a puff's: report C3, "The
+// dapples"), and above the tops of the towers and puffs round it; blended where its cloud meets theirs, below their
+// tops; nothing in a puff's cell. Built from the read's weights alone, so it never jumps over the ground (read off the
+// size, it jumped from 0 to 1 where the size falls back to the blended read: straight walls standing the cloud's
+// height). field and cluster are cumulusField and clusterAt there.
+float cumulusGiantShapes(vec3 worldPos, vec3 field, vec4 cluster) {
+#if defined CUMULUS_GIANTS && !defined CLUSTER_WRITER
+    vec2 f = clusterCellAt(worldPos.xz) - clusterBase() + (field.yz - vec2(0.0, 0.5)) * 0.7 - 0.5;
+    float above = worldPos.y - cloudAltitude();
+    vec2 first = floor(f);
+    vec2 t = f - first;
+    float cloud = 0.0;
+    float giants = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 corner = vec2(float(i & 1), float(i >> 1));
+        vec2 w2 = mix(1.0 - t, t, corner);
+        vec4 cell = clusterTexel(ivec2(first + corner));
+        float size = cell.r > 0.01 ? cell.b / cell.r : 1.0;
+        float towers = smoothstep(0.1, 0.55, cell.r);
+        float top = mix(40.0 * agClouds.w, 150.0 * agCumulus.z * (1.0 + 0.5 * thunderStrength) * size, towers) * cell.a;
+        float c = w2.x * w2.y * smoothstep(0.1, 0.45, cell.g) * (1.0 - smoothstep(0.8, 1.0, above / max(top, 1.0)));
+        cloud += c;
+        giants += c * towers * smoothstep(1.5, 3.0, size);
+    }
+    // (Where the cells hold too little cloud for any to form, under 0.1, the share fades with it instead of jumping.)
+    return giants / max(cloud, 0.1);
+#else
+    return 0.0;
+#endif
+}
+
 // The top of the tallest cloud of today's size there can be (the most cumulusTop raises it): the puffs and the
 // ordinary towers all lie below it, in the low layer the march goes through finely.
 float cumulusLowTop() {
@@ -711,7 +745,7 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     float giantShapes = giant;
     float formShapes = form;
     if (agGiantForm > 0.0) {
-        float share = smoothstep(1.5, 3.0, size) * agGiantForm;
+        float share = cumulusGiantShapes(worldPos, field, cluster) * agGiantForm;
         skin = max(towers, share);
         giantShapes = max(giant, share);
         formShapes = max(form, share);

@@ -1407,6 +1407,68 @@ class CloudMarchDeviceTest {
      */
     static final float RELIEF = 0.65f;
 
+
+    /**
+     * Which shapes draw a giant (Giant Form: cumulusGiantShapes, fixture mode 7) change smoothly through the cloud: no
+     * step over 0.1 between grid points 10 blocks apart where there is cloud at some height (density over 0.05 at 21
+     * heights from 0.01 to 1.01 of the tropopause), round the lone giant and the GIANTS field's. A step is a seam
+     * standing the cloud's whole height, the giant's large smooth shapes on one side and a tower's or a puff's billows on
+     * the other (seen in rendersViews, giant-side-fog0, as straight walls and a crease). Read off the giant's size, the
+     * share jumped from 0 to 1 through the towers and puffs beside the giant, low down (2,600 such steps in GIANTS): the
+     * size beside a giant falls back to the blended read (about 20) where the cells round it hold no towers, and to 1
+     * where the blended towers fall to 0.01. And the giant's own cloud is drawn as a giant's (share over 0.9 somewhere).
+     */
+    @Test
+    void giantShapesChangeSmoothlyThroughTheCloud() throws Exception {
+        StringBuilder seen = new StringBuilder();
+        int steps = 0;
+        for (CloudCases.ClusterField field : new CloudCases.ClusterField[] {CloudCases.ClusterField.LONE_GIANT,
+                CloudCases.ClusterField.GIANTS}) {
+            CloudCases.Case c = new CloudCases.Case("giant-shapes", 2, 3, 0f, 0f, 9000, 12000, true, field,
+                CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+                PassImage[] made = new PassImage[1];
+                int width = 4 * GRID_WIDTH;
+                int height = 4 * GRID_HEIGHT;
+                vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, height));
+                try (PassImage out = made[0]) {
+                    boolean[] cloud = new boolean[width * height];
+                    for (int k = 0; k <= 20; k++) {
+                        float[] d = anvilDensities(run, out, giantForm(1f, 1f), 0.01f + 0.05f * k, 0f);
+                        for (int i = 0; i < d.length; i++) {
+                            cloud[i] |= d[i] > 0.05f;
+                        }
+                    }
+                    float[] share = anvilDensities(run, out, giantForm(1f, 1f), 0.2f, 7f);
+                    int here = 0;
+                    float high = 0f;
+                    float most = 0f;
+                    for (int y = 0; y < height; y++) {
+                        for (int x = 0; x < width; x++) {
+                            int i = y * width + x;
+                            high = Math.max(high, share[i]);
+                            int[] next = {x + 1 < width ? i + 1 : -1, y + 1 < height ? i + width : -1};
+                            for (int n : next) {
+                                if (n >= 0 && (cloud[i] || cloud[n])) {
+                                    float step = Math.abs(share[n] - share[i]);
+                                    most = Math.max(most, step);
+                                    here += step > 0.1f ? 1 : 0;
+                                }
+                            }
+                        }
+                    }
+                    assertTrue(high > 0.9f, "the giant's own cloud is drawn as a giant's, in " + field + ": " + high);
+                    seen.append(String.format(" %s: %d steps, the largest %.3f;", field, here, most));
+                    steps += here;
+                }
+            }
+        }
+        System.out.println("giantShapesChangeSmoothlyThroughTheCloud:" + seen);
+        assertEquals(0, steps, "the share of a giant's shapes jumps inside the cloud:" + seen);
+    }
+
+
     /**
      * The highest height (as a share of the tropopause, in steps of 0.05 up to 1.2) with cloud (density over 0.05) over
      * each grid point, Giant Form form, coverage 1, Anvils 0.

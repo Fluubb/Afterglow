@@ -142,6 +142,35 @@ float cumulusSize(float4 cluster)
     return 1.0;
 }
 
+// cumulus.glsl cumulusGiantShapes()
+float cumulusGiantShapes(float3 worldPos, float3 field, float4 cluster)
+{
+    if (!cumulusGiants())
+    {
+        return 0.0;
+    }
+    float2 f = clusterCellAt(worldPos.xz) - clusterBase() + (field.yz - float2(0.0, 0.5)) * 0.7 - 0.5;
+    float above = worldPos.y - cloudAltitude();
+    float2 first = floor(f);
+    float2 t = f - first;
+    float cloud = 0.0;
+    float giants = 0.0;
+    for (int i = 0; i < 4; i++)
+    {
+        float2 corner = float2(float(i & 1), float(i >> 1));
+        float2 w2 = lerp(1.0 - t, t, corner);
+        float4 cell = clusterTexel(int2(first + corner));
+        float size = cell.r > 0.01 ? cell.b / cell.r : 1.0;
+        float towers = smoothstep(0.1, 0.55, cell.r);
+        float top = lerp(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength) * size,
+                         towers) * cell.a;
+        float c = w2.x * w2.y * smoothstep(0.1, 0.45, cell.g) * (1.0 - smoothstep(0.8, 1.0, above / max(top, 1.0)));
+        cloud += c;
+        giants += c * towers * smoothstep(1.5, 3.0, size);
+    }
+    return giants / max(cloud, 0.1);
+}
+
 // cumulus.glsl cumulusLowTop()
 float cumulusLowTop()
 {
@@ -597,7 +626,7 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float formShapes = form;
     if (frame.agGiantForm.x > 0.0)
     {
-        float share = smoothstep(1.5, 3.0, size) * frame.agGiantForm.x;
+        float share = cumulusGiantShapes(worldPos, field, cluster) * frame.agGiantForm.x;
         skin = max(towers, share);
         giantShapes = max(giant, share);
         formShapes = max(form, share);

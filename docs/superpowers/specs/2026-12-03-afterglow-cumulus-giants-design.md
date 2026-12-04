@@ -159,12 +159,13 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
      build with no wear at all on giants (2026-12-04, `rendersViews` on llvmpipe, `giant-side-fog0` and
      `giant-near-base-fog0`) looked nearly the same. Traced 2026-12-04, see "The dapples" below: the outer part of a
      giant facing puffs or clear sky is drawn as half a puff, as its tower amount is blended down there. Fixed
-     2026-12-04 (the giant's shapes follow its size; see "The dapples"). Real Cb flanks seen close are cauliflower-like
-     (turrets): what is left of the relief, and the straight walls the fix uncovered low on the giant, are for stage 2
-     and the turrets to judge.
+     2026-12-04 (the giant's shapes follow its share of the cloud; see "The dapples" and "The straight walls"). Real Cb flanks seen close are cauliflower-like
+     (turrets): what is left of the relief, and the straight walls the fix uncovered (traced: folds of the giant's
+     own vertical wall, not a seam in the reads), are for stage 2 and the turrets to judge.
 - **Next:** stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
   the wear, then stage 3 (wider).
-- Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).
+- Not seen in the game or on a GPU. GPU cost not measured (the bumps are read less often; since "The straight walls",
+  four more cluster-map reads per density read).
 
 ### The triangle (2026-12-03)
 
@@ -293,7 +294,47 @@ columns 320).
   shaded recesses, not 50-block puffs (kept: `giant-side-fog0-dapples-above-skin-by-size-below.png`). The fix uncovers
   straight vertical walls and a sharp vertical crease low on the giant, which the puffs' billows had hidden: most
   likely its lowest eighth, where the large shapes are read at the shelf's height so the body comes straight down to
-  its base (not traced). `weather-5-building` (kept: `weather-5-building-dapples-above-skin-by-size-below.png`),
+  its base (traced since: next section). `weather-5-building` (kept: `weather-5-building-dapples-above-skin-by-size-below.png`),
   `weather-8-unsettled`, `giants-y400-fog0`, `giants-ground-fog0` and `giant-near-base-fog0` change little. Not seen in
   the game or on a GPU. No GPU cost measured; where a giant's skin had no towers it now reads the column, mass and
   lobes (three more reads there).
+
+### The straight walls (2026-12-04)
+
+Traced on llvmpipe (Mesa 25.2.8) after the fix above uncovered them: the Slang anvils fixture (mode 7: the share at a
+level slice) and `rendersViews` on `giant-side-fog0`, with temporary builds of the GLSL side that coloured the cloud by
+what the reads saw (not kept).
+
+- **The share jumped.** `smoothstep(1.5, 3, size)` jumped from 0 to 1 over the ground in two places: where
+  `clusterGiantDiscs` falls back to the blended read (no other cell with towers round it), and at `clusterRead`'s gate
+  (`now.b > 1.55 · now.r`), outside which the size is the blended read's. In the `GIANTS` field that line crossed tower
+  and puff cloud beside the giant, so cloud there was drawn with the storm's shapes on one side of it and a tower's on
+  the other: 2,563 steps over 0.1 between neighbouring 10-block points in cloud, at 0.01–0.11 of the tropopause.
+- **Fix:** the share is no longer read off the size. `cumulusGiantShapes` (both sides) is the giants' part of the cloud
+  the four cells round the point give it there: each cell's cover weighted as the cluster read's filter weights it,
+  times its tower amount and its size's share, divided by the four cells' cover (at least 0.1, so the share fades with
+  the cloud where there is too little to form any). It uses the read's weights alone, so it cannot jump. A cell counts
+  only up to its own top (its tower amount, size and top scale as `cumulusTopFrom` gives them, without the top's noise),
+  fading over its top fifth. So above the towers and puffs round a giant, its share is 1, and below their tops the
+  share is blended with theirs. 1 out to an edge facing clear sky, as the size share was. Without the height, the share
+  stayed near a half wherever a giant's cells met its neighbours'. That put the puffs' billows back into the wall: the
+  dapples measure 20.4, against 21.1 before any fix. With it, 14.3 (the size share gave 13.6).
+- **Test:** `CloudMarchDeviceTest.giantShapesChangeSmoothlyThroughTheCloud` (the lone giant and `GIANTS`, the share at
+  0.2 of the tropopause, cloud anywhere from 0.01 to 1.01 of it): no step over 0.1 where either point has cloud, and the
+  share above 0.9 in the giant's middle. The old share fails it (2,563 steps in `GIANTS`); the new one has none, with
+  the largest step 0.098 in `GIANTS`, close to the limit. `giantSkinsAreNotPuffs` still passes (0.44, 0.53, 0.35, 0.29).
+  Giant Form 0 left bit for bit (Slang, the anvils fixture, against the densities saved before; checked once, not kept).
+- **What is left is the giant's own form, not a seam.** The view coloured by the cluster read (size, the top it gives,
+  tower amount, the disc and which giant's disc) shows one giant's disc across the whole wall, with size and top
+  changing smoothly over it. The two straight vertical edges (about a third and two thirds of the way across) and the
+  crease in the middle are depth steps. The size and top jump across them because a different part of the cloud lies
+  in front there (kept: `giant-side-fog0-size-and-top-above-picture-below.png`, size in red, top in green). They are folds
+  of a wall that runs straight up: with Giant Form, a giant's large shapes and calmed bumps leave its sides almost
+  ruled vertical lines, so wherever one part of the wall stands in front of another, the join is a straight vertical
+  line. That is stage 2's question (a storm tower's sides bulge with towers of their own), not a defect in the reads.
+- **Seen on a software Vulkan device only** (`rendersViews`, llvmpipe, `NAME-pack.png`; kept:
+  `giant-side-fog0-before-size-share-ownership-ownership-to-tops.png`, top to bottom: before the dapples' fix, the
+  size share, the share without the height, with it): the wall as with the size share, the same edges.
+  `weather-5-building` and `giants-y400-fog0` change little. Not seen in the game or on a GPU. GPU cost not measured:
+  four more texel reads of the cluster map in every Cumulus density read at High and Ultra with Giant Form on (the
+  march's and the light's), giant or not.
