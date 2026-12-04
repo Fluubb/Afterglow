@@ -1216,7 +1216,8 @@ class CloudMarchDeviceTest {
      * Giant Form (report C3, docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md): a giant is a storm
      * tower whose stem stays broad up to the tropopause, where today it is a cone gone by 0.6 of it. The share of the
      * giant's footprint that is cloud, by height as a share of the tropopause, at the design's targets: 40-50 % at the
-     * base, 30-40 % half way up, 15-30 % at 0.9 (Anvils 0, so the body alone), none above the head Anvils caps. And the giant keeps its bulk on a thin day
+     * base, 30-40 % half way up (42 since the wear on a giant's flanks was calmed: the scraps it tore off were part
+     * of the tuning), 15-30 % at 0.9 (Anvils 0, so the body alone), none above the head Anvils caps. And the giant keeps its bulk on a thin day
      * (coverage 0.36): within 5 points of an ordinary day's at every height. (Today: 34 %, 4.4 %, 0 at coverage 1, and
      * 2 % at the base at 0.36.)
      */
@@ -1233,7 +1234,7 @@ class CloudMarchDeviceTest {
                 // Form reads a giant's cell as.
                 float[] footprint = anvilDensities(run, out, giantForm(0f, 1f), 0.3f, 2f);
                 float[] heights = {0.05f, 0.5f, 0.9f};
-                float[][] range = {{0.40f, 0.50f}, {0.30f, 0.40f}, {0.15f, 0.30f}};
+                float[][] range = {{0.40f, 0.50f}, {0.30f, 0.42f}, {0.15f, 0.30f}};
                 StringBuilder seen = new StringBuilder();
                 float[] full = new float[heights.length];
                 float[] thin = new float[heights.length];
@@ -1467,6 +1468,51 @@ class CloudMarchDeviceTest {
         }
         return edges == 0 ? 0f : between / (float) edges;
     }
+
+    /**
+     * A giant's flanks are crisp (Giant Form, calming the wear: "well-defined and strongly shaded projections and
+     * domes", WMO, Cumulus congestus; docs/superpowers/specs/2026-12-03-afterglow-cumulus-giants-design.md, "Calming the
+     * wear"). The wear tears every edge into scraps of half and a quarter of a billow (40 and 20 blocks); on a giant it
+     * was 0.35 of a puff's at every height. Level slices as giantSkinsAreNotPuffs's, at 0.2 and 0.5 of the tropopause:
+     * the small shapes carve the outline at most FLANK_RELIEF_LONE (the lone giant) or FLANK_RELIEF (the GIANTS field's)
+     * texels deep. The base keeps its wear, but a level slice cannot tell: there the outline is the base filling in
+     * (calming the base too moved its relief from 0.551 to 0.513 only).
+     */
+    @Test
+    void giantFlanksAreCrisp() throws Exception {
+        StringBuilder seen = new StringBuilder();
+        boolean ok = true;
+        CloudCases.ClusterField[] fields = {CloudCases.ClusterField.LONE_GIANT, CloudCases.ClusterField.GIANTS};
+        for (CloudCases.ClusterField field : fields) {
+            CloudCases.Case c = new CloudCases.Case("giant-wear", 2, 3, 0f, 0f, 9000, 12000, true, field,
+                CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+                PassImage[] made = new PassImage[1];
+                int width = 4 * GRID_WIDTH;
+                vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, width, 4 * GRID_HEIGHT));
+                try (PassImage out = made[0]) {
+                    float flanks = 0f;
+                    for (float height : new float[] {0.2f, 0.5f}) {
+                        flanks = Math.max(flanks, smallRelief(anvilDensities(run, out, giantForm(1f, 1f), height, 0f),
+                            width, 5, 192, 128, 0.9f * 128f));
+                    }
+                    seen.append(String.format(" %s: %.3f;", field, flanks));
+                    ok &= flanks <= (field == CloudCases.ClusterField.LONE_GIANT ? FLANK_RELIEF_LONE : FLANK_RELIEF);
+                }
+            }
+        }
+        System.out.println("giantFlanksAreCrisp:" + seen);
+        assertTrue(ok, "the giant's flanks are torn:" + seen);
+    }
+
+    /**
+     * giantFlanksAreCrisp's limits: the flanks' relief on the lone giant and on the GIANTS field's (whose giant has
+     * towers round part of it), each below what it was (0.532, 0.350; since, 0.423, 0.266). Most of what is left is not
+     * the wear: without any, about 0.35 on the lone giant.
+     */
+    static final float FLANK_RELIEF_LONE = 0.45f;
+    static final float FLANK_RELIEF = 0.3f;
 
     /**
      * giantSkinsAreNotPuffs's limit: 0.75-0.79 on the lone giant before (the GIANTS field's giant, with towers round

@@ -25,6 +25,11 @@ Status: stages 1 and 2 built (see "Progress"); stage 3 not started. Nothing has 
   ([Wikipedia, Cumulonimbus calvus](https://www.wikipedia.com/wiki/Cumulonimbus_calvus)). In a summer standard
   atmosphere (about 25 °C at the ground, 6.5 K/km) −30 °C lies near 8.5 km, under a tropopause of 11–12 km: about
   0.7–0.75 of the way up. Stage 2 takes 0.75.
+- The flanks and the base: congestus's upper parts have "well-defined and strongly shaded projections and domes",
+  its base is "relatively dark … nearly horizontal and fairly often ragged"
+  ([WMO, Cumulus congestus](https://cloudatlas.wmo.int/en/cumulus-congestus.html)); a Cb's upper part "loses the
+  sharpness of its outlines" only as ice forms, and "low, ragged accessory clouds (pannus) often develop under"
+  it ([WMO, Cb remarks](https://cloudatlas.wmo.int/en/explanatory-remarks-and-special-clouds-cumulonimbus.html)).
 - The updraught core reaches the tropopause and spreads out there as the anvil. A mature Cb is as massive near its
   top as below; it does not thin into a spire.
 
@@ -170,7 +175,7 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
      2026-12-04 (the giant's shapes follow its share of the cloud; see "The dapples" and "The straight walls"). Real Cb flanks seen close are cauliflower-like
      (turrets): what is left of the relief, and the straight walls the fix uncovered (traced: folds of the giant's
      own vertical wall, not a seam in the reads), are for stage 2 and the turrets to judge.
-- **Next:** stage 2 (built 2026-12-04, below), then calm the wear, then stage 3 (wider). The flanks' turrets (goal 2's
+- **Next:** stage 2 and calming the wear (both built 2026-12-04, below), then stage 3 (wider). The flanks' turrets (goal 2's
   H 0.65 on the giant's sides, which would also break up "The straight walls") are not in any stage yet.
 - Not seen in the game or on a GPU. GPU cost not measured (the bumps are read less often; since "The straight walls",
   four more cluster-map reads per density read).
@@ -378,3 +383,35 @@ mixes from the firmed spread to twice the unfirmed one.
   `thunder-giants` and `giant-side-fog0` not at all (no giant head in them reaches 0.75). No fibres were seen on any
   head: no view shows a head inside its anvil's band. Not seen in the game or on a GPU. GPU cost not measured (in the
   anvil's band, three more cluster-map reads per read of a giant's head).
+
+### Calming the wear (2026-12-04)
+
+The wear tears every edge into scraps of half and a quarter of a billow (40 and 20 blocks at Cumulus Size 1). On a
+giant it was 0.35 of a puff's at every height, so its flanks were torn like a puff's while a storm tower's are crisp
+(see "What real storm towers look like").
+
+- **Change** (`cumulusBody`, both sides): with Giant Form on, the wear is scaled by
+  `mix(1, GIANT_WEAR / 0.35, formShapes · smoothstep(0.04, 0.1, h))`, so a giant's flanks have `GIANT_WEAR` (0.12) of
+  a puff's: the factor the bumps of those sizes already have (size^0.65 below the columns). The lowest twentieth of
+  the giant (h is its local height) keeps the old wear, for the ragged base. Under `if (formShapes > 0.0)`, so Giant
+  Form 0 is not touched (not checked bit for bit).
+- **Test:** `CloudMarchDeviceTest.giantFlanksAreCrisp` (giantSkinsAreNotPuffs's slices, 0.2 and 0.5 of the
+  tropopause): the small shapes carve the outline at most 0.45 texels deep on the lone giant and 0.3 on `GIANTS`.
+  Without the calming (its guard switched off, temporary) 0.532 and 0.350: fails. With it 0.423 and 0.266. Most of what
+  is left is not the wear (none at all gave about 0.35 on the lone giant).
+- **Not tested: the base.** A test that the base keeps its wear passed against a mutant calming the base too (relief
+  0.551 → 0.513): a level slice there sees the base filling in, not the wear. The base exemption follows the WMO
+  description; nothing shows it does anything visible.
+- **The fill test moved:** with fewer scraps torn off, the lone giant's fill at 0.5 of the tropopause is 40.7 % (was
+  39.3 %), just over the design's 30–40 %. Lowering `GIANT_STEM_COVER` to 0.085 to compensate gave 40.0 % but moved
+  the flanks' relief to 0.549 (the edge moved onto other noise: the relief measure is sensitive to such shifts), so
+  the cover stays 0.09 and the band at 0.5 is widened to 30–42 % (`giantsFillTheirTowerToTheTropopause`).
+- **Checks:** the whole `./gradlew check --continue` passes on llvmpipe (Mesa 25.2.8) with `spirv-val` (996 tests, 4 skipped, 0 failed; every
+  march case GLSL against Slang).
+- **Seen on a software Vulkan device only** (`rendersViews`, llvmpipe, `NAME-pack.png`, against a temporary build
+  without the calming): `giant-side-fog0`'s wall slightly smoother and brighter (mean 131.4 → 137.2; the dapple measure
+  14.3 → 13.6), the same folds (kept: `giant-side-fog0-wear-above-calmed-below.png`). `giant-near-base-fog0`,
+  `weather-5-building` and `giants-y400-fog0` change little. Seen in both builds, not traced: fine wavy horizontal
+  stripes and pixel noise on the giant's wall behind the puffs in `giant-near-base-fog0` (kept:
+  `giant-near-base-fog0-wall-stripes-close.png`). Not seen in the game or on a GPU. No GPU cost (no new reads).
+

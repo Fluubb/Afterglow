@@ -463,6 +463,8 @@ class BuiltinPackTest {
             assertTrue(body.contains("mix(1.0 + 0.6 * giant, 0.12, formShapes) * (1.0 - head);"), "the head's bumps fade");
             assertTrue(body.contains("    if (head > 0.0) {\n        merge = max(merge, formShapes * cumulusAnvilAmount(worldPos, field) * fibreFade);"),
                 "the head is fibrous where its anvil spreads");
+            assertTrue(body.contains("    if (formShapes > 0.0) {\n        wear *= mix(1.0, GIANT_WEAR / 0.35, formShapes * smoothstep(0.04, 0.1, h));"),
+                "the flanks' wear calmed only where Giant Form is on, the base left ragged");
             assertTrue(body.contains("body = mix(body, shapes, giantShapes);") && body.contains("base = mix(billows, body, skin);")
                 && body.contains("mix(mix(1.0, 0.3, h), 0.35, giantShapes)"), "the skin, the storm's shapes and the wear by it");
             // The giants' discs (the size, not blended into a neighbouring tower's), only where it is on; the anvils

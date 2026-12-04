@@ -554,7 +554,10 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     (`GIANT_HEAD_FROM` 0.75 of the tropopause, `GIANT_HEAD_SPREAD` 2): above it the edge softens to twice the flanks'
     and the bumps fade (calvus), and in the anvil's band the merge's fibres are laid across it (capillatus);
     `giantHeadsAreSoftAboveTheFreezingHeight` (head 1.63 / 1.94 times as soft as the stem, 0.83 / 1.20 without), a new
-    view `giant-head-fog0` (subtle there; no fibres seen in any view). Not seen in the game
+    view `giant-head-fog0` (subtle there; no fibres seen in any view). The wear on a giant's flanks calmed to
+    `GIANT_WEAR` 0.12 of a puff's above 0.1 of its height (the base keeps it, untested: a level slice cannot see it);
+    `giantFlanksAreCrisp` (0.423 / 0.266, was 0.532 / 0.350); the fill band at 0.5 widened to 30–42 % for it. Unexplained:
+    fine horizontal stripes on the wall in `giant-near-base-fog0`, before and after. Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only

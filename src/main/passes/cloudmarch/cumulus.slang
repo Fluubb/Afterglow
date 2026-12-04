@@ -21,6 +21,9 @@ static const float GIANT_STEM_TAPER = 0.15;
 static const float GIANT_HEAD_FROM = 0.75;
 static const float GIANT_HEAD_SPREAD = 2.0;
 
+// cumulus.glsl GIANT_WEAR (Giant Form, the wear)
+static const float GIANT_WEAR = 0.12;
+
 // cumulus.glsl CUMULUS_FAR: how far out Cumulus clouds are drawn, in blocks.
 float cumulusFar()
 {
@@ -754,6 +757,10 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float w = (1.0 - n.y) * 0.6 * (1.0 - smoothstep(0.25, 0.5, shapeStep / feature))
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, shapeStep / feature));
     float wear = w * 0.5 * detail * lerp(lerp(1.0, 0.3, h), 0.35, giantShapes);
+    if (formShapes > 0.0)
+    {
+        wear *= lerp(1.0, GIANT_WEAR / 0.35, formShapes * smoothstep(0.04, 0.1, h));
+    }
     if (upwindBillows < 0.0)
     {
         upwindBillows = cumulusBase(p / feature + upwind, region);

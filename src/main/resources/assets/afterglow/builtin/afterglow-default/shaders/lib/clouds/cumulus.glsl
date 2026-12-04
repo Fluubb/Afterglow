@@ -49,6 +49,10 @@ const float GIANT_STEM_TAPER = 0.15;
 // flanks' by 0.95 of it and its bumps fade (calvus: "a whitish mass without sharp outlines").
 const float GIANT_HEAD_FROM = 0.75;
 const float GIANT_HEAD_SPREAD = 2.0;
+// Its wear: a storm tower's flanks are "well-defined and strongly shaded projections and domes" (WMO, Cumulus
+// congestus), so the scraps the wear tears from an edge (half and a quarter of a billow) are GIANT_WEAR of a puff's
+// there, as its bumps of those sizes are (size^0.65 below its columns); its base, "fairly often ragged", keeps them.
+const float GIANT_WEAR = 0.12;
 
 // How far out Cumulus clouds are drawn, in blocks (Cumulus Distance).
 const float CUMULUS_FAR = float(CUMULUS_DISTANCE);
@@ -920,6 +924,11 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
             + (1.0 - n.z) * 0.4 * (1.0 - smoothstep(0.12, 0.25, shapeStep / feature));
     // (A giant's base is worn little: it is a flat shelf, not a ragged underside.)
     float wear = w * 0.5 * detail * mix(mix(1.0, 0.3, h), 0.35, giantShapes);
+    // Giant Form: a storm tower's flanks crisp (GIANT_WEAR), its base ragged: calmed from 0.04 to 0.1 of its height.
+    // Only where it is on, so at 0 the wear is today's.
+    if (formShapes > 0.0) {
+        wear *= mix(1.0, GIANT_WEAR / 0.35, formShapes * smoothstep(0.04, 0.1, h));
+    }
     // The side the wind blows toward wears most: there the cloud trails off in scraps, while the side it comes from
     // stays firm. Where more cloud lies upwind of a point than at it, the point is on that trailing side.
     if (upwindBillows < 0.0) {
