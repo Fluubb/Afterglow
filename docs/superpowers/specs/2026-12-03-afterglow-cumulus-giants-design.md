@@ -155,9 +155,11 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
   2. **Vertical comb streaks** on the giants' heads in the keeper-seeded weather views (`weather-5-building`,
      `weather-8-unsettled`), not there at 0. Traced and fixed 2026-12-04, see "The comb" below (not the filter weights
      guessed here).
-  3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. The wear (billow-sized) is not
-     yet calmed by Giant Form.
-- **Next:** calm the wear (item 3), then stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
+  3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. Not the wear: a temporary
+     build with no wear at all on giants (2026-12-04, `rendersViews` on llvmpipe, `giant-side-fog0` and
+     `giant-near-base-fog0`) looked nearly the same. Not traced further. Real Cb flanks seen close are cauliflower-like
+     (turrets), so how much of this should go is a question of the look to settle before changing anything.
+- **Next:** decide on item 3's look, then stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
   the wear, then stage 3 (wider).
 - Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).
 
