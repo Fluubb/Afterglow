@@ -1226,7 +1226,9 @@ class CloudMarchDeviceTest {
             vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
                 org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
             try (PassImage out = made[0]) {
-                float[] footprint = anvilDensities(run, out, giantForm(1f, 1f), 0.3f, 2f);
+                // The footprint the targets were set on: the cluster map blended (Giant Form 0), not the disc Giant
+                // Form reads a giant's cell as.
+                float[] footprint = anvilDensities(run, out, giantForm(0f, 1f), 0.3f, 2f);
                 float[] heights = {0.05f, 0.5f, 0.9f};
                 float[][] range = {{0.40f, 0.50f}, {0.30f, 0.40f}, {0.15f, 0.30f}};
                 StringBuilder seen = new StringBuilder();
@@ -1295,6 +1297,84 @@ class CloudMarchDeviceTest {
                         + " of the tropopause: " + now + " against " + before + " at Giant Form 0");
                 }
             }
+        }
+    }
+
+    /**
+     * The highest height (as a share of the tropopause, in steps of 0.05 up to 1.2) with cloud (density over 0.05) over
+     * each grid point, Giant Form form, coverage 1, Anvils 0.
+     */
+    static float[] silhouette(CloudCases.Run run, PassImage out, float form) throws Exception {
+        float[] top = new float[GRID_WIDTH * GRID_HEIGHT];
+        for (int k = 1; k <= 24; k++) {
+            float[] d = anvilDensities(run, out, giantForm(form, 1f), 0.05f * k, 0f);
+            for (int i = 0; i < d.length; i++) {
+                if (d[i] > 0.05f) {
+                    top[i] = 0.05f * k;
+                }
+            }
+        }
+        return top;
+    }
+
+    /**
+     * How much of a giant's skirt stands to its full height, along and across the wind: of the lines (grid columns
+     * within a cell of the giant's middle, and grid rows) whose highest cloud reaches 0.2 of the tropopause, the share
+     * whose highest cloud reaches 0.9. A tower is near 1; a tent, whose top slopes down over a whole cell, much less.
+     */
+    static float[] standing(float[] top) {
+        float[] along = new float[GRID_WIDTH];
+        float[] across = new float[GRID_HEIGHT];
+        for (int y = 0; y < GRID_HEIGHT; y++) {
+            // Columns 16-80 lie within a cell of the giant's middle (column 48), clear of the field's next giant.
+            for (int x = 16; x < 80; x++) {
+                along[x] = Math.max(along[x], top[y * GRID_WIDTH + x]);
+                across[y] = Math.max(across[y], top[y * GRID_WIDTH + x]);
+            }
+        }
+        float[] share = new float[2];
+        float[][] lines = {along, across};
+        for (int k = 0; k < 2; k++) {
+            int low = 0;
+            int high = 0;
+            for (float v : lines[k]) {
+                low += v >= 0.2f - 1e-4f ? 1 : 0;
+                high += v >= 0.9f - 1e-4f ? 1 : 0;
+            }
+            share[k] = high / (float) low;
+        }
+        return share;
+    }
+
+    /**
+     * A giant among ordinary towers stands as a tower too (Giant Form, report C3), not as a tent: its cell's reading
+     * must not blend down into the towers' over a whole cell, which made the top (proportional to the size) slope in a
+     * straight line from the giant's middle to the next cell's, the sides of a triangle (seen in rendersViews,
+     * giants-y400-fog0). In the GIANTS field (towers round the giant), at least 0.6 of the lines that reach 0.2 of the
+     * tropopause reach 0.9 of it, along the wind and across, as the lone giant's do. At Giant Form 0 the old dome
+     * stops every giant by about 0.6 of it, so this is Giant Form's alone.
+     */
+    @Test
+    void giantsStandAsTowersAmongTowers() throws Exception {
+        StringBuilder seen = new StringBuilder();
+        float[][] shares = new float[2][];
+        CloudCases.ClusterField[] fields = {CloudCases.ClusterField.LONE_GIANT, CloudCases.ClusterField.GIANTS};
+        for (int f = 0; f < 2; f++) {
+            CloudCases.Case c = new CloudCases.Case("giant-tower", 2, 3, 0f, 0f, 9000, 12000, true, fields[f],
+                CloudCases.START.y, 1f, 0f, Map.of("WEATHER_VARIETY", "0"));
+            try (CloudCases.Run run = CloudCases.Run.reference(vulkan, c)) {
+                PassImage[] made = new PassImage[1];
+                vulkan.run(commands -> made[0] = new PassImage(vulkan.passDevice(Set.of()), commands, "densities",
+                    org.lwjgl.vulkan.VK10.VK_FORMAT_R32_SFLOAT, GRID_WIDTH, GRID_HEIGHT));
+                try (PassImage out = made[0]) {
+                    shares[f] = standing(silhouette(run, out, 1f));
+                    seen.append(String.format(" %s: along %.2f, across %.2f;", fields[f], shares[f][0], shares[f][1]));
+                }
+            }
+        }
+        for (int f = 0; f < 2; f++) {
+            assertTrue(shares[f][0] >= 0.6f && shares[f][1] >= 0.6f, "the giant's skirt stands to 0.9 of the"
+                + " tropopause:" + seen);
         }
     }
 }

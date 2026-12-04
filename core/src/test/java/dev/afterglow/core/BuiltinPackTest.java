@@ -420,7 +420,7 @@ class BuiltinPackTest {
 
     /**
      * Giant Form (report C3): a mood option read as agGiantForm, never a macro; each of its changes (the cover, the
-     * giant's shapes' weights, its stem, its bumps) runs only where it is on, so at 0 the giants are drawn as before,
+     * giant's shapes' weights, its stem, its bumps, its size read as a disc) runs only where it is on, so at 0 the giants are drawn as before,
      * to the bit (checked once against the code before it on llvmpipe; a weight of 0 in a shared sum or a mix with the
      * old dome's terms changed the driver's fusing). The march's frame block carries it.
      */
@@ -431,16 +431,27 @@ class BuiltinPackTest {
             assertEquals(1, cumulus.split("(?<![A-Za-z0-9_])GIANT_FORM(?![A-Za-z0-9_])", -1).length - 1,
                 "a mood option, never a macro in the code (its own #define only)");
             String cover = functionBody(cumulus, "float cumulusCover(");
-            assertTrue(cover.contains("* agGiantForm;\n    if (form > 0.0) {\n        cover += "),
-                "the giant's cover only where Giant Form is on");
+            assertTrue(cover.contains("* agGiantForm;\n    if (form > 0.0) {\n")
+                && cover.contains("float kept = (max(agAirMix.y, 1.0) - agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;"
+                + "\n        cover += kept;\n    }"), "the giant's cover only where Giant Form is on");
             String body = functionBody(cumulus, "float cumulusBody(");
-            assertTrue(body.contains("if (agGiantForm > 0.0) {\n                shapes = mix(shapes, 0.5 * mass + 0.29 * lobes"
-                + " + 0.16 * column + 0.05 * billows, agGiantForm);"), "the shapes weighted by size only where it is on");
-            int stem = body.indexOf("if (form > 0.0) {\n        threshold += form * h * (GIANT_STEM_RISE - 0.12 + h * "
-                + "(GIANT_STEM_TAPER * h - 0.5));");
-            assertTrue(stem > body.indexOf("float threshold = 1.0 - cover + dome;"),
-                "the stem only where it is on, after the threshold, sharing nothing with the dome");
+            assertTrue(body.contains("if (agGiantForm > 0.0) {\n")
+                && body.contains("float storm = 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows;\n"
+                + "                shapes = mix(shapes, storm, agGiantForm);"), "the shapes weighted by size only where it is on");
+            int stem = body.indexOf("if (form > 0.0) {\n");
+            assertTrue(stem > body.indexOf("float threshold = 1.0 - cover + dome;") && body.contains(
+                "float stem = form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));\n"
+                + "        threshold += stem;"), "the stem only where it is on, after the threshold, sharing nothing with the dome");
             assertTrue(body.contains("if (form > 0.0) {\n        puff = "), "the bumps calmed only where it is on");
+            // The giants' discs (the size, not blended into a neighbouring tower's), only where it is on; the anvils
+            // read without them.
+            String read = functionBody(cumulus, "vec4 clusterRead(");
+            assertTrue(read.contains("if (discs && agGiantForm > 0.0 && now.r > 0.01 && now.b > 1.55 * now.r) {\n"
+                + "        now.b = clusterGiantDiscs(uv, now);\n    } else {\n        now.b = now.r > 0.01 ? now.b / now.r : 1.0;"),
+                "the discs only where Giant Form is on, and the size as before otherwise");
+            assertTrue(functionBody(cumulus, "vec4 clusterAt(").contains("clusterRead(xz, field, true)"), "drawn with discs");
+            assertTrue(functionBody(cumulus, "float cumulusAnvilAmount(").contains("clusterAtBlended("),
+                "the anvils without them");
         }
         assertTrue(CloudFrame.OFFSETS.containsKey("agGiantForm"), "the march reads it");
     }

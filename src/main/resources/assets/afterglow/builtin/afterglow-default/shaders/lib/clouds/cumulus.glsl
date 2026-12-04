@@ -368,7 +368,9 @@ float cumulusCover(vec4 cluster, float towers) {
     // on, as every Giant Form change is, so at 0 the cover is today's to the bit.
     float form = towers * smoothstep(1.5, 3.0, cumulusSize(cluster)) * agGiantForm;
     if (form > 0.0) {
-        cover += (max(agAirMix.y, 1.0) - agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;
+        // Precise, as the warp: no driver may fuse Giant Form's sums differently in the two builds of the march.
+        CUMULUS_PRECISE float kept = (max(agAirMix.y, 1.0) - agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;
+        cover += kept;
     }
     return clamp(cover, 0.02, 0.95);
 }
@@ -537,7 +539,7 @@ float cumulusAnvilAmount(vec3 worldPos, vec3 field) {
     float amount = 0.0;
     for (int i = 0; i < 3; i++) {
         float s = 0.5 * CUMULUS_ANVIL_REACH * float(i);
-        vec4 from = clusterAt(worldPos.xz + upwind * s * clusterCell(), field);
+        vec4 from = clusterAtBlended(worldPos.xz + upwind * s * clusterCell(), field);
         float towers = cumulusTowers(from);
         float size = cumulusSize(from);
         // A giant, cloudy, whose top (at its middling height, at its full towers) would pass the tropopause. Where
@@ -647,7 +649,8 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
     // with the dome above and only where it is on, so at 0 the threshold is today's to the bit (reusing the dome's
     // terms let the driver fuse them differently).
     if (form > 0.0) {
-        threshold += form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));
+        CUMULUS_PRECISE float stem = form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));
+        threshold += stem;
     }
 
     float feature = cumulusFeature();
@@ -702,7 +705,8 @@ float cumulusBody(vec3 worldPos, float detail, float stepSize, float wisps) {
             // size^0.82: 1, 0.57, 0.32 and 0.10 of the mass's for the lobes, columns and billows, normalised).
             float shapes = 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows;
             if (agGiantForm > 0.0) {
-                shapes = mix(shapes, 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows, agGiantForm);
+                CUMULUS_PRECISE float storm = 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows;
+                shapes = mix(shapes, storm, agGiantForm);
             }
             body = mix(body, shapes, giant);
         }

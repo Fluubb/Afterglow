@@ -242,12 +242,69 @@ uniform image2D cloud_cluster_now_img;
 uniform sampler2D cloud_cluster_now_sampler;
 #endif
 
+#if defined CLOUD_CLUSTERS && !defined CLUSTER_WRITER
+#ifndef CUMULUS_PRECISE
+#define CUMULUS_PRECISE
+#endif
+
+// Giant Form: a giant's size is read as a disc round its cell's middle, CLUSTER_GIANT_RADIUS cells (soft over
+// CLUSTER_GIANT_EDGE either side), and outside that as the other cells round it give it. Blended bilinearly, a giant's
+// size (and so its top, which is in proportion) sloped in a straight line from its middle down to a neighbouring
+// tower's 1.5 over a whole cell, which drew a giant among towers as a tent (report C3). Its towers and cover are still
+// blended, so the body's shapes carve its edge, as they do a lone giant's.
+const float CLUSTER_GIANT_RADIUS = 0.7;
+const float CLUSTER_GIANT_EDGE = 0.25;
+
+// clusterAt's texel of the cell at texel (empty outside the window), as the filtered read sees it.
+vec4 clusterTexel(ivec2 texel) {
+    if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE)) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    return texelFetch(cloud_cluster_now_sampler, texel, 0);
+}
+
+// The size at uv (in clusterAt's texture space) with the giants among the four cells round it read as discs, mixed in
+// by Giant Form; filtered is the filtered read there.
+float clusterGiantDiscs(vec2 uv, vec4 filtered) {
+    // Precise, as the warp's coordinate: no driver may regroup them (CUMULUS_PRECISE, cumulus.glsl).
+    CUMULUS_PRECISE vec2 t = uv * CLUSTER_SIZE - 0.5;
+    vec2 corner = floor(t);
+    CUMULUS_PRECISE vec2 f = t - corner;
+    CUMULUS_PRECISE vec4 rest = vec4(0.0);
+    CUMULUS_PRECISE float restWeight = 0.0;
+    vec4 giant = vec4(0.0);
+    float disc = 0.0;
+    for (int k = 0; k < 4; k++) {
+        vec2 o = vec2(float(k & 1), float(k >> 1));
+        vec4 cell = clusterTexel(ivec2(corner + o));
+        CUMULUS_PRECISE float size = cell.r > 0.01 ? cell.b / cell.r : 1.0;
+        float share = smoothstep(1.5, 3.0, size);
+        CUMULUS_PRECISE float w = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y) * (1.0 - share);
+        rest += w * cell;
+        restWeight += w;
+        CUMULUS_PRECISE float d = share * (1.0 - smoothstep(CLUSTER_GIANT_RADIUS - CLUSTER_GIANT_EDGE,
+                                            CLUSTER_GIANT_RADIUS + CLUSTER_GIANT_EDGE, length(t - corner - o)));
+        if (d > disc) {
+            disc = d;
+            giant = cell;
+        }
+    }
+    // The size outside the discs: the other cells' (stored weighted by their towers); where they have none (empty sky,
+    // or giants all round), the blended read's, as without the discs.
+    CUMULUS_PRECISE float outside = rest.r > 0.01 * restWeight && restWeight > 1e-4 ? rest.b / rest.r : filtered.b / filtered.r;
+    CUMULUS_PRECISE float inside = giant.r > 0.01 ? giant.b / giant.r : 1.0;
+    CUMULUS_PRECISE float size = mix(outside, inside, disc * agGiantForm);
+    return size;
+}
+#endif
+
 // The cluster at a world point (xz), for drawing: x how much it grows towers (0..1), y what it adds to the cover
 // (below 0: clear sky), z its size, w its top's scale. field is cumulusField there. One filtered read blends the
 // cells round the point, moved by up to a third of a cell by the slow noise so the clusters do not sit on a grid.
 // In rain the slow noise's own towers and cover take over, so the sky fills as it always has; they are also what
 // is drawn where there are no clusters.
-vec4 clusterAt(vec2 xz, vec3 field) {
+// discs: Giant Form's discs (clusterGiantDiscs) or, false, the cells blended as they are (clusterAtBlended).
+vec4 clusterRead(vec2 xz, vec3 field, bool discs) {
 #if defined CLOUD_CLUSTERS && !defined CLUSTER_WRITER
     vec2 uv = (clusterCellAt(xz) - clusterBase() + (field.yz - vec2(0.0, 0.5)) * 0.7) / CLUSTER_SIZE;
     vec4 now = vec4(0.0, 0.0, 0.0, 1.0);
@@ -256,8 +313,13 @@ vec4 clusterAt(vec2 xz, vec3 field) {
     }
     // The size of the towers round here (stored weighted by them), the same right across a cluster; and the towers
     // themselves as a plateau with steep sides, not a slope from the cluster's middle: a tower stands as a mass with
-    // its own rounded heads, where a slope would draw it as a peak.
-    now.b = now.r > 0.01 ? now.b / now.r : 1.0;
+    // its own rounded heads, where a slope would draw it as a peak. Near a giant (sizes above an ordinary tower's
+    // 1.5), with Giant Form on, the giants' discs give the size.
+    if (discs && agGiantForm > 0.0 && now.r > 0.01 && now.b > 1.55 * now.r) {
+        now.b = clusterGiantDiscs(uv, now);
+    } else {
+        now.b = now.r > 0.01 ? now.b / now.r : 1.0;
+    }
     now.r = smoothstep(0.1, 0.55, now.r);
     // A cluster is a patch of cloudy sky with clear air round it: its cover comes in quickly as it grows (and at
     // its edge, where the read blends toward an empty cell), then deepens a little toward its fullest.
@@ -266,5 +328,15 @@ vec4 clusterAt(vec2 xz, vec3 field) {
 #else
     return vec4(field.x, 0.3 * field.y, 1.0, 1.0);
 #endif
+}
+
+// clusterRead with Giant Form's discs: what everything that draws a giant's body reads.
+vec4 clusterAt(vec2 xz, vec3 field) {
+    return clusterRead(xz, field, true);
+}
+
+// As clusterAt, without Giant Form's discs: for the anvils, which spread from a giant with soft edges.
+vec4 clusterAtBlended(vec2 xz, vec3 field) {
+    return clusterRead(xz, field, false);
 }
 #endif

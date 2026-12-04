@@ -56,16 +56,85 @@ float2 clusterVelocity()
     return float2(cos(a), sin(a)) * 2.1 * frame.agClouds.y;
 }
 
-// clusters.glsl clusterAt() (CLOUD_CLUSTERS: the march runs only where they are kept)
-float4 clusterAt(float2 xz, float3 field)
+// clusters.glsl CLUSTER_GIANT_RADIUS, CLUSTER_GIANT_EDGE
+static const float CLUSTER_GIANT_RADIUS = 0.7;
+static const float CLUSTER_GIANT_EDGE = 0.25;
+
+// clusters.glsl clusterTexel()
+float4 clusterTexel(int2 texel)
+{
+    if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE))
+    {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+    return clusters.Load(int3(texel, 0));
+}
+
+// clusters.glsl clusterGiantDiscs()
+float clusterGiantDiscs(float2 uv, float4 filtered)
+{
+    // precise, as the GLSL's: no driver may regroup them.
+    precise float2 t = uv * CLUSTER_SIZE - 0.5;
+    float2 corner = floor(t);
+    precise float2 f = t - corner;
+    precise float4 rest = float4(0.0);
+    precise float restWeight = 0.0;
+    float4 giant = float4(0.0);
+    float disc = 0.0;
+    for (int k = 0; k < 4; k++)
+    {
+        float2 o = float2(float(k & 1), float(k >> 1));
+        float4 cell = clusterTexel(int2(corner + o));
+        precise float size = cell.r > 0.01 ? cell.b / cell.r : 1.0;
+        float share = smoothstep(1.5, 3.0, size);
+        precise float w = lerp(1.0 - f.x, f.x, o.x) * lerp(1.0 - f.y, f.y, o.y) * (1.0 - share);
+        rest += w * cell;
+        restWeight += w;
+        precise float d = share * (1.0 - smoothstep(CLUSTER_GIANT_RADIUS - CLUSTER_GIANT_EDGE,
+                                            CLUSTER_GIANT_RADIUS + CLUSTER_GIANT_EDGE, length(t - corner - o)));
+        if (d > disc)
+        {
+            disc = d;
+            giant = cell;
+        }
+    }
+    // The size outside the discs: the other cells' (stored weighted by their towers); where they have none (empty sky,
+    // or giants all round), the blended read's, as without the discs.
+    precise float outside = rest.r > 0.01 * restWeight && restWeight > 1e-4 ? rest.b / rest.r : filtered.b / filtered.r;
+    precise float inside = giant.r > 0.01 ? giant.b / giant.r : 1.0;
+    precise float size = lerp(outside, inside, disc * frame.agGiantForm.x);
+    return size;
+}
+
+// clusters.glsl clusterRead() (CLOUD_CLUSTERS: the march runs only where they are kept)
+float4 clusterRead(float2 xz, float3 field, bool discs)
 {
     float2 uv = (clusterCellAt(xz) - clusterBase() + (field.yz - float2(0.0, 0.5)) * 0.7) / CLUSTER_SIZE;
     float4 now = float4(0.0, 0.0, 0.0, 1.0);
     if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
         now = clusters.SampleLevel(uv, 0.0);
     }
-    now.b = now.r > 0.01 ? now.b / now.r : 1.0;
+    if (discs && frame.agGiantForm.x > 0.0 && now.r > 0.01 && now.b > 1.55 * now.r)
+    {
+        now.b = clusterGiantDiscs(uv, now);
+    }
+    else
+    {
+        now.b = now.r > 0.01 ? now.b / now.r : 1.0;
+    }
     now.r = smoothstep(0.1, 0.55, now.r);
     float cover = -0.3 + smoothstep(0.1, 0.45, now.g) * (0.27 + 0.13 * now.g);
     return lerp(float4(now.r, cover, now.b, now.a), float4(field.x, 0.3 * field.y, now.b, 1.0), frame.rainStrength);
+}
+
+// clusters.glsl clusterAt()
+float4 clusterAt(float2 xz, float3 field)
+{
+    return clusterRead(xz, field, true);
+}
+
+// clusters.glsl clusterAtBlended()
+float4 clusterAtBlended(float2 xz, float3 field)
+{
+    return clusterRead(xz, field, false);
 }

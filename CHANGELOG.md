@@ -24,9 +24,9 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
   spread a thin, streaked anvil of ice downwind from there, thicker in thunderstorms. **Anvils** (Cumulus settings)
   sets how dense; 0 lets the giants grow to their full height with no anvil. Cloud Quality High or Ultra.
 - The far Cumulus giants in Afterglow Default are drawn as storm towers: a broad stem that stays broad up to the
-  anvil's height, built of large smooth masses instead of a cone of small bumps, and as full on a thin day as on a
-  cloudy one. **Giant Form** (Cumulus settings) sets how far; 0 keeps the giants as before. Cloud Quality High or
-  Ultra.
+  anvil's height, alone or among other towers, built of large smooth masses instead of a cone of small bumps, and as
+  full on a thin day as on a cloudy one. **Giant Form** (Cumulus settings) sets how far; 0 keeps the giants as
+  before. Cloud Quality High or Ultra.
 - Afterglow's keys (shader pack screen, reload, on/off) are in **Options > Controls**, under **Afterglow**, and can be
   rebound there. The old `menuKey`/`reloadKey`/`toggleKey` in `config/afterglow.json` now only set their defaults.
 - With Iris installed, Afterglow and Iris share Iris's keys: on OpenGL they control Iris, on Vulkan the same keys

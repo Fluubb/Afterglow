@@ -521,7 +521,14 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     - its bumps calmed to 0.12 of a puff's;
     - its cover kept at Cloud Coverage 1 or more, plus `GIANT_STEM_COVER` 0.09;
     - a stem whose threshold climbs `GIANT_STEM_RISE·h + GIANT_STEM_TAPER·h³` (0.05, 0.15), written as a correction
-      to the threshold that shares no terms with the dome.
+      to the threshold that shares no terms with the dome;
+    - its size read as a disc of 0.7 cells round its cell (`clusterGiantDiscs` in `lib/clouds/clusters.glsl`, copied
+      in `clusters.slang`; four texel reads near a giant), not blended into a neighbouring tower's 1.5 over a whole
+      cell, which drew a giant among towers as a triangle (its top is in proportion to its size). Towers and cover
+      stay blended; the anvils read `clusterAtBlended`, without the discs.
+
+    Giant Form's sums (cover, stem, storm shapes) are `precise` on both sides (`CUMULUS_PRECISE`): Mesa fused them
+    differently in the two builds, one half-float step in red that the history spread past 0.1 %.
 
     Every change runs under `if (form > 0)`, so Giant Form 0 is today's look to the bit. This was checked once
     against the old code, Slang only, on llvmpipe. A mix with weight 0 that shared the dome's terms moved 53 of 294k
@@ -530,8 +537,10 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     0.5 / 0.9 of the tropopause, was 34 / 4.4 / 0; within 5 points on a thin day) and `giantsAreTowersNotFoam`
     (outline roughness 4.4 / 3.9, was 8.1 / 8.6), both failing on the old code. GLSL against Slang in every march case
     (plus `half-high-giants-form0`, `-thin-day`). Unit test: `BuiltinPackTest.giantFormIsAStormTowerOnlyWhereItIsOn`.
-    Seen in `rendersViews` on llvmpipe: a solid tower now, but a triangular silhouette, vertical comb streaks on the
-    heads in the weather views, and a dappled close-up wall (all open, see the note's Progress). Not seen in the game
+    `giantsStandAsTowersAmongTowers` (a giant among towers reaches 0.9 of the tropopause over 0.68 / 0.65 of its
+    skirt, was 0.50 / 0.36; fails on the code before the discs). Seen in `rendersViews` on llvmpipe: a solid tower with
+    rounded shoulders now (the triangle traced and fixed), but vertical comb streaks on the heads in the weather views
+    and a dappled close-up wall (both open, see the note's Progress). Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only

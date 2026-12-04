@@ -316,7 +316,9 @@ float cumulusCover(float4 cluster, float towers)
     float form = towers * smoothstep(1.5, 3.0, cumulusSize(cluster)) * frame.agGiantForm.x;
     if (form > 0.0)
     {
-        cover += (max(frame.agAirMix.y, 1.0) - frame.agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;
+        // Precise, as the warp: no driver may fuse Giant Form's sums differently in the two builds of the march.
+        precise float kept = (max(frame.agAirMix.y, 1.0) - frame.agAirMix.y) * 0.2 * form + GIANT_STEM_COVER * form;
+        cover += kept;
     }
     return clamp(cover, 0.02, 0.95);
 }
@@ -467,7 +469,7 @@ float cumulusAnvilAmount(float3 worldPos, float3 field)
     for (int i = 0; i < 3; i++)
     {
         float s = 0.5 * CUMULUS_ANVIL_REACH * float(i);
-        float4 from = clusterAt(worldPos.xz + upwind * s * clusterCell(), field);
+        float4 from = clusterAtBlended(worldPos.xz + upwind * s * clusterCell(), field);
         float towers = cumulusTowers(from);
         float size = cumulusSize(from);
         float tall = smoothstep(0.95, 1.05, cumulusTopFrom(1.0, from.w, size, 0.5) / tropo);
@@ -558,7 +560,8 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
     float threshold = 1.0 - cover + dome;
     if (form > 0.0)
     {
-        threshold += form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));
+        precise float stem = form * h * (GIANT_STEM_RISE - 0.12 + h * (GIANT_STEM_TAPER * h - 0.5));
+        threshold += stem;
     }
     float feature = cumulusFeature();
     float shapeY = lerp(worldPos.y, max(worldPos.y, cloudAltitude() + 0.125 * top), giant);
@@ -593,7 +596,8 @@ float cumulusBody(float3 worldPos, float detail, float stepSize, float wisps)
             float shapes = 0.4 * mass + 0.2 * lobes + 0.25 * column + 0.15 * billows;
             if (frame.agGiantForm.x > 0.0)
             {
-                shapes = lerp(shapes, 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows, frame.agGiantForm.x);
+                precise float storm = 0.5 * mass + 0.29 * lobes + 0.16 * column + 0.05 * billows;
+                shapes = lerp(shapes, storm, frame.agGiantForm.x);
             }
             body = lerp(body, shapes, giant);
         }

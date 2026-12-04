@@ -150,8 +150,8 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
 - **Better:** the giant now stands as one solid tower reaching high (`giants-ground`, `giants-y400-fog0`), where at 0
   it was scattered foam with a lone head floating above.
 - **Not yet right:**
-  1. **A triangle, not a stem.** The silhouette is a near-perfect triangle with straight sloping sides. Probably the
-     fringe: where the giant share is partial, the old steep dome still applies (not traced).
+  1. **A triangle, not a stem.** The silhouette is a near-perfect triangle with straight sloping sides. Traced and
+     fixed 2026-12-03, see "The triangle" below.
   2. **Vertical comb streaks** on the giants' heads in the keeper-seeded weather views (`weather-5-building`,
      `weather-8-unsettled`), not there at 0. Suspected cause: the 16-billow mass read's 8-bit filter weights (llvmpipe;
      GPUs have similar sub-texel precision), magnified now that the stem's threshold barely changes with height and
@@ -159,6 +159,46 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
      hand-blended reads. Not traced.
   3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. The wear (billow-sized) is not
      yet calmed by Giant Form.
-- **Next:** trace items 1 and 2 before stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
+- **Next:** trace item 2 before stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
   the wear, then stage 3 (wider).
 - Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).
+
+### The triangle (2026-12-03)
+
+Traced with temporary probes of `cumulusBody` (the lone giant's slices at 7 heights, then the highest cloud over each
+point of the anvils fixture's grid). Not the fringe's dome, as guessed:
+- The lone giant's density field was already a column with a flat top at 1.1 of the tropopause, at step sizes 20, 80 and
+  200 blocks alike, and drawn alone in a view (`LONE_GIANT` at the `giants-y400-fog0` camera) it stood as one.
+- The triangle was in the `GIANTS` field, whose giant has ordinary towers round it. The cluster map stores the size
+  weighted by the towers and `clusterAt` blends it bilinearly, so between the giant (20) and a tower (1.5) the size,
+  and the top with it (`cumulusTopFrom` is in proportion), fell in a straight line over a whole cell, while the giant
+  share (`smoothstep(1.5, 3, size)`) stayed near 1 and the towers' cover kept it cloudy: a giant shrunk point by point,
+  whose tops make straight sloping sides. Beside empty cells the size stays 20 (the empty cells add no towers) and the
+  edge comes from the towers fading, so a lone giant stands straight. Giant Form 0's dome had stopped every giant by
+  0.6 of the tropopause, which hid the slope.
+- **Fix** (`clusterGiantDiscs` in `lib/clouds/clusters.glsl`, copied in `clusters.slang`): with Giant Form on and the
+  blended size above 1.55, the four cells round the point are fetched, and a giant's size is read as a disc of 0.7
+  cells round its cell's middle (soft over 0.25 either side, warped as the read is), and outside it as the other cells
+  give it (or as blended, where they have no towers). Only the size: towers and cover stay blended, so the body's shapes
+  still carve the edge. A first try that took the giant's whole reading inside the disc drew a box with flat walls
+  (fill 70 % against the targets' 40–50 %), so it was dropped. Everything that reads `clusterAt` follows, so the leap
+  through clear air, the shelves, the light and the cloud shadows agree; the anvils read `clusterAtBlended`, as before,
+  so they keep their soft edges (`anvilsFadeAtTheirEdgesAndLieFlatOnTop` failed with the discs).
+- **Test:** `CloudMarchDeviceTest.giantsStandAsTowersAmongTowers` (both fields, Giant Form 1, coverage 1, Anvils 0): of
+  the grid's lines whose highest cloud reaches 0.2 of the tropopause, the share reaching 0.9, along the wind and across,
+  must be at least 0.6. Before: `GIANTS` 0.50 / 0.36 (fails), `LONE_GIANT` 0.69 / 0.77. After: 0.68 / 0.65 and
+  0.69 / 0.77. `giantsFillTheirTowerToTheTropopause` now measures against Giant Form 0's footprint (the blended one the
+  targets were set on), since the footprint mode reads `clusterAt` too.
+- **Seen on a software Vulkan device only** (`rendersViews`, llvmpipe): `giants-y400-fog0` and `giants-ground` show a
+  tower with rounded shoulders where they showed a triangle; `weather-5-building` is unchanged but for the giants (its
+  comb streaks, item 2, remain). Kept: `research_notes/Real clouds against Afterglow/views/giant-form-stage1/
+giants-y400-fog0-triangle-above-discs-below.png`. Not seen in the game or on a GPU. GPU cost not measured: four texel reads where a
+  point is near a giant.
+- **GLSL against Slang:** with the discs, `half-high-giants-thin-day` had one history texel 0.108 % off (allowed:
+  0.1 %), red only: one half-float step in one raw texel at frames 1 and 3, which the history carried until the value
+  fell below 0.125, where the same gap is two steps. Rounding the discs' output to 1/256 changed nothing, so the cause
+  lay downstream: stage 1's Giant Form sums (the cover's addition, the stem, the storm shapes' weighted sum), which
+  the two builds fused differently and the discs moved onto a drawn texel. They are now `precise` on both sides
+  (`CUMULUS_PRECISE`, as the warp and `q`), and every frame of that case is the same to the bit (Mesa 25.2.8).
+- Stage 3 (wider) could now be the disc's radius instead of the keeper's half shares, with the four reads it already
+  makes (up to about a cell). Not decided; noted for that stage.
