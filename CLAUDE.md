@@ -543,7 +543,8 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     skirt, was 0.50 / 0.36; fails on the code before the discs). Seen in `rendersViews` on llvmpipe: a solid tower with
     rounded shoulders now (the triangle traced and fixed); `giantHeadsAreNotCombed` (a vertical slice's columns stand
     at most 0.024 from their neighbours through the head, was 0.071; fails before), and the weather views' heads are
-    rounded masses, not teeth. Open: a dappled close-up wall (see the note's Progress). Not seen in the game
+    rounded masses, not teeth. Open: a dappled close-up wall, traced on llvmpipe (a giant's outer part, where its blended tower amount falls,
+    is drawn with puff billows; see the note's "The dapples"), not fixed. Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only

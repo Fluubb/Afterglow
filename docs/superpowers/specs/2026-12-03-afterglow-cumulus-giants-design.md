@@ -157,8 +157,10 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
      guessed here).
   3. **Close up** (`giant-side-fog0`) the wall is still dappled with small dark bumps. Not the wear: a temporary
      build with no wear at all on giants (2026-12-04, `rendersViews` on llvmpipe, `giant-side-fog0` and
-     `giant-near-base-fog0`) looked nearly the same. Not traced further. Real Cb flanks seen close are cauliflower-like
-     (turrets), so how much of this should go is a question of the look to settle before changing anything.
+     `giant-near-base-fog0`) looked nearly the same. Traced 2026-12-04, see "The dapples" below: the outer part of a
+     giant facing puffs or clear sky is drawn as half a puff, as its tower amount is blended down there. Not fixed yet.
+     Real Cb flanks seen close are cauliflower-like (turrets), so how much of this should go is a question of the look
+     to settle before changing anything.
 - **Next:** decide on item 3's look, then stage 2 (stage 2's softer head may hide item 2 without fixing it), then calm
   the wear, then stage 3 (wider).
 - Not seen in the game or on a GPU. GPU cost not measured (no extra reads; the bumps are read less often).
@@ -226,3 +228,47 @@ and the density fell (0.19 to 0.06).
   show rounded heads where they showed teeth (kept: `research_notes/Real clouds against Afterglow/views/giant-form-stage1/
   weather-5-building-comb-above-calm-top-below.png`); `giants-y400-fog0` a tower without streaks. Not seen in the game or on a
   GPU. No GPU cost (no new reads).
+
+### The dapples (2026-12-04)
+
+Traced with temporary builds of the GLSL side (each one change, `rendersViews` on llvmpipe, Mesa 25.2.8, `giant-side-fog0`,
+judged from `NAME-pack.png`), measured by the band energy of the picture's brightness over the wall (rows 20–220,
+columns 60–580: the rms of a 1.5-pixel blur minus an 8-pixel blur, and the share of pixels more than 25 levels darker
+than their surroundings). Today: 21.1 and 13.5 %. A pixel there is about 3 blocks; the dapples are 10–20 pixels, so
+30–60 blocks: the puffs' billows (80) and the bumps (40 and less), not the giant's shapes (mass 1,280, lobes 640,
+columns 320).
+
+- **They are shade, not holes.** With the light toward the sun left out (tau 0): 0.2 and 0 %. No single light term
+  makes them: without the far reads and deep shade 20.5; with only the first three near reads (to 20 blocks) 16.0; with
+  only the later ones 20.0; without powder 20.9; light reads without detail 23.1. They are the relief of the wall's
+  surface as the sun's side lights it, with the recesses lit by the sky alone.
+- **Not llvmpipe's 8-bit filtering.** Reading the noise volume filtered by hand in float (eight `texelFetch`, as
+  `cumulusFieldNoise` does for the field) left the picture almost unchanged (mean difference 0.7 of 255) and the
+  measure at 21.1.
+- **Not the giant's own small shapes.** A storm tower without billows (20.8), without columns and billows (20.9),
+  without its bumps (21.2): hardly any change. Mass alone: 16.4.
+- **Two thirds of that wall is only half a giant.** A temporary picture coloured by the giant share the view's reads
+  saw (`giant` in `cumulusBody`; red for 1, blue for 0, read off the tone-mapped picture, so approximate) put 67 % of the
+  wall at 0.35–0.65, 20 % at 0.65–0.85 and 12 % above. The dapples are strongest at the half shares (21.0 against 15.4
+  above 0.85).
+- **Cause:** `giant = towers · smoothstep(1.5, 3, size)`, and `towers` is the cluster map's tower amount blended
+  bilinearly and put through `smoothstep(0.1, 0.55, …)` (`clusterRead`). Beside a cell of puffs or clear sky (about two
+  thirds of the `GIANTS` field's cells) it falls from 1 to 0 between about 0.45 and 0.9 cells from the giant's middle. The discs
+  (above) give the size there, but not the towers, so the giant's outer part keeps its full height and cover with
+  only part of its form: there `base = mix(billows, body, towers)` lets the puffs' billows in at weight 1 − towers, and
+  the body is only `giant` of the storm's shapes, the rest a tower's columns and billows. The cloud's edge, where the
+  wall's surface lies, is where towers and cover fade, so the skin we see is always in that zone. The large shapes
+  change slowly there and the billows fast, so the billows set where the surface lies, and the light makes their relief
+  into dapples.
+- **Shown by:** the billows kept out of a giant's base (`giant > 0` → the body alone), 17.3 and 8.2 %; the storm's shapes
+  at 3 × giant (capped at 1), 20.1; the bumps at 3 × form, 21.4; all three, 13.9 and 5.1 %; that and no wear, 12.2 and
+  3.7 %; that, mass only and no bumps, 8.7 and 1.8 %. With the three, the wall is the giant's lobes and columns, with
+  large shaded recesses between them, not 50-block puffs (kept:
+  `research_notes/Real clouds against Afterglow/views/giant-form-stage1/giant-side-fog0-dapples-above-giant-shapes-on-skin-below.png`;
+  the share and the flat light in `giant-side-fog0-giant-share-above-flat-light-below.png`).
+- **The wear** is a small part (no wear at all: 19.3), as the earlier trial found.
+- **Not done:** no fix chosen. A fix would give a giant's form to its whole disc, not only where its towers are full,
+  for example the tower amount read as a disc as the size is (`clusterGiantDiscs`), or the form's weights taken from the
+  size's share alone. Either changes the giant's skin, its outline against neighbouring puffs, and the cases' bits, so
+  it waits for the look's decision (item 3). Only the GLSL side was changed in these trials, and only this view was
+  measured: not seen in the game or on a GPU.
