@@ -99,8 +99,7 @@ final class CloudCases {
     }
 
     /**
-     * The clusters as the pack's keeper (shadowcomp3) leaves them in cloud_cluster_own_img (shadowcomp4 then lends the
-     * giants' shares into cloud_cluster_now_img, which both sides read): rgba16f, 64 x 64, in the
+     * The clusters as the pack's keeper (shadowcomp3) leaves them in cloud_cluster_now_img: rgba16f, 64 x 64, in the
      * window's order (texel = cell - clusterBase(), the camera's cell at 32, 32). Per texel r towers, g cover,
      * b size times towers, a the top's scale; an empty cell is (0, 0, 0, 1). Synthetic, and the same bytes on both
      * sides: the keeper itself is not under test here.
@@ -148,14 +147,6 @@ final class CloudCases {
                     }
                 }
             }
-            return out;
-        }
-
-        /** LONE_GIANT's texels with a giant of this size (LONE_GIANT's is 20). */
-        static ByteBuffer loneGiant(float size) {
-            ByteBuffer out = LONE_GIANT.texels(0);
-            int i = (64 / 2) * 64 + 64 / 2 + 3;
-            out.putShort((i * 4 + 2) * 2, Float.floatToFloat16(size));
             return out;
         }
 
@@ -447,8 +438,6 @@ final class CloudCases {
         final List<PackComputeReference.Program> programs = new ArrayList<>();
         /** The pack's cluster keeper, run before deferred1 each frame with ClusterField.KEEPER. */
         PackComputeReference.Program keeper;
-        /** The pack's shadowcomp4, which lends the giants' shares into the image the clouds read, after the keeper. */
-        PackComputeReference.Program lender;
         /** The pack-look programs (src/passfixtures/cloudlook), made by look() only: the sky and clouds, the finish. */
         PackComputeReference.Program compose;
         PackComputeReference.Program finish;
@@ -517,31 +506,9 @@ final class CloudCases {
             state = frame(c, view, 0, camera, camera);
         }
 
-        /**
-         * Puts the clusters as the keeper would leave them (rgba16f, 64 x 64) into the run's cluster image: the keeper's
-         * own (lend() then makes the one the clouds read), or, in a pack without it, the one the clouds read.
-         */
+        /** Puts the clusters as the keeper would leave them (rgba16f, 64 x 64) into the run's cluster image. */
         void clusters(ByteBuffer texels) throws PackException {
-            PassImage own = images.get("cloud_cluster_own_img");
-            vulkan.upload(own != null ? own : images.get("cloud_cluster_now_img"), texels);
-        }
-
-        /**
-         * Runs the pack's shadowcomp4 with these custom uniforms (Giant Form among them), so the image the clouds read
-         * holds the giants' shares as that Giant Form lends them; leaves the run's uniforms written with them.
-         */
-        void lend(float[] customValues) throws PackException {
-            if (lender == null) {
-                return;
-            }
-            UniformLayout.STANDARD.write(state, uniforms.mapped());
-            UniformLayout.STANDARD.writeViewSize(uniforms.mapped(), view.width(), view.height());
-            UniformLayout.STANDARD.writeCustom(customValues, uniforms.mapped());
-            uniforms.flush();
-            vulkan.run(commands -> {
-                lender.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
-                SpirvPasses.barrier(commands);
-            });
+            vulkan.upload(images.get("cloud_cluster_now_img"), texels);
         }
 
         /** The pack's own programs: shadowcomp1 bakes the noise volume, then deferred1_a and deferred1_b each frame. */
@@ -595,13 +562,6 @@ final class CloudCases {
                     PackCompiler.ComputeProgram keep = run.pack.computePrograms().stream()
                         .filter(p -> p.name().equals("shadowcomp3")).findFirst().orElseThrow();
                     run.keeper = PackComputeReference.load(vulkan, keep, run.pack.images());
-                }
-                PackCompiler.ComputeProgram lend = run.pack.computePrograms().stream()
-                    .filter(p -> p.name().equals("shadowcomp4")).findFirst().orElse(null);
-                if (lend != null) {
-                    run.lender = PackComputeReference.load(vulkan, lend, run.pack.images());
-                    run.custom = run.pack.customUniforms().evaluate(run.state);
-                    run.lend(run.custom);
                 }
                 for (PackCompiler.ComputeProgram p : run.pack.passComputePrograms().get("deferred1")) {
                     run.programs.add(PackComputeReference.load(vulkan, p, run.pack.images()));
@@ -657,10 +617,6 @@ final class CloudCases {
                         keeper.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
                         SpirvPasses.barrier(commands);
                     }
-                    if (lender != null) {
-                        lender.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
-                        SpirvPasses.barrier(commands);
-                    }
                     for (PackComputeReference.Program program : programs) {
                         program.dispatch(commands, uniforms, textures(), images, linear, view.width(), view.height());
                     }
@@ -706,9 +662,6 @@ final class CloudCases {
             }
             if (keeper != null) {
                 keeper.close();
-            }
-            if (lender != null) {
-                lender.close();
             }
             images.values().forEach(PassImage::close);
             if (depth != null) {

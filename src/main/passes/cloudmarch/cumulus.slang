@@ -168,7 +168,7 @@ float cumulusGiantShapes(float3 worldPos, float3 field, float4 cluster)
         float2 w2 = lerp(1.0 - t, t, corner);
         float4 cell = clusterTexel(int2(first + corner));
         float size = cell.r > 0.01 ? cell.b / cell.r : 1.0;
-        float towers = max(smoothstep(0.1, 0.55, cell.r), step(0.01, cell.r) * smoothstep(1.5, 3.0, size));
+        float towers = smoothstep(0.1, 0.55, cell.r);
         float top = lerp(40.0 * frame.agClouds.w, 150.0 * frame.agCumulus.z * (1.0 + 0.5 * frame.thunderStrength) * size,
                          towers) * cell.a;
         float c = w2.x * w2.y * smoothstep(0.1, 0.45, cell.g) * (1.0 - smoothstep(0.8, 1.0, above / max(top, 1.0)));
@@ -407,23 +407,6 @@ float cumulusCellGiant(float2 cell)
     return smoothstep(0.1, 0.55, now.r) * smoothstep(1.5, 3.0, size);
 }
 
-// cumulus.glsl cumulusShelfSeed()
-float2 cumulusShelfSeed(float2 cell)
-{
-    if (frame.agGiantForm.x <= 0.0)
-    {
-        return cell;
-    }
-    int2 texel = int2(cell - clusterBase());
-    if (texel.x < 0 || texel.y < 0 || texel.x >= int(CLUSTER_SIZE) || texel.y >= int(CLUSTER_SIZE))
-    {
-        return cell;
-    }
-    float4 now = clusters.Load(int3(texel, 0));
-    float size = now.r > 0.01 ? now.b / now.r : 1.0;
-    return size < 1.5 ? cell : float2(floor(size * 8.0 + 0.5), -7.0);
-}
-
 // cumulus.glsl cumulusShelfAt() (CUMULUS_SHELVES)
 float cumulusShelfAt(float3 worldPos, float3 field, float4 cluster)
 {
@@ -449,17 +432,16 @@ float cumulusShelfAt(float3 worldPos, float3 field, float4 cluster)
         float2 w2 = lerp(1.0 - t, t, corner);
         float w = w2.x * w2.y * cumulusCellGiant(cell);
         giants += w;
-        float2 seed = cumulusShelfSeed(cell);
-        if (clusterHash(seed, 71.0) >= 0.5)
+        if (clusterHash(cell, 71.0) >= 0.5)
         {
             continue;
         }
         lower += w;
-        lowerHeight += w * (0.28 + 0.12 * clusterHash(seed, 72.0));
-        if (clusterHash(seed, 74.0) < 0.5)
+        lowerHeight += w * (0.28 + 0.12 * clusterHash(cell, 72.0));
+        if (clusterHash(cell, 74.0) < 0.5)
         {
             upper += w;
-            upperHeight += w * (0.58 + 0.14 * clusterHash(seed, 73.0));
+            upperHeight += w * (0.58 + 0.14 * clusterHash(cell, 73.0));
         }
     }
     if (lower <= 0.45 * giants || giants <= 0.0)
@@ -500,8 +482,6 @@ static float cumulusShelfFieldZ = 0.0;
 
 // cumulus.glsl CUMULUS_ANVIL_REACH
 static const float CUMULUS_ANVIL_REACH = 0.9;
-// cumulus.glsl CUMULUS_ANVIL_WIDE
-static const float CUMULUS_ANVIL_WIDE = 1.4;
 
 // cumulus.glsl cumulusFieldHere (CUMULUS_ANVILS)
 static float3 cumulusFieldHere = float3(0.0);
@@ -528,16 +508,15 @@ float cumulusAnvilAmount(float3 worldPos, float3 field)
     float tropo = cumulusTropopause();
     float2 upwind = -normalize(clusterVelocity() + float2(1e-4, 0.0));
     float amount = 0.0;
-    float reach = CUMULUS_ANVIL_REACH * lerp(1.0, CUMULUS_ANVIL_WIDE, frame.agGiantForm.x);
     for (int i = 0; i < 3; i++)
     {
-        float s = 0.5 * reach * float(i);
+        float s = 0.5 * CUMULUS_ANVIL_REACH * float(i);
         float4 from = clusterAtBlended(worldPos.xz + upwind * s * clusterCell(), field);
         float towers = cumulusTowers(from);
         float size = cumulusSize(from);
         float tall = smoothstep(0.95, 1.05, cumulusTopFrom(1.0, from.w, size, 0.5) / tropo);
         float giant = towers * smoothstep(1.5, 3.0, size) * smoothstep(-0.3, 0.05, from.y);
-        amount = max(amount, giant * tall * (1.0 - 0.6 * s / reach));
+        amount = max(amount, giant * tall * (1.0 - 0.6 * s / CUMULUS_ANVIL_REACH));
     }
     return band * amount;
 }

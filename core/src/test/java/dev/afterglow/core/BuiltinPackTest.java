@@ -588,10 +588,9 @@ class BuiltinPackTest {
     @Test
     void theGroundMapIsHeldAndSmoothedByTheNativePass() throws Exception {
         PackCompiler.CompiledPack pack = compile(Map.of("CLOUDS", "4"));
-        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2", "shadowcomp3", "shadowcomp4"),
+        assertEquals(java.util.List.of("shadowcomp", "shadowcomp1", "shadowcomp2", "shadowcomp3"),
             pack.computePrograms().stream().map(PackCompiler.ComputeProgram::name).toList(),
-            "the old shadowcomp3 to 7 are the cloudground pass now; shadowcomp3 keeps the clusters, shadowcomp4 lends the"
-                + " giants' shares");
+            "the old shadowcomp3 to 7 are the cloudground pass now; shadowcomp3 keeps the clusters");
         NativePasses.PassRequest ground = request(pack, "cloudground");
         assertNotNull(ground, pack.nativePasses().warnings().toString());
         assertEquals("cloud_smooth_img", ground.outputImage());

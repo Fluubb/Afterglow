@@ -25,8 +25,7 @@ struct Push
     // the most shelf at any height from the base up to 3,600 blocks (in 6-block steps, finer than the thinnest shelf);
     // when 4, how much anvil there can be (cumulusAnvilAmount), before its streaks and underside; when 7, how much the
     // cloud there is a giant's (cumulusGiantShapes), for giantShapesChangeSmoothlyThroughTheCloud; when 10, the density
-    // on a grid eight times finer (5 blocks a step at Cumulus Size 1), for giantHeadsAreNotCombed. Any mode plus 20:
-    // on a wide grid, 2.5 cells either side of the giant's middle each way (for the giants Giant Form widens).
+    // on a grid eight times finer (5 blocks a step at Cumulus Size 1), for giantHeadsAreNotCombed.
     float only;
 };
 [[vk::push_constant]] Push push;
@@ -49,16 +48,9 @@ void density(uint3 id : SV_DispatchThreadID)
     float2 centre = cell * clusterCell() - cloudWind();
     float2 along = normalize(clusterVelocity() + float2(1e-4, 0.0));
     float2 across = float2(-along.y, along.x);
-    bool wide = push.only > 19.5;
-    float mode = wide ? push.only - 20.0 : push.only;
     float a = (-1.5 + 4.0 * (float(p.x) + 0.5) / float(width)) * clusterCell();
     float c = (-1.0 + 2.0 * (float(p.y) + 0.5) / float(height)) * clusterCell();
-    if (wide)
-    {
-        a = (-2.5 + 5.0 * (float(p.x) + 0.5) / float(width)) * clusterCell();
-        c = (-2.5 + 5.0 * (float(p.y) + 0.5) / float(height)) * clusterCell();
-    }
-    else if (mode > 9.5)
+    if (push.only > 9.5)
     {
         // Mode 10: eight times finer, a quarter cell along the wind either side of the giant's middle, a sixteenth
         // across.
@@ -67,23 +59,23 @@ void density(uint3 id : SV_DispatchThreadID)
     }
     float2 xz = centre + along * a + across * c;
     float3 at = float3(xz.x, cloudAltitude() + push.height * cumulusTropopause(), xz.y);
-    if (mode > 9.5)
+    if (push.only > 9.5)
     {
         densities[p] = cumulusDensity(at, 1.0, push.stepSize);
         return;
     }
-    if (mode > 6.5 && mode < 7.5)
+    if (push.only > 6.5 && push.only < 7.5)
     {
         float3 field = cumulusField(at.xz);
         densities[p] = cumulusGiantShapes(at, field, clusterAt(at.xz, field));
         return;
     }
-    if (mode > 3.5)
+    if (push.only > 3.5)
     {
         densities[p] = cumulusAnvilAmount(at, cumulusField(at.xz));
         return;
     }
-    if (mode > 2.5)
+    if (push.only > 2.5)
     {
         float3 field = cumulusField(at.xz);
         float4 cluster = clusterAt(at.xz, field);
@@ -95,13 +87,13 @@ void density(uint3 id : SV_DispatchThreadID)
         densities[p] = most;
         return;
     }
-    if (mode > 1.5)
+    if (push.only > 1.5)
     {
         float4 cluster = clusterAt(at.xz, cumulusField(at.xz));
         densities[p] = cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster));
         return;
     }
-    if (mode > 0.5)
+    if (push.only > 0.5)
     {
         float3 field = cumulusField(at.xz);
         densities[p] = cumulusAnvil(at, field, cumulusAnvilAmount(at, field), push.stepSize);

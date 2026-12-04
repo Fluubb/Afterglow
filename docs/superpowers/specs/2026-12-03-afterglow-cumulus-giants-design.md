@@ -5,7 +5,7 @@ Date: 2026-12-03. Base: branch `ccr-b301cef7-t5m5hi` at `5c1ae94`. Style: Cumulu
 `2026-11-13-afterglow-cumulus-giants-design.md`. Evidence: `reports/Real clouds against Afterglow.md`, C3 and its
 "Sizing and fluffiness check" (measurements on llvmpipe, temporary test, not kept).
 
-Status: stages 1 and 2 built (see "Progress"); stage 3 tried, not converged (see "Stage 3, wider"). Nothing has been seen in the game or on a GPU.
+Status: stages 1 and 2 built (see "Progress"); stage 3 tried and backed out (see "Stage 3, wider"). Nothing has been seen in the game or on a GPU.
 
 ## What real storm towers look like
 
@@ -175,7 +175,8 @@ Seen on a software Vulkan device only (`rendersViews`, `NAME-pack.png`, Giant Fo
      2026-12-04 (the giant's shapes follow its share of the cloud; see "The dapples" and "The straight walls"). Real Cb flanks seen close are cauliflower-like
      (turrets): what is left of the relief, and the straight walls the fix uncovered (traced: folds of the giant's
      own vertical wall, not a seam in the reads), are for stage 2 and the turrets to judge.
-- **Next:** stage 2 and calming the wear (both built 2026-12-04, below), then stage 3 (wider). The flanks' turrets (goal 2's
+- **Next:** stage 2 and calming the wear (both built 2026-12-04, below). Stage 3 (wider) was tried and backed out
+  (below): width needs giants drawn apart from the cell map, a design not yet written. The flanks' turrets (goal 2's
   H 0.65 on the giant's sides, which would also break up "The straight walls") are not in any stage yet.
 - Not seen in the game or on a GPU. GPU cost not measured (the bumps are read less often; since "The straight walls",
   four more cluster-map reads per density read).
@@ -426,7 +427,7 @@ Supercells reach up to 50 km at the base ([MeteoSwiss](https://www.meteoswiss.ad
 Afterglow's giants are about 2,700 blocks deep (the tropopause), so a real stem would be about 2,700 blocks across.
 The cloud is drawn, not the updraught, so the target is the stem: width about equal to depth.
 
-**Plan, as built.**
+**Plan, as first tried** (backed out, see the end of this section).
 - Where: the keeper, not the reader. Its readers (`clusterRead` and its discs, the giant shapes, the shelves, the
   anvils, `cumulusMassToSun`, cloud shadows) see the 2x2 cells round a point. A wider disc read there could not pass
   about one cell without cutting off at that neighbourhood's edge. Spreading in the map moves all of them together,
@@ -479,3 +480,8 @@ the four cells round the point (gate, cuts). And its large shapes, which should 
 sized for a one-cell giant. A design that could work: giants kept apart from the cells, as a short list of round
 discs (middle, radius, size, top) the keeper writes, read analytically, with the large shapes scaled to the disc's
 radius. That is a stage of its own and needs deciding.
+
+**Backed out (2026-12-04).** The code is back to stages 1 and 2 (commit `d29d9e2`): no `shadowcomp4`, no lent shares,
+no round edge, no shelf seed, no wider anvil reach, and the tests as they were. Giants stay one cell wide, about
+1 : 2.2. This section, the pictures and the two work-in-progress commits (`60c746f`, `9044121`) stay as the record.
+Width needs a design of its own (giants as discs apart from the cell map, above) before it is tried again.

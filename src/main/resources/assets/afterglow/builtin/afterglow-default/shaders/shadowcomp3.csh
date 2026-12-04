@@ -1,8 +1,7 @@
 #version 430 compatibility
 // Keeps the Cumulus clusters (lib/clouds/clusters.glsl): once a frame every cell of the window round the camera is
 // aged, dies when its life is over, tries a birth when its wait is over, and is seeded when it is new to the window
-// or the clock has jumped; what each cell is at this moment goes into cloud_cluster_own_img, which shadowcomp4 lends
-// the giants' neighbours from into cloud_cluster_now_img, for the clouds to read.
+// or the clock has jumped; what each cell is at this moment goes into cloud_cluster_now_img for the clouds to read.
 // Runs only where the pack's images can be bound and Cumulus is drawn; see shaders.properties.
 #define CLUSTER_WRITER
 #include "/lib/settings.glsl"
@@ -62,7 +61,7 @@ void main() {
         drawn.a *= mix(1.0, 0.6, c);
         drawn.g = min(drawn.g + 0.08 * c * grown.x, 1.0);
     }
-    imageStore(cloud_cluster_own_img, window, drawn);
+    imageStore(cloud_cluster_now_img, window, drawn);
 }
 #else
 void main() {}
