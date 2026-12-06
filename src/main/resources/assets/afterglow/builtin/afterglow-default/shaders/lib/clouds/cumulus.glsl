@@ -256,10 +256,11 @@ float cumulusHeightIn(vec3 worldPos) {
     return clamp((worldPos.y - cloudAltitude()) / top, 0.0, 1.0);
 }
 
-// How big the cloud at the point cumulusHeightIn last read is, for the light under it: 0 a puff (a top of 40 blocks or
-// less), 1 a cloud 240 blocks deep or more (a full tower and every giant).
+// How big the cloud at the point cumulusHeightIn last read is, for the light under it: 0 a puff (a top of 60 blocks or
+// less), 1 a cloud 400 blocks deep or more (the tallest towers in a storm and every giant), and in rain, whose deck is
+// dark below however flat it is.
 float cumulusBigHere() {
-    return smoothstep(40.0, 240.0, cumulusTopHere);
+    return max(smoothstep(60.0, 400.0, cumulusTopHere), rainStrength);
 }
 
 // How much of the sky a cloud's base sees (lib/clouds/march.glsl, CLOUD_SKY_BELOW): under a small puff most of it, as
@@ -271,13 +272,20 @@ float cumulusSkyBelow() {
 #else
     float dark = 0.35;
 #endif
-    return mix(0.62, dark, cumulusBigHere());
+    return mix(0.8, dark, cumulusBigHere());
+}
+
+// How much of the cloud toward the sun dims a small cloud's base (CLOUD_TAU_BELOW): a small cloud is thin, and light
+// scattered round and through it reaches its underside, so its base is a lighter grey than a tall cloud's. 1 (as before
+// 2026-12-06) for a big one.
+float cumulusTauBelow() {
+    return mix(0.5, 1.0, cumulusBigHere());
 }
 
 // How much of the sunlight the sunlit ground sends back up to a cloud's base (CLOUD_GROUND_BOUNCE): a small cloud's
 // base is lit by more of the ground round it than a big one's, which shades its own ground.
 float cumulusGroundBounce() {
-    return mix(0.04, 0.015, cumulusBigHere());
+    return mix(0.08, 0.015, cumulusBigHere());
 }
 
 // The region of the noise volume a part of the sky reads, from the field's z: the sky is cut into bands at 8 levels

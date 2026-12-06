@@ -84,6 +84,7 @@ float cloudDepthToSun(float3 worldPos, float3 toSun)
 float3 cloudLightThrough(float3 viewDir, float3 worldPos, float density, float tau)
 {
     float v = cumulusHeightIn(worldPos);
+    tau *= lerp(cumulusTauBelow(), 1.0, v);
     float c = dot(viewDir, normalize(frame.shadowLightPosition));
     float energy = 0.0;
     for (int o = 0; o < 3; o++)

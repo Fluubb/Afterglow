@@ -37,6 +37,10 @@
 #ifndef CLOUD_GROUND_BOUNCE
 #define CLOUD_GROUND_BOUNCE 0.015
 #endif
+// CLOUD_TAU_BELOW: how much of its depth toward the sun dims a cloud's base (1 at the top, whatever it is).
+#ifndef CLOUD_TAU_BELOW
+#define CLOUD_TAU_BELOW 1.0
+#endif
 #ifndef CLOUD_STYLE_SIGMA
 #define CLOUD_STYLE_SIGMA 0.12
 #endif
@@ -125,6 +129,7 @@ float cloudDepthToSun(vec3 worldPos, vec3 toSun) {
 // this dense and tau deep (optical depth) from the sun.
 vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     float v = CLOUD_HEIGHT_IN(worldPos);
+    tau *= mix(CLOUD_TAU_BELOW, 1.0, v);
     float c = dot(viewDir, normalize(shadowLightPosition));
     // Light that has bounced inside the cloud: three ever weaker, ever wider rounds (an approximation of the light
     // scattered many times), each scattered mostly onward (silver edges toward the sun) and a little back.

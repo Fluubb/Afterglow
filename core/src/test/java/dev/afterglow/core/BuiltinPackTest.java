@@ -1152,7 +1152,7 @@ class BuiltinPackTest {
         assertFalse(medium.contains("cumulusMassToSun("), "no giants at Medium");
         assertTrue(medium.contains("cloudSkyLight() * mix(CLOUD_SKY_BELOW, 1.0, v)")
             && medium.contains("#define CLOUD_SKY_BELOW cumulusSkyBelow()"), "the sky light under the clouds");
-        assertTrue(functionBody(medium, "float cumulusSkyBelow(").contains("mix(0.62, dark, cumulusBigHere())")
+        assertTrue(functionBody(medium, "float cumulusSkyBelow(").contains("mix(0.8, dark, cumulusBigHere())")
             && functionBody(medium, "float cumulusSkyBelow(").contains("float dark = 0.35;"),
             "lighter under small clouds, never darker than before");
         for (String quality : java.util.List.of("3", "4")) {

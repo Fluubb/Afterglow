@@ -233,20 +233,26 @@ float cumulusHeightIn(float3 worldPos)
 // cumulus.glsl cumulusBigHere()
 float cumulusBigHere()
 {
-    return smoothstep(40.0, 240.0, cumulusTopHere);
+    return max(smoothstep(60.0, 400.0, cumulusTopHere), frame.rainStrength);
 }
 
 // cumulus.glsl cumulusSkyBelow()
 float cumulusSkyBelow()
 {
     float dark = cumulusGiants() ? lerp(0.35, 0.18, cumulusGiantHere) : 0.35;
-    return lerp(0.62, dark, cumulusBigHere());
+    return lerp(0.8, dark, cumulusBigHere());
+}
+
+// cumulus.glsl cumulusTauBelow()
+float cumulusTauBelow()
+{
+    return lerp(0.5, 1.0, cumulusBigHere());
 }
 
 // cumulus.glsl cumulusGroundBounce()
 float cumulusGroundBounce()
 {
-    return lerp(0.04, 0.015, cumulusBigHere());
+    return lerp(0.08, 0.015, cumulusBigHere());
 }
 
 // cumulus.glsl cumulusRegion()

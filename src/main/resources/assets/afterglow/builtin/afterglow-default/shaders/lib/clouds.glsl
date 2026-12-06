@@ -29,6 +29,7 @@
 #define CLOUD_HEIGHT_IN(p) cumulusHeightIn(p)
 #define CLOUD_SKY_BELOW cumulusSkyBelow()
 #define CLOUD_GROUND_BOUNCE cumulusGroundBounce()
+#define CLOUD_TAU_BELOW cumulusTauBelow()
 #define CLOUD_STYLE_SIGMA 0.3
 #define CLOUD_LIGHT_REACH 2.2
 #define CLOUD_NEAR_CLEAR

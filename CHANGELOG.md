@@ -53,7 +53,8 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
   Evening flattening and the cloud base follow a time jump over about a minute.
 - Afterglow Default's weather changes ease in and out instead of moving at an even pace, and take at least an hour and
   a half of game time (was one).
-- Small Cumulus in Afterglow Default have lighter, grey bases; big towers and giants keep the dark bases they had.
+- Small and middling Cumulus in Afterglow Default have lighter, grey bases; giants, the tallest towers and clouds in
+  rain keep the dark bases they had.
 
 ### Fixed
 - Anvils over Cumulus giants (High and Ultra) are flat on top with a ragged underside, as real ones are, and fade

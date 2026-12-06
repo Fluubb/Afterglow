@@ -575,12 +575,15 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     `giantFlanksAreCrisp` (0.423 / 0.266, was 0.532 / 0.350); the fill band at 0.5 widened to 30–42 % for it. Unexplained:
     fine horizontal stripes on the wall in `giant-near-base-fog0`, before and after. Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
-- **Cumulus bases** (`cumulusSkyBelow`, `cumulusGroundBounce` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`;
-  `CLOUD_SKY_BELOW`/`CLOUD_GROUND_BOUNCE` in `march.glsl`, Blocky keeps 0.35 / 0.015): how much sky and ground bounce
-  a base sees follows the cloud's local top (`cumulusTopHere`, set in `cumulusHeightIn`): a puff (top ≤ 40 blocks) 0.62
-  and 0.04, a cloud 240 blocks deep or more 0.35 (0.18 under a giant) and 0.015 as before 2026-12-06, so no base is
-  darker than it was. Run on a software Vulkan device in a test: GLSL against Slang on llvmpipe in every march case
-  (`CloudMarchDeviceTest`, 2026-12-06, passing). Values untuned guesses; not looked at, not seen in the game or on a GPU.
+- **Cumulus bases** (`cumulusSkyBelow`, `cumulusGroundBounce`, `cumulusTauBelow` in `lib/clouds/cumulus.glsl`, copied
+  in `cumulus.slang`; `CLOUD_SKY_BELOW`/`CLOUD_GROUND_BOUNCE`/`CLOUD_TAU_BELOW` in `march.glsl`, Blocky keeps 0.35 / 0.015
+  / 1): the light under a cloud follows its local top (`cumulusTopHere`, set in `cumulusHeightIn`), `cumulusBigHere` =
+  smoothstep(60, 400) of it, 1 in rain. A puff's base sees 0.8 of the sky (was 0.35), 0.08 ground bounce (was 0.015) and
+  half its depth toward the sun (scaled toward 1 up the cloud); a cloud 400 blocks deep, a giant or any cloud in rain
+  keeps the values from before 2026-12-06, so no base is darker than it was. Run on a software Vulkan device in a
+  test: GLSL against Slang on llvmpipe in every march case (`CloudMarchDeviceTest`, passing). Looked at in
+  `rendersViews` pack pictures on llvmpipe against the code before: `puffs-ground` bases grey instead of navy,
+  `rain-fair` unchanged. Values untuned guesses; not seen in the game or on a GPU.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only
   as a part of the giants' total weight (`cumulusCellGiant`: a cell's tower amount × its size past 1.5–3, read with
