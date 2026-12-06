@@ -579,7 +579,8 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   `CLOUD_SKY_BELOW`/`CLOUD_GROUND_BOUNCE` in `march.glsl`, Blocky keeps 0.35 / 0.015): how much sky and ground bounce
   a base sees follows the cloud's local top (`cumulusTopHere`, set in `cumulusHeightIn`): a puff (top ≤ 40 blocks) 0.62
   and 0.04, a cloud 240 blocks deep or more 0.35 (0.18 under a giant) and 0.015 as before 2026-12-06, so no base is
-  darker than it was. Values untuned guesses; not seen in the game or on a GPU.
+  darker than it was. Run on a software Vulkan device in a test: GLSL against Slang on llvmpipe in every march case
+  (`CloudMarchDeviceTest`, 2026-12-06, passing). Values untuned guesses; not looked at, not seen in the game or on a GPU.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only
   as a part of the giants' total weight (`cumulusCellGiant`: a cell's tower amount × its size past 1.5–3, read with
