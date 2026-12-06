@@ -41,6 +41,8 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 - Safe start: after the game closes unexpectedly twice in a row while loading a shader pack, the next start runs with
   shaders off and says so in chat.
 - The interface text can be translated (`assets/afterglow/lang/en_us.json`). Pack failure reasons are still English.
+- A new logo: the glowing block. Afterglow Default shows it in the pack list, and Mod Menu and Sodium's options
+  show it as Afterglow's icon.
 
 ### Fixed
 - Anvils over Cumulus giants (High and Ultra) are flat on top with a ragged underside, as real ones are, and fade

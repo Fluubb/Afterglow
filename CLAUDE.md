@@ -32,6 +32,9 @@ Vulkan device — they exist on Vulkan only (on OpenGL their lines are ignored w
   cloud passes. It depends on no game class, so `src/test/.../NativePassesDeviceTest` runs it on any Vulkan device.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` — design specs and implementation plans per slice.
   Start with `2026-10-10-afterglow-slice1-design.md`.
+- `branding/` — the logo at full size: `afterglow-logo.png` (transparent; README, and the source of the mod icon
+  `assets/afterglow/textures/gui/logo.png`, 128 px) and `afterglow-logo-white.jpg` (on a white ground, for framed
+  or tiled places; the source of the built-in pack's `pack.png`, 256 px).
 - `reports/` — written assessments (`Real clouds against Afterglow.md`: real clouds against the built-in pack's, with
   a prioritised list of improvements). `research_notes/` — the notes and view pictures behind them.
 - `launch.command` — macOS/zsh helper: downloads a known-good mod stack (Fabric API, Sodium 0.9.2, Iris 1.11.7,
