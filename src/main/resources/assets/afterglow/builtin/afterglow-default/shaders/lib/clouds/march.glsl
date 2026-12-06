@@ -29,6 +29,14 @@
 #ifndef CLOUD_HEIGHT_IN
 #define CLOUD_HEIGHT_IN(p) clamp(((p).y - cloudAltitude()) / cloudDepth(), 0.0, 1.0)
 #endif
+// CLOUD_SKY_BELOW: how much of the sky lights a cloud's base, against its top's 1 (after CLOUD_HEIGHT_IN, which may set
+// what it reads). CLOUD_GROUND_BOUNCE: how much of the sunlight the ground sends back up to it.
+#ifndef CLOUD_SKY_BELOW
+#define CLOUD_SKY_BELOW 0.35
+#endif
+#ifndef CLOUD_GROUND_BOUNCE
+#define CLOUD_GROUND_BOUNCE 0.015
+#endif
 #ifndef CLOUD_STYLE_SIGMA
 #define CLOUD_STYLE_SIGMA 0.12
 #endif
@@ -137,13 +145,10 @@ vec3 cloudLightThrough(vec3 viewDir, vec3 worldPos, float density, float tau) {
     return sun * energy * mix(1.0, powder, 0.6 * smoothstep(0.0, 0.6, tau)) * 0.9
         // The sky lights the tops more than the bases, and the underside of a giant least: so much cloud stands
         // round it that little of the sky is seen from there.
-#ifdef CUMULUS_DEEP_SHADE
-        + cloudSkyLight() * mix(mix(0.35, 0.18, cumulusGiantHere), 1.0, v) * (1.0 - 0.25 * rainStrength)
-#else
-        + cloudSkyLight() * mix(0.35, 1.0, v) * (1.0 - 0.25 * rainStrength)
-#endif
+        // (Cumulus: lighter under small clouds, darkest under a giant, cumulusSkyBelow.)
+        + cloudSkyLight() * mix(CLOUD_SKY_BELOW, 1.0, v) * (1.0 - 0.25 * rainStrength)
         // Light bounced up from the sunlit ground.
-        + sun * 0.015 * (1.0 - v)
+        + sun * CLOUD_GROUND_BOUNCE * (1.0 - v)
         // The afterglow burns on the bases.
 #ifdef CLOUD_AFTERGLOW_SHADED
         // The afterglow comes from the sun's side too: it reaches what faces it, not the heart of a big cloud.

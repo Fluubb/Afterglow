@@ -27,6 +27,8 @@
 #define CLOUD_DENSITY(p, detail, stepSize) cumulusDensity(p, detail, stepSize)
 #define CLOUD_LIGHT_DENSITY(p, detail, stepSize) cumulusLightDensity(p, detail, stepSize)
 #define CLOUD_HEIGHT_IN(p) cumulusHeightIn(p)
+#define CLOUD_SKY_BELOW cumulusSkyBelow()
+#define CLOUD_GROUND_BOUNCE cumulusGroundBounce()
 #define CLOUD_STYLE_SIGMA 0.3
 #define CLOUD_LIGHT_REACH 2.2
 #define CLOUD_NEAR_CLEAR

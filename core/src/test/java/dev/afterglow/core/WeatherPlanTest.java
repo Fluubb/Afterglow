@@ -415,7 +415,8 @@ class WeatherPlanTest {
 
     /** agHighCloud and agTwilight of a locked type at noon, with these options too. */
     static float[][] highOf(int type, String... options) throws Exception {
-        Map<String, String> o = new LinkedHashMap<>(Map.of("WEATHER_LOCK", String.valueOf(type), "WEATHER_VARIETY", "2"));
+        Map<String, String> o = new LinkedHashMap<>(Map.of("WEATHER_LOCK", String.valueOf(type), "WEATHER_VARIETY", "2",
+            "CLOUDS", "4"));
         for (int i = 0; i < options.length; i += 2) {
             o.put(options[i], options[i + 1]);
         }
@@ -439,10 +440,22 @@ class WeatherPlanTest {
                 assertTrue(high[6][1] > high[k][1], "grey sheet has the most veil, not " + k);
             }
         }
-        assertTrue(high[1][0] < 0.25f && high[1][1] == 0f, "clear: a few streaks, no veil");
+        assertTrue(high[1][0] < 0.125f && high[1][1] == 0f, "clear: a few streaks, no veil");
+        assertEquals(0.5f, high[3][0], 1e-6f, "high fluff: half the table's streaks");
+        assertEquals(0.5f, high[6][1], 1e-6f, "grey sheet: half the table's veil");
         assertEquals(0f, high[2][1], "fair: no veil");
-        assertTrue(high[7][1] > 0.4f && high[7][0] == 0f, "overcast: a veil, no streaks");
+        assertTrue(high[7][1] > 0.2f && high[7][0] == 0f, "overcast: a veil, no streaks");
         assertTrue(high[3][2] > 1000f, "the layer is far above the Cumulus: " + high[3][2]);
+    }
+
+    @Test
+    void blockyCloudsHaveNoHighCloud() throws Exception {
+        for (int k = 1; k <= 8; k++) {
+            float[] high = highOf(k, "CLOUDS", "3")[0];
+            assertEquals(0f, high[0]);
+            assertEquals(0f, high[1]);
+        }
+        assertTrue(highOf(3, "CLOUDS", "2")[0][0] > 0f, "Soft keeps it");
     }
 
     @Test
@@ -471,14 +484,26 @@ class WeatherPlanTest {
 
     @Test
     void theCloudBaseRisesThroughTheDayAndSinksInRain() throws Exception {
-        CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of("CLOUD_BASE_RISE", "1.0"), List.of());
-        assertEquals(-16f, baseAt(u, 0, 0f), 0.01f, "night");
-        assertEquals(16f, baseAt(u, 4500, 0f), 0.01f, "mid-morning");
-        assertEquals(48f, baseAt(u, 8000, 0f), 0.01f, "early afternoon");
-        assertEquals(48f, baseAt(u, 11000, 0f), 0.01f, "late afternoon");
-        assertEquals(16f, baseAt(u, 15000, 0f), 0.01f, "evening");
-        assertEquals(-16f, baseAt(u, 20000, 0f), 0.01f, "night again");
-        assertEquals(16f, baseAt(u, 8000, 1f), 0.01f, "rain lowers it");
+        // A new pack each time: the hour's part is eased in real time (a jump of the clock moves it over a minute).
+        java.util.function.Supplier<CustomUniforms> u = () -> {
+            try {
+                return UnderwaterStylesTest.uniforms(Map.of("CLOUD_BASE_RISE", "1.0"), List.of());
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+        assertEquals(-16f, baseAt(u.get(), 0, 0f), 0.01f, "night");
+        assertEquals(16f, baseAt(u.get(), 4500, 0f), 0.01f, "mid-morning");
+        assertEquals(48f, baseAt(u.get(), 8000, 0f), 0.01f, "early afternoon");
+        assertEquals(48f, baseAt(u.get(), 11000, 0f), 0.01f, "late afternoon");
+        assertEquals(16f, baseAt(u.get(), 15000, 0f), 0.01f, "evening");
+        assertEquals(-16f, baseAt(u.get(), 20000, 0f), 0.01f, "night again");
+        assertEquals(16f, baseAt(u.get(), 8000, 1f), 0.01f, "rain lowers it");
+        // And a jump of the clock from night to noon moves it smoothly, not in one frame.
+        CustomUniforms jump = u.get();
+        settled(jump, new Frame(0, 0f));
+        float first = UnderwaterStylesTest.read(jump, at(jump, 8000, 0f), "agCloudBase")[0];
+        assertTrue(first < -14f, "a frame after the jump: " + first);
     }
 
     @Test
@@ -566,7 +591,7 @@ class WeatherPlanTest {
     @Test
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
-        assertEquals(57, u.slots().size());
+        assertEquals(58, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 

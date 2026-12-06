@@ -131,9 +131,11 @@ void clusterDayArc(float ticks, out float nearAmount, out float farAmount, out f
 }
 
 // How far the evening has flattened the near clouds (0 by day, 1 from 13000 through the night, gone again by 23500, so
-// it is continuous across the day's turn): they spread and lose height as the air cools.
-float clusterEveningCollapse(float ticks) {
-    return smoothstep(11000.0, 13000.0, ticks) * (1.0 - smoothstep(22000.0, 23500.0, ticks));
+// it is continuous across the day's turn): they spread and lose height as the air cools. agEvening is that curve of
+// worldTime (smoothstep(11000.0, 13000.0, ...) up, smoothstep(22000.0, 23500.0, ...) down, in shaders.properties), eased
+// in real time so a jump of the clock flattens or lifts them over a minute or so, not in one frame.
+float clusterEveningCollapse() {
+    return agEvening;
 }
 
 // How many seconds until a point at rel from the player (xz, blocks), moving at velocity (blocks a second), comes
@@ -202,9 +204,11 @@ void clusterBirth(vec2 cell, float now, float salt, out float life, out vec4 kin
     // Tower Amount (agCumulus.y): the share of clusters that grow towers, a third of the near ones and half the far
     // ones; more of the far ones with Far Clouds.
     bool towers = clusterHash(cell, salt + 1.7) < agCumulus.y * mix(0.5 * agCloudMix.y, 0.33 * nearTowers, nearShare);
-    // Towers live eight to fifteen minutes, puffs four to eight.
+    // Towers live fifteen to forty minutes, puffs eight to twenty: a real fair-weather cumulus lives about five minutes
+    // to half an hour, twenty on average, and a cluster of them longer than any one cloud in it (see the realism
+    // design note). Before 2026-12-06 four to eight and eight to fifteen, which turned the sky over too often.
     float h = clusterHash(cell, salt + 3.1);
-    float lives = towers ? mix(480.0, 900.0, h) : mix(240.0, 480.0, h);
+    float lives = towers ? mix(900.0, 2400.0, h) : mix(480.0, 1200.0, h);
     float far_ = length(rel);
     // How big its towers grow. Near ones half as tall again as a plain tower. Beyond the near band they grow with
     // room: none of the massive ones within 500 blocks of the band, the hour's full size 2,500 beyond it, and on

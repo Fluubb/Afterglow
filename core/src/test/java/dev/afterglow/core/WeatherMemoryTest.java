@@ -113,7 +113,7 @@ class WeatherMemoryTest {
     void staysWithinTheUniformBudget() throws Exception {
         CustomUniforms u = UnderwaterStylesTest.uniforms(Map.of(), List.of());
         assertTrue(u.slots().containsKey("agAirMemory"));
-        assertEquals(57, u.slots().size());
+        assertEquals(58, u.slots().size());
         assertEquals(List.of(), u.warnings());
     }
 
@@ -131,10 +131,11 @@ class WeatherMemoryTest {
 
     @Test
     void rainClosesTheHighCloud() throws Exception {
-        Run run = new Run(memory(Map.of("WEATHER_LOCK", "3", "WEATHER_VARIETY", "2")), PLAINS, 6000).go(5, 1f, 0f, true);
+        Run run = new Run(memory(Map.of("WEATHER_LOCK", "3", "WEATHER_VARIETY", "2", "CLOUDS", "4")), PLAINS, 6000)
+            .go(5, 1f, 0f, true);
         float before = run.read("agHighCloud")[0];
         run.go(120, 1f, 1f, true);
-        assertTrue(before > 0.5f && run.read("agHighCloud")[0] < 0.2f * before,
+        assertTrue(before >= 0.5f && run.read("agHighCloud")[0] < 0.2f * before,
             run.read("agHighCloud")[0] + " against " + before);
     }
 

@@ -5,7 +5,8 @@
 // lib/reflect.glsl where clouds are drawn), so the clouds below are drawn over it. Not on the far edge's backdrop
 // (worldEdgeColor, lib/fog.glsl, read by nearly every program): the edge lies within a few degrees of the horizon,
 // where the layer has faded out. agHighCloud: x the
-// streaks, y the veil (0 to 1 each; 0 at Weather Variety off, with High Cloud off and in the game's rain), z the
+// streaks, y the veil (0 to 0.5 each, half the type's table; 0 at Weather Variety off, with High Cloud off, with Blocky
+// clouds and in the game's rain), z the
 // layer's height above the Cumulus altitude. Overworld only. No copy in the native passes: the Cumulus march draws over
 // it and follows its light through the sun's strength and the twilight (agSunStrength, agTwilight).
 #include "/lib/sky.glsl"
@@ -71,9 +72,9 @@ vec4 highCloud(vec3 viewDir) {
         * (1.0 - rainStrength);
     vec3 light = sun * (0.45 + 2.2 * scatterPhase(cosine, 0.7)) + skyAmbient() * 1.1;
     vec3 color = light * cover;
-    // The halo: a thin ring 22 degrees round the sun in a full veil, faintly red on its inside.
+    // The halo: a thin ring 22 degrees round the sun in the fullest veil (a grey sheet day's 0.5), faintly red on its inside.
     float ring = acos(clamp(cosine, -1.0, 1.0)) - 0.384;
-    float halo = exp(-ring * ring / 0.00012) * smoothstep(0.6, 1.0, agHighCloud.y) * cover;
+    float halo = exp(-ring * ring / 0.00012) * smoothstep(0.3, 0.5, agHighCloud.y) * cover;
     color += sun * mix(vec3(1.0), vec3(1.15, 0.95, 0.85), smoothstep(0.0, -0.012, ring)) * halo * 0.12;
     return vec4(color, cover);
 }

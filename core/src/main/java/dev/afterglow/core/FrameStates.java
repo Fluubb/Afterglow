@@ -72,7 +72,8 @@ public final class FrameStates {
             shadowMatrices.projection(), shadowMatrices.projectionInverse(),
             convention.depthScale(), convention.depthOffset(), convention.clipScale(), convention.clipOffset(),
             viewBob, viewBob.invert(new Matrix4f()), new Vector2f(jitterPixels), unjittered,
-            smoothWorldSeconds(previous == null ? null : previous.afterglowWorldSeconds(), in.dayTime(), in.frameTime()),
+            smoothWorldSeconds(previous == null ? null : previous.afterglowWorldSeconds(),
+                previous == null ? in.dayTime() : previous.worldDay() * 24000L + previous.worldTime(), in.dayTime(), in.frameTime()),
             in.game());
     }
 
@@ -84,22 +85,40 @@ public final class FrameStates {
     static final long WORLD_SECONDS_PERIOD = 100L * 24000L;
 
     /**
-     * The game's clock in seconds, smooth from frame to frame: it runs on with the frame time but stays within one tick
-     * after the clock's own reading, so it never runs ahead while the clock stands still (the daylight cycle off, the
-     * game paused) and jumps to it when a command sets the time. It repeats every hundred days.
+     * The clouds' clock in seconds: the game's clock, smooth from frame to frame. It runs on with the frame time but stays
+     * within a tick after the clock's own reading, so it never runs ahead while the clock stands still (the daylight
+     * cycle off, the game paused). When the clock jumps (a time command, a night slept through) it does not follow: it
+     * runs straight on and keeps the jump as a whole number of ticks behind or ahead of the clock from then on, so the
+     * clouds neither leap downwind nor are all born again at once (they change with the new hour as their lives run
+     * out). It repeats every hundred days. previousDayTime is the clock's reading that previous went with.
      */
-    public static double smoothWorldSeconds(Double previous, long dayTime, float frameSeconds) {
+    public static double smoothWorldSeconds(Double previous, long previousDayTime, long dayTime, float frameSeconds) {
         // Kept in double: late in the hundred days a float cannot add one frame of a fast screen.
+        double period = WORLD_SECONDS_PERIOD / 20.0;
         double tick = Math.floorMod(dayTime, WORLD_SECONDS_PERIOD) / 20.0;
         if (previous == null) {
             return tick;
         }
+        double previousTick = Math.floorMod(previousDayTime, WORLD_SECONDS_PERIOD) / 20.0;
+        // What earlier jumps left between the clouds' clock and the game's, in whole ticks; the rest (under a tick) is
+        // how far the clouds have run on within the current tick.
+        double carried = Math.floor((previous - previousTick) * 20.0 + 1e-3) / 20.0;
+        double base = tick + carried;
         double next = previous + frameSeconds;
-        // More than a second off the clock: the time was set. Go to it.
-        if (Math.abs(next - tick) > 1.0) {
-            return tick;
+        double off = next - base;
+        off -= period * Math.rint(off / period);
+        if (Math.abs(off) > 1.0) {
+            // The clock jumped: run straight on.
+            return wrap(next, period);
         }
-        return Math.clamp(next, tick, tick + 0.05);
+        return wrap(base + Math.clamp(off, 0.0, TICK_LEAD), period);
+    }
+
+    /** How far within a tick the clouds' clock may run ahead of the game's: just short of a tick (0.05 s). */
+    static final double TICK_LEAD = 0.0499;
+
+    private static double wrap(double seconds, double period) {
+        return seconds - period * Math.floor(seconds / period);
     }
 
     static float ease(float previous, float target, float dt, float up, float down) {

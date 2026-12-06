@@ -238,6 +238,9 @@ float cumulusCappedTop(float top, float giant) {
 float cumulusGiantHere = 0.0;
 #endif
 
+// The local top (blocks above the base) at the point cumulusHeightIn last read, for the light under it.
+float cumulusTopHere = 0.0;
+
 // How far up its own cloud a point is: 0 at the base, 1 at the local top.
 float cumulusHeightIn(vec3 worldPos) {
     vec4 cluster = clusterAt(worldPos.xz, cumulusField(worldPos.xz));
@@ -249,7 +252,32 @@ float cumulusHeightIn(vec3 worldPos) {
     // The top the body is drawn to (cumulusBody), so a capped giant's head reads 1.
     top = cumulusCappedTop(top, cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster)));
 #endif
+    cumulusTopHere = top;
     return clamp((worldPos.y - cloudAltitude()) / top, 0.0, 1.0);
+}
+
+// How big the cloud at the point cumulusHeightIn last read is, for the light under it: 0 a puff (a top of 40 blocks or
+// less), 1 a cloud 240 blocks deep or more (a full tower and every giant).
+float cumulusBigHere() {
+    return smoothstep(40.0, 240.0, cumulusTopHere);
+}
+
+// How much of the sky a cloud's base sees (lib/clouds/march.glsl, CLOUD_SKY_BELOW): under a small puff most of it, as
+// little cloud stands round it, so its base is a light grey; under a big cloud 0.35, and under a giant 0.18, as
+// before 2026-12-06 (no base is darker than it was then).
+float cumulusSkyBelow() {
+#ifdef CUMULUS_DEEP_SHADE
+    float dark = mix(0.35, 0.18, cumulusGiantHere);
+#else
+    float dark = 0.35;
+#endif
+    return mix(0.62, dark, cumulusBigHere());
+}
+
+// How much of the sunlight the sunlit ground sends back up to a cloud's base (CLOUD_GROUND_BOUNCE): a small cloud's
+// base is lit by more of the ground round it than a big one's, which shades its own ground.
+float cumulusGroundBounce() {
+    return mix(0.04, 0.015, cumulusBigHere());
 }
 
 // The region of the noise volume a part of the sky reads, from the field's z: the sky is cut into bands at 8 levels

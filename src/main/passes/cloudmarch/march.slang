@@ -94,11 +94,9 @@ float3 cloudLightThrough(float3 viewDir, float3 worldPos, float density, float t
     }
     float powder = 1.0 - exp(-2.0 * density * 6.0);
     float3 sun = cloudSunLightAt(max(worldPos.y - cloudAltitude(), 0.0)) * (1.0 - 0.7 * frame.rainStrength);
-    // CUMULUS_DEEP_SHADE: the underside of a giant sees least of the sky.
-    float skyBelow = cumulusGiants() ? lerp(0.35, 0.18, cumulusGiantHere) : 0.35;
     return sun * energy * lerp(1.0, powder, 0.6 * smoothstep(0.0, 0.6, tau)) * 0.9
-        + cloudSkyLight() * lerp(skyBelow, 1.0, v) * (1.0 - 0.25 * frame.rainStrength)
-        + sun * 0.015 * (1.0 - v)
+        + cloudSkyLight() * lerp(cumulusSkyBelow(), 1.0, v) * (1.0 - 0.25 * frame.rainStrength)
+        + sun * cumulusGroundBounce() * (1.0 - v)
         + cloudAfterglow(viewDir) * (1.0 - v) * (1.0 - v) * 1.2 * (exp(-tau * 0.6) + 0.12)
         + cloudLightning(worldPos)
         ;

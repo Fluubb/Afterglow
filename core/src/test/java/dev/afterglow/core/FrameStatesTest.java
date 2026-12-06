@@ -275,24 +275,45 @@ class FrameStatesTest {
 
     @Test
     void worldSecondsRunSmoothlyWithinATick() {
-        assertEquals(300.016f, FrameStates.smoothWorldSeconds(300.0, 6000L, 0.016f), 1e-4f);
+        assertEquals(300.016f, FrameStates.smoothWorldSeconds(300.0, 6000L, 6000L, 0.016f), 1e-4f);
+        // The clock moves on a tick: still smooth.
+        assertEquals(300.056f, FrameStates.smoothWorldSeconds(300.04, 6000L, 6001L, 0.016f), 1e-4f);
     }
 
     @Test
     void worldSecondsHoldWhenTheClockStops() {
         // doDaylightCycle off: the tick never moves, so the clouds stay at most one tick ahead and then hold.
-        assertEquals(300.05f, FrameStates.smoothWorldSeconds(300.04, 6000L, 0.016f), 1e-4f);
+        double t = 300.04;
+        for (int i = 0; i < 100; i++) {
+            t = FrameStates.smoothWorldSeconds(t, 6000L, 6000L, 0.016f);
+        }
+        assertEquals(300.05, t, 2e-3);
     }
 
     @Test
-    void worldSecondsJumpWithATimeCommand() {
-        assertEquals(900.0f, FrameStates.smoothWorldSeconds(300.0, 18000L, 0.016f), 1e-4f);
-        assertEquals(150.0f, FrameStates.smoothWorldSeconds(300.0, 3000L, 0.016f), 1e-4f);
+    void worldSecondsRunStraightOnThroughATimeCommand() {
+        // From noon to dusk and back to dawn: the clouds' clock does not jump.
+        double t = FrameStates.smoothWorldSeconds(300.0, 6000L, 18000L, 0.016f);
+        assertEquals(300.016, t, 1e-4);
+        // And from then on it keeps pace with the clock, the jump carried.
+        double u = FrameStates.smoothWorldSeconds(t, 18000L, 18001L, 0.05f);
+        assertEquals(300.066, u, 1e-3);
+        for (int i = 0; i < 100; i++) {
+            u = FrameStates.smoothWorldSeconds(u, 18001L, 18001L, 0.016f);
+        }
+        assertTrue(u < 300.11, "holds while the clock stands: " + u);
+        double back = FrameStates.smoothWorldSeconds(u, 18001L, 0L, 0.016f);
+        assertEquals(u + 0.016, back, 1e-4);
     }
 
     @Test
     void worldSecondsRepeatEveryHundredDays() {
-        assertEquals(300.0f, FrameStates.smoothWorldSeconds(null, 100L * 24000L + 6000L, 0.016f), 1e-4f);
+        assertEquals(300.0f, FrameStates.smoothWorldSeconds(null, 0L, 100L * 24000L + 6000L, 0.016f), 1e-4f);
+        // Running over the end of the hundred days: round to the start, not a jump carried.
+        long last = 100L * 24000L - 1;
+        double t = FrameStates.smoothWorldSeconds(last / 20.0 + 0.04, last, last + 1, 0.016f);
+        assertEquals(0.006, t, 1e-4);
+        assertEquals(0.056, FrameStates.smoothWorldSeconds(t, last + 1, last + 2, 0.05f), 1e-3);
     }
 
     @Test
@@ -300,8 +321,14 @@ class FrameStatesTest {
         // Day 99 of the hundred: past 100 000 seconds, where a float can no longer add a 240 Hz frame.
         double start = 99 * 1200.0 + 300.0;
         long dayTime = 99L * 24000L + 6000L;
-        double t = FrameStates.smoothWorldSeconds(start, dayTime, 0.004f);
+        double t = FrameStates.smoothWorldSeconds(start, dayTime, dayTime, 0.004f);
         assertEquals(start + 0.004, t, 1e-6);
-        assertEquals(start + 0.008, FrameStates.smoothWorldSeconds(t, dayTime, 0.004f), 1e-6);
+        assertEquals(start + 0.008, FrameStates.smoothWorldSeconds(t, dayTime, dayTime, 0.004f), 1e-6);
+    }
+
+    @Test
+    void computeCarriesTheCloudsThroughATimeCommand() {
+        FrameState first = FrameStates.compute(inputs(new Vector3f(1, 64, 3), 7), null, new org.joml.Vector2f());
+        assertEquals(first.worldDay() * 1200.0 + first.worldTime() / 20.0, first.afterglowWorldSeconds(), 1e-6);
     }
 }

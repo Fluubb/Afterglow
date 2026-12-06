@@ -95,6 +95,8 @@ uniform vec4 agAirMemory;
 uniform vec4 agClouds;
 // Blocks the Cumulus base sits above (or below) the layer, by the time of day, the biome's air and the rain.
 uniform float agCloudBase;
+// How far the evening has flattened the near Cumulus (shaders.properties; 0 by day, 1 by night).
+uniform float agEvening;
 uniform vec3 agCloudTint;
 uniform vec4 agCumulus;
 // How much Cumulus frays into wisps (Wisps), in x.

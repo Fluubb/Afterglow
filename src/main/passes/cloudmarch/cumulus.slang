@@ -210,6 +210,9 @@ float cumulusCappedTop(float top, float giant)
 // cumulus.glsl cumulusGiantHere (CUMULUS_DEEP_SHADE)
 static float cumulusGiantHere = 0.0;
 
+// cumulus.glsl cumulusTopHere
+static float cumulusTopHere = 0.0;
+
 // cumulus.glsl cumulusHeightIn()
 float cumulusHeightIn(float3 worldPos)
 {
@@ -223,7 +226,27 @@ float cumulusHeightIn(float3 worldPos)
     {
         top = cumulusCappedTop(top, cumulusTowers(cluster) * smoothstep(1.5, 3.0, cumulusSize(cluster)));
     }
+    cumulusTopHere = top;
     return clamp((worldPos.y - cloudAltitude()) / top, 0.0, 1.0);
+}
+
+// cumulus.glsl cumulusBigHere()
+float cumulusBigHere()
+{
+    return smoothstep(40.0, 240.0, cumulusTopHere);
+}
+
+// cumulus.glsl cumulusSkyBelow()
+float cumulusSkyBelow()
+{
+    float dark = cumulusGiants() ? lerp(0.35, 0.18, cumulusGiantHere) : 0.35;
+    return lerp(0.62, dark, cumulusBigHere());
+}
+
+// cumulus.glsl cumulusGroundBounce()
+float cumulusGroundBounce()
+{
+    return lerp(0.04, 0.015, cumulusBigHere());
 }
 
 // cumulus.glsl cumulusRegion()

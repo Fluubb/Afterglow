@@ -27,8 +27,10 @@ float cloudAltitude() {
 #endif
 }
 
-// Seconds of game time, so the clouds move with the game's clock: smoothly from frame to frame, standing still when
-// the clock does and jumping with it when the time is set. It repeats every hundred days, when they jump once.
+// Seconds of game time, so the clouds move with the game's clock: smoothly from frame to frame and standing still when
+// the clock does. When the time is set it runs straight on (FrameStates.smoothWorldSeconds), so the clouds neither leap
+// nor are all born again; they change with the new hour as their lives run out. It repeats every hundred days, when
+// they jump once.
 float cloudTime() {
     return afterglowWorldSeconds;
 }

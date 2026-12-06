@@ -499,9 +499,12 @@ class BuiltinPackTest {
         assertTrue(arc.contains("vec4(0.1, 0.5, 0.5, 3.0)"), "no thermals at dawn");
         assertTrue(arc.contains("2000.0"), "the morning's clouds start two game hours after sunrise");
         assertTrue(functionBody(keeper, "void main(").contains("clusterEveningCollapse("), "applied to the living clusters");
-        String collapse = functionBody(keeper, "float clusterEveningCollapse(");
-        assertTrue(collapse.contains("smoothstep(11000.0, 13000.0") && collapse.contains("smoothstep(22000.0, 23500.0"),
-            "up by dusk, gone again before dawn, so 0 at the wrap");
+        assertTrue(functionBody(keeper, "float clusterEveningCollapse(").contains("agEvening"), "eased in shaders.properties");
+        String evening = properties().lines().filter(l -> l.startsWith("uniform.float.agEvening=")).findFirst().orElseThrow();
+        assertTrue(evening.contains("smooth(") && evening.contains("wxDusk") && evening.contains("wxPreDawn"),
+            "up by dusk, gone again before dawn, so 0 at the wrap; eased against jumps of the clock");
+        assertTrue(properties().contains("variable.float.wxDusk=clamp((worldTime - 11000.0) / 2000.0")
+            && properties().contains("variable.float.wxPreDawn=clamp((worldTime - 22000.0) / 1500.0"), evening);
     }
 
     @Test
@@ -1147,13 +1150,17 @@ class BuiltinPackTest {
     void deepShadeComesOnlyWithGiants() throws Exception {
         String medium = cumulusMarchSource(Map.of("CLOUD_QUALITY", "2"));
         assertFalse(medium.contains("cumulusMassToSun("), "no giants at Medium");
-        assertTrue(medium.contains("cloudSkyLight() * mix(0.35, 1.0, v)"), "today's sky light under the clouds");
+        assertTrue(medium.contains("cloudSkyLight() * mix(CLOUD_SKY_BELOW, 1.0, v)")
+            && medium.contains("#define CLOUD_SKY_BELOW cumulusSkyBelow()"), "the sky light under the clouds");
+        assertTrue(functionBody(medium, "float cumulusSkyBelow(").contains("mix(0.62, dark, cumulusBigHere())")
+            && functionBody(medium, "float cumulusSkyBelow(").contains("float dark = 0.35;"),
+            "lighter under small clouds, never darker than before");
         for (String quality : java.util.List.of("3", "4")) {
             String march = cumulusMarchSource(Map.of("CLOUD_QUALITY", quality));
             assertTrue(functionBody(march, "float cloudDepthToSun(")
                 .contains("cumulusMassToSun(worldPos, toSun, last) * CLOUD_LIGHT_FAR_WEIGHT * 0.5"),
                 "a bank shades the bank behind it at Cloud Quality " + quality);
-            assertTrue(functionBody(march, "vec3 cloudLightThrough(").contains("mix(mix(0.35, 0.18, "),
+            assertTrue(functionBody(march, "float cumulusSkyBelow(").contains("mix(0.35, 0.18, cumulusGiantHere)"),
                 "a giant is darker below at Cloud Quality " + quality);
         }
         assertFalse(deferred2Source(Map.of("CLOUDS", "3")).contains("cumulusMassToSun("), "Blocky is lit as before");

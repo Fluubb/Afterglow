@@ -14,9 +14,9 @@ layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 const ivec3 workGroups = ivec3(8, 8, 1);
 
 #ifdef CLOUD_CLUSTERS
-// How long an empty cell waits before it tries a birth again, in seconds.
+// How long an empty cell waits before it tries a birth again, in seconds: two to five minutes.
 float clusterWait(vec2 cell, float now) {
-    return 60.0 + 120.0 * clusterHash(cell, now + 7.9);
+    return 120.0 + 180.0 * clusterHash(cell, now + 7.9);
 }
 
 void main() {
@@ -57,7 +57,7 @@ void main() {
         drawn = vec4(kind.r, kind.g * grown.x, kind.r * kind.b, kind.a * grown.y);
         // In the evening the near clouds that are not giants flatten and spread (Cloud Day Cycle).
         float near = clusterNearShare(length(clusterCentre(cell) - cameraPosition.xz));
-        float c = clusterEveningCollapse(float(worldTime)) * agCloudMix.z * near * step(kind.b, 1.5);
+        float c = clusterEveningCollapse() * agCloudMix.z * near * step(kind.b, 1.5);
         drawn.a *= mix(1.0, 0.6, c);
         drawn.g = min(drawn.g + 0.08 * c * grown.x, 1.0);
     }

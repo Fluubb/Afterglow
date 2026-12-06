@@ -224,6 +224,15 @@ Unattended screenshots:
   the camera, each with a birth and a life) in `cloud_cluster_img` / `_kind_img` and writes `cloud_cluster_now_img`,
   which the cloud march and the GLSL clouds read. Only with images and the shadow pass (it runs after the shadow
   pass); unit-tested only.
+- Cluster lives (since 2026-12-06): puffs 480–1200 s, towers 900–2400 s (giants up to twice), an empty cell waits
+  120–300 s; were 240–480, 480–900 and 60–180 (real fair-weather cumulus live about 5–30 min). `afterglowWorldSeconds`
+  (the clouds' clock, `FrameStates.smoothWorldSeconds`) runs straight on through a time command or a night slept and
+  carries the jump in whole ticks, so the keeper no longer reseeds every cell and the clouds do not leap downwind; the
+  new hour's rules reach the sky through births as lives end. The evening flattening reads `agEvening` and the cloud
+  base's hour part is `smooth`ed (ids 243, 244, 15 s), so a jump moves them over about a minute. Not eased: the day's
+  weather (coverage, towers…) still snaps when a jump changes which day's weather is shown, because easing the
+  camera's values in real time put them out of step with the front's (`coverageNeverGoesNegative`,
+  `theFarSkyNeverPops`). Unit tests only (`FrameStatesTest`, `WeatherPlanTest`); not seen in the game.
 - `setup.csh` (+ `setup1..99`) runs once after load; again on resize only if the pack has a screen-relative image
   (images are recreated empty then — Iris runs them once only).
 - Compute: `shadowcomp*.csh` after shadow pass (then Afterglow's own `SHADOW`-stage native passes), `begin*.csh` at frame start, `deferredN_a..z.csh` /
@@ -310,8 +319,10 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   1–8 = Weather Lock's values (clear, fair, high fluff, hazy, building, grey sheet, overcast, unsettled). A day's type is
   a pure function of the hashes (`frac(sin(d·91.345 + seed·17.17 + salt)·47453.5453)`) of that day and the three before:
   a weighted roll, then yesterday's roll may hold (spell) or, after a grey day, a fresh day; every third day differs
-  from the day before (runs ≤ 3). Each day's change arrives at its own tick (05:00–14:00) and takes 1–4 h / Weather
-  Speed; `wxR` is the day whose change began last, so there is no fixed switch hour.
+  from the day before (runs ≤ 3). Each day's change arrives at its own tick (05:00–14:00) and takes 1.5–4 h / Weather
+  Speed (1–4 h before 2026-12-06), eased by smootherstep (`wxB`; was smoothstep: a steeper middle, so the shortest
+  change grew to keep `theBlendIsContinuous`'s step limit); `wxR` is the day whose change began last, so there is no
+  fixed switch hour.
 - The types' table scales Cloud Coverage, Tower Amount, Near/Far Clouds, Wisps, Fog Density, Dawn Mist and Haze
   Clearing inside the uniforms that already carry them (`agAirMix.y`, `agCumulus.y`, `agCloudMix.xy`, `agWisps.x`,
   `agFogDensity`, `agTwilight2.xz`), and Cloud Puffiness (`agWisps.y`, by `wxPuff`), so the native cloud march
@@ -340,7 +351,9 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
   `highCloud(viewDir)`, streaks combed along Wind Direction and an even veil on a flat layer 2400 blocks above the
   Cumulus altitude (`agHighCloud`: streaks, veil, height; 55 of 64 slots), laid over the sky in `gbuffers_skybasic`
   and the reflected sky (`lib/reflect.glsl`, where clouds are drawn); not on the far edge's backdrop (it lies where the
-  layer has faded). Lit by the sun at that height (it keeps its light a little after sunset), with a faint 22° halo
+  layer has faded). Since 2026-12-06 none with Blocky clouds (`wxLayers`, CLOUDS 3) and half the type table elsewhere
+  (`wxHighAmount` 0.5; agHighCloud.xy at most 0.5, the halo from a veil of 0.3–0.5), each type's amount eased over 15 s
+  (`smooth` 240, 241). Unit tests only (`blockyCloudsHaveNoHighCloud`, `highCloudFollowsTheType`). Lit by the sun at that height (it keeps its light a little after sunset), with a faint 22° halo
   under a full veil. Each type's amounts (`wxStreakT`, `wxVeilT`) × cloud variety × High Cloud (`WEATHER_LAYERS`,
   mood) × (1 − the rain's closing). Sunsets: `agTwilight.zw` × (1 + (0.6·streaks − 0.4·deck)·variety). `noisetex` is
   declared once (`NOISETEX_DECLARED`). No Slang change: the march draws over the layer. Seen in the offline preview only.
@@ -562,6 +575,11 @@ Spec `docs/superpowers/specs/2026-11-27-afterglow-dynamic-weather-design.md`, pl
     `giantFlanksAreCrisp` (0.423 / 0.266, was 0.532 / 0.350); the fill band at 0.5 widened to 30–42 % for it. Unexplained:
     fine horizontal stripes on the wall in `giant-near-base-fog0`, before and after. Not seen in the game
     or on a GPU; GPU cost not measured; values tuned to the test's targets only.
+- **Cumulus bases** (`cumulusSkyBelow`, `cumulusGroundBounce` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`;
+  `CLOUD_SKY_BELOW`/`CLOUD_GROUND_BOUNCE` in `march.glsl`, Blocky keeps 0.35 / 0.015): how much sky and ground bounce
+  a base sees follows the cloud's local top (`cumulusTopHere`, set in `cumulusHeightIn`): a puff (top ≤ 40 blocks) 0.62
+  and 0.04, a cloud 240 blocks deep or more 0.35 (0.18 under a giant) and 0.015 as before 2026-12-06, so no base is
+  darker than it was. Values untuned guesses; not seen in the game or on a GPU.
 - **Cumulus shelves** (`cumulusShelfAt` in `lib/clouds/cumulus.glsl`, copied in `cumulus.slang`): a giant's shelves are
   shared out over the 2x2 cluster cells round the point by their bilinear weights, and each cell's share now counts only
   as a part of the giants' total weight (`cumulusCellGiant`: a cell's tower amount × its size past 1.5–3, read with

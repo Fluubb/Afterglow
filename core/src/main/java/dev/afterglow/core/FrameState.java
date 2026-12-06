@@ -16,8 +16,8 @@ import org.joml.Vector3fc;
  * frameTimeSmooth are custom uniforms of Complementary Reimagined, provided by name (see FrameStates).
  * game is what the mod read about the player and the place they are in.
  * afterglowJitter is TAAU's offset this frame in render pixels; gbufferProjection includes it and
- * afterglowUnjitteredProjection does not. afterglowWorldSeconds is the game's clock in seconds, smooth from frame
- * to frame (see FrameStates.smoothWorldSeconds).
+ * afterglowUnjitteredProjection does not. afterglowWorldSeconds is the clouds' clock in seconds, the game's clock smooth from frame
+ * to frame that runs straight on through a time command (see FrameStates.smoothWorldSeconds).
  */
 public record FrameState(
     float viewWidth, float viewHeight, float aspectRatio, float near, float far,

@@ -44,6 +44,17 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 - A new logo: the glowing block. Afterglow Default shows it in the pack list, and Mod Menu and Sodium's options
   show it as Afterglow's icon.
 
+### Changed
+- Afterglow Default: Blocky clouds no longer have high cirrus streaks and veils above them, only the blocks. In the
+  other styles the high cloud is about half as strong as before.
+- Afterglow Default's Cumulus change more slowly: each cloud lives about twice as long (puffs 8–20 minutes, towers
+  15–40), so the sky no longer turns over every few minutes. Setting the time (or sleeping) no longer makes every
+  cloud vanish and reappear at once: the clouds stay, and the new hour's clouds come in as the old ones fade.
+  Evening flattening and the cloud base follow a time jump over about a minute.
+- Afterglow Default's weather changes ease in and out instead of moving at an even pace, and take at least an hour and
+  a half of game time (was one).
+- Small Cumulus in Afterglow Default have lighter, grey bases; big towers and giants keep the dark bases they had.
+
 ### Fixed
 - Anvils over Cumulus giants (High and Ultra) are flat on top with a ragged underside, as real ones are, and fade
   out at their edges instead of ending in sheer, box-like sides.
