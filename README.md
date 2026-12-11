@@ -86,7 +86,7 @@ Patches are stored in `config/afterglow/patches/<pack>/`.
 The built-in pack is chosen on a new install and takes over if your chosen pack fails to load (Vulkan only).
 
 - **Quality** page: presets from Potato to Ultra, plus shadows, reflections, bloom, clouds, ambient occlusion,
-  light shafts and render scale (with built-in temporal upscaling on the lower presets).
+  light shafts and render scale (full resolution in every preset; lower it yourself for built-in temporal upscaling).
 - **Look** page: colours, fog and light. These apply instantly while you drag a slider.
 - **Colour Grading**: looks (Natural, Vivid, Warm Film, Cool, Faded, Moody, Black and White), tone curves (Soft,
   Filmic ACES, Neutral, Punchy AgX, True Colour), white balance, contrast, saturation, lift/gamma/gain, split toning.

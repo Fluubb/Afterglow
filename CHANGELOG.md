@@ -5,6 +5,10 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 
 ## [Unreleased]
 
+### Changed
+- Afterglow Default renders at full resolution in every preset: Potato, Low and Medium keep Render Scale at 1.0
+  (they used 0.5, 0.67 and 0.75). It can still be lowered by hand.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
