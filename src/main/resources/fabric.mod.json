@@ -4,14 +4,32 @@
   "version": "${version}",
   "name": "Afterglow",
   "description": "Runs legacy shader packs on Minecraft's Vulkan renderer.",
+  "authors": [
+    "Matisse Clarkson"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Fluubb/Afterglow",
+    "sources": "https://github.com/Fluubb/Afterglow",
+    "issues": "https://github.com/Fluubb/Afterglow/issues"
+  },
+  "license": "MIT",
   "icon": "assets/afterglow/textures/gui/logo.png",
   "environment": "client",
   "entrypoints": {
-    "client": ["dev.afterglow.mod.AfterglowMod"],
-    "sodium:config_api_user": ["dev.afterglow.mod.sodium.SodiumOptionsPage"],
-    "modmenu": ["dev.afterglow.mod.compat.ModMenuEntry"]
+    "client": [
+      "dev.afterglow.mod.AfterglowMod"
+    ],
+    "sodium:config_api_user": [
+      "dev.afterglow.mod.sodium.SodiumOptionsPage"
+    ],
+    "modmenu": [
+      "dev.afterglow.mod.compat.ModMenuEntry"
+    ]
   },
-  "mixins": ["afterglow.mixins.json", "afterglow.sodium.mixins.json"],
+  "mixins": [
+    "afterglow.mixins.json",
+    "afterglow.sodium.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.19.5",
     "minecraft": "~26.3",

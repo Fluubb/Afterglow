@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build and test with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"` in every shell.
+- Build and test with `export JAVA_HOME="/path/to/jdk-26"` in every shell.
 - Work on branch `slice8-water`, in this checkout. Never commit anything under `run/`.
 - Write files that contain backslashes with the Write/Edit tools, never through a shell heredoc.
 - Commit messages end with the two attribution lines used in the repo's history.

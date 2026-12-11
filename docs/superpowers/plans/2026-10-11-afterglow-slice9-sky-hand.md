@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build and test with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"` in every shell.
+- Build and test with `export JAVA_HOME="/path/to/jdk-26"` in every shell.
 - Work on branch `slice9-sky-hand`, in this checkout. Never commit anything under `run/`.
 - Write files that contain backslashes with the Write/Edit tools, never through a shell heredoc.
 - Commit messages end with the two attribution lines used in the repo's history.
@@ -52,7 +52,7 @@
 - [ ] **Step 4: Run and read.** With no pack (`ENABLED=false`), on Vulkan then OpenGL, at midday and after `/time set midnight` typed by hand or left for Task 2's option:
 
 ```bash
-export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"
+export JAVA_HOME="/path/to/jdk-26"
 ENABLED=false bash .superpowers/sdd/shot.sh s9-probe-vk vulkan afterglow-test "" 10 "-Dafterglow.probe=true"
 ENABLED=false bash .superpowers/sdd/shot.sh s9-probe-gl opengl afterglow-test "" 10 "-Dafterglow.probe=true"
 ```
@@ -104,7 +104,7 @@ Check the two game method names with `javap` (`net.minecraft.client.Options`, `n
 - [ ] **Step 2: Build and try.**
 
 ```bash
-export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"
+export JAVA_HOME="/path/to/jdk-26"
 ./gradlew build --console=plain
 bash .superpowers/sdd/shot.sh s9-player-front vulkan ComplementaryReimagined_r5.9.3.zip "" 12 "-Dafterglow.screenshotCamera=front -Dafterglow.screenshotCompare=true"
 ```

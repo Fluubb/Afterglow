@@ -6,7 +6,7 @@
 
 **Architecture:** S2.1 measures Afterglow's own per-frame work with GPU timer marks and removes what Potato does not need, starting with mipmap chains the built-in pack asks for in every program. S2.2 swaps the game's main render target for a scaled `TextureTarget` from the start of `GameRenderer.renderLevel` until Afterglow's `final` has written the real window target; `PassRunner` distinguishes the level target (scaled) from the window target. A pack asks for scale with `afterglow.pass.taau.scale` (read by a new core `NativePasses`).
 
-**Tech Stack:** Java 25 bytecode via JDK 26 (`export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`), Fabric + Mixin + MixinExtras, Minecraft 26.3 Vulkan backend, JUnit 5, GLSL 120 (OptiFine dialect).
+**Tech Stack:** Java 25 bytecode via JDK 26 (`export JAVA_HOME="/path/to/jdk-26"`), Fabric + Mixin + MixinExtras, Minecraft 26.3 Vulkan backend, JUnit 5, GLSL 120 (OptiFine dialect).
 
 **Spec:** `docs/superpowers/specs/2026-10-16-afterglow-s2-native-passes-design.md` (this plan covers its S2.1 and S2.2 only).
 
@@ -86,7 +86,7 @@ Do the same with the label `blit` in `blit(...)`, `clears` around the `for (int 
 
 - [ ] **Step 2: Build**
 
-Run: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"; ./gradlew build`
+Run: `export JAVA_HOME="/path/to/jdk-26"; ./gradlew build`
 Expected: BUILD SUCCESSFUL.
 
 - [ ] **Step 3: Measure Potato and vanilla**

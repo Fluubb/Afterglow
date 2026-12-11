@@ -179,7 +179,7 @@ See `CLAUDE.md` for what is supported and how it works.
     ./gradlew runClient    # start the game with the mod
 
 Developer notes, debug flags and test packs: `CLAUDE.md`. Design docs: `docs/superpowers/specs/`. How to contribute:
-`CONTRIBUTING.md`; what changed: `CHANGELOG.md`.
+`CONTRIBUTING.md`; what changed: `CHANGELOG.md`; reporting a security problem: `SECURITY.md`.
 
 ## License
 

@@ -17,7 +17,7 @@ ordinary samplers, so they also work on OpenGL. `atlasSize` comes from the game'
 
 ## Global Constraints
 
-- Build with JDK 26: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`; bytecode targets 25.
+- Build with JDK 26: `export JAVA_HOME="/path/to/jdk-26"`; bytecode targets 25.
 - Branch `slice29-storage-buffers` (already created from `main` at `7458703`; the spec is committed on it).
 - Set 1 layout: image `i` storage at `2 * i`, its sampler at `2 * i + 1`; buffer `bufferObject.N` at
   `2 * imageCount + N`. Buffers are zeroed once when made and kept between frames and across resizes.

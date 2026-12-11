@@ -6,7 +6,7 @@
 
 **Architecture:** Core gets the pure parts with tests: `Jitter` (Halton sequence, projection offset), the jitter in `FrameState` (`afterglowJitter`, jittered `gbufferProjection`, an unjittered copy), `TaauShader` (the two fragment stages, the reprojection matrix, the std140 config) and `TaauHistory` (the reset rule). The mod puts the jitter into the game's level projection (one mixin, upstream of Sodium's copy of it), and `TaauPass` owns the history and output textures and draws the resolve and the sharpen; `PassRunner` runs it just before `final` and gives `final` its output as `colortex0` with window-sized `viewWidth`/`viewHeight`. The spec put the GLSL in `assets/afterglow/native/taau.fsh`; this plan keeps it in core as Java text blocks, as `HandDepth.MERGE_FRAGMENT` is, so core tests compile it with the same validator and the mod builds it with the same internal-pipeline path.
 
-**Tech Stack:** Java 25 bytecode via JDK 26 (`export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`), Fabric + Mixin + MixinExtras, Minecraft 26.3 Vulkan (renderpearl API), JOML, shaderc validator in core tests, JUnit 5. Sodium 0.9.2 + Lithium 0.26.2 are in `run/mods/`.
+**Tech Stack:** Java 25 bytecode via JDK 26 (`export JAVA_HOME="/path/to/jdk-26"`), Fabric + Mixin + MixinExtras, Minecraft 26.3 Vulkan (renderpearl API), JOML, shaderc validator in core tests, JUnit 5. Sodium 0.9.2 + Lithium 0.26.2 are in `run/mods/`.
 
 **Spec:** `docs/superpowers/specs/2026-10-16-afterglow-s2-native-passes-design.md`, section "S2.4 TAAU", plus "Failures", "Testing", "Done when" 2, 3 and 5.
 
@@ -130,7 +130,7 @@ class JitterTest {
 
 - [ ] **Step 2: Run it to see it fail**
 
-Run: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"; ./gradlew :core:test --tests '*JitterTest*'`
+Run: `export JAVA_HOME="/path/to/jdk-26"; ./gradlew :core:test --tests '*JitterTest*'`
 Expected: compilation FAIL, `cannot find symbol: Jitter`.
 
 - [ ] **Step 3: Write `Jitter`**

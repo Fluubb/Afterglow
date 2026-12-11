@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build and test with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"` in every shell.
+- Build and test with `export JAVA_HOME="/path/to/jdk-26"` in every shell.
 - Work on branch `slice10-particles-weather`, in this checkout. Never commit anything under `run/`.
 - Write files that contain backslashes with the Write/Edit tools, never through a shell heredoc.
 - Commit messages end with the two attribution lines used in the repo's history.
@@ -52,7 +52,7 @@
 - [ ] **Step 4: Run and read**, with no pack (`ENABLED=false`), on Vulkan then OpenGL, in rain with a particle source and the player seen from behind:
 
 ```bash
-export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"
+export JAVA_HOME="/path/to/jdk-26"
 ENABLED=false bash .superpowers/sdd/shot.sh s10-probe-vk vulkan afterglow-test "" 14 "-Dafterglow.probe=true -Dafterglow.screenshotCamera=back -Dafterglow.screenshotCommand='weather rain 60s'"
 ENABLED=false bash .superpowers/sdd/shot.sh s10-probe-gl opengl afterglow-test "" 14 "-Dafterglow.probe=true -Dafterglow.screenshotCamera=back -Dafterglow.screenshotCommand='weather rain 60s'"
 ```

@@ -6,7 +6,7 @@
 
 **Architecture:** The pack is an ordinary OptiFine/Iris-style pack stored in the mod's resources and loaded through the existing `PackFiles` → `ShaderPackLoader` → `PackCompiler` → `PassRunner` path under the reserved name `afterglow:default`. Two engine additions: options marked `mood` in `shaders.properties` comment lines feed the custom-uniform pool from live values (no reload when only they change), and a Vulkan timestamp query pool times each pass. Everything else is pack content (GLSL 120, `shaders.properties`, `block.properties`, `lang/`).
 
-**Tech Stack:** Java 25 bytecode built with JDK 26 (`export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`), Fabric, Minecraft 26.3 Vulkan backend, LWJGL 3.4.3 (Vulkan, shaderc), JUnit 5, GLSL 120 in OptiFine dialect.
+**Tech Stack:** Java 25 bytecode built with JDK 26 (`export JAVA_HOME="/path/to/jdk-26"`), Fabric, Minecraft 26.3 Vulkan backend, LWJGL 3.4.3 (Vulkan, shaderc), JUnit 5, GLSL 120 in OptiFine dialect.
 
 **Spec:** `docs/superpowers/specs/2026-10-15-afterglow-s1-builtin-pack-design.md`
 
@@ -162,7 +162,7 @@ class BuiltinPackTest {
 
 - [ ] **Step 3: Run it to see it fail**
 
-Run: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"; ./gradlew :core:test --tests '*BuiltinPackTest*'`
+Run: `export JAVA_HOME="/path/to/jdk-26"; ./gradlew :core:test --tests '*BuiltinPackTest*'`
 Expected: compilation FAIL, `cannot find symbol: BuiltinPack`.
 
 - [ ] **Step 4: Write `BuiltinPack`**

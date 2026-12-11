@@ -20,7 +20,7 @@
 - A pack whose gbuffer programs cannot be used still runs its deferred, composite and final programs.
 - The slice 1 to 4 test packs behave as before. Their 186 core tests stay green; a test may be edited only where this plan says so.
 - Load budget: Complementary's overworld programs load through core in under two seconds on the development machine. A miss is reported to the user, who decides.
-- Build with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
+- Build with `export JAVA_HOME="/path/to/jdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
 - Write Java and Python files with the Write tool and make edits that contain backslashes with the Edit tool: this machine's Git Bash mangles backslashes and apostrophes in heredocs.
 - A running dev client locks `core/build/libs/core-0.1.0.jar`: close it before `./gradlew build` or `clean`.
 - Work on a branch `slice5-post-chain` created from `slice5-survey`. Commit after every task. End every commit message with the attribution lines used in this repository's existing commits.
