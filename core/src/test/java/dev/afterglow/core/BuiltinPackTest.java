@@ -1508,13 +1508,12 @@ class BuiltinPackTest {
     }
 
     @Test
-    void presetsAskForTheirRenderScale() throws Exception {
+    void everyPresetRendersAtFullScale() throws Exception {
         PackScreens screens = PackScreens.parse(properties());
-        assertEquals(0.5, compile(screens.profile("POTATO")).nativePasses().scale());
-        assertEquals(0.67, compile(screens.profile("LOW")).nativePasses().scale());
-        assertEquals(0.75, compile(screens.profile("MEDIUM")).nativePasses().scale());
-        assertEquals(1.0, compile(screens.profile("HIGH")).nativePasses().scale());
-        assertEquals(1.0, compile(screens.profile("ULTRA")).nativePasses().scale());
+        for (String preset : PRESETS) {
+            assertEquals("1.0", screens.profile(preset).get("RENDER_SCALE"), preset);
+            assertEquals(1.0, compile(screens.profile(preset)).nativePasses().scale(), preset);
+        }
     }
 
     @Test
