@@ -5,6 +5,8 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### Added
 - Dynamic weather in Afterglow Default: each in-game day has a weather of its own (clear, fair, high fluff, hazy,
   building, grey sheet, overcast or unsettled), changing over a few hours with the new clouds coming in from upwind.
