@@ -55,7 +55,7 @@ photos are in `docs/superpowers/specs/c4-refs/`. Parents: the C1 and C3 cloud de
   - `run4.sh` rewrites `run/config/afterglow.json`: back it up and restore it.
   - Stage only your own hunks in shared files.
 - Pack path: `src/main/resources/assets/afterglow/builtin/afterglow-default/shaders` (below: `shaders/`).
-- JDK: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`.
+- JDK: `export JAVA_HOME="/path/to/jdk-26"`.
 - Pack tests: `./gradlew :core:test --tests '*BuiltinPack*' --rerun`. Full suite: `./gradlew :core:test --rerun`.
   Mod build: `./gradlew build -x test`.
 

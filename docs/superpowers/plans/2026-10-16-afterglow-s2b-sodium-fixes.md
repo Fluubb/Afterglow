@@ -6,7 +6,7 @@
 
 **Architecture:** The hand bug is found by systematic debugging in the game (the composite stage reads an older colortex0 only with Sodium at scale < 1), then fixed where the cause is. The shadow culling is a pure rule in core (`SurfaceCull`: a section is kept when its top is no lower than the lowest surface of its chunk column and the eight around it, less 8 blocks) fed by a mod-side `SurfaceHeights` cache (heightmap samples stepped down through water), applied in both `SodiumShadows.collect` and `ShadowPass.collectCasters`.
 
-**Tech Stack:** Java 25 bytecode via JDK 26 (`export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`), Fabric + Mixin, Minecraft 26.3 Vulkan, Sodium 0.9.2 + Lithium 0.26.2 (jars in `run/mods-spike/`, currently copied into `run/mods/`), JUnit 5.
+**Tech Stack:** Java 25 bytecode via JDK 26 (`export JAVA_HOME="/path/to/jdk-26"`), Fabric + Mixin, Minecraft 26.3 Vulkan, Sodium 0.9.2 + Lithium 0.26.2 (jars in `run/mods-spike/`, currently copied into `run/mods/`), JUnit 5.
 
 **Spec:** `docs/superpowers/specs/2026-10-16-afterglow-s2-native-passes-design.md`, section "S2.3 Sodium fixes".
 
@@ -165,7 +165,7 @@ class SurfaceCullTest {
 
 - [ ] **Step 2: Run it to see it fail**
 
-Run: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"; ./gradlew :core:test --tests '*SurfaceCullTest*'`
+Run: `export JAVA_HOME="/path/to/jdk-26"; ./gradlew :core:test --tests '*SurfaceCullTest*'`
 Expected: compilation FAIL, `cannot find symbol: SurfaceCull`.
 
 - [ ] **Step 3: Write `SurfaceCull`**

@@ -21,7 +21,7 @@
 - Afterglow does not define `IS_IRIS`, `IRIS_VERSION` or any `IRIS_FEATURE_*` macro.
 - The slice 1 to 3 test packs and their 137 tests behave exactly as before.
 - Budget: Complementary Reimagined's overworld programs load through core (read, overrides, includes, conditionals, rewrite, validation) in under two seconds on the development machine. A miss is reported to the user, who decides.
-- Build with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
+- Build with `export JAVA_HOME="/path/to/jdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
 - Write Java and Python helper files with the Write tool, not shell heredocs: this machine's Git Bash mangles backslashes and apostrophes in long heredocs.
 - Commit after every task. End every commit message with the attribution lines used in this repository's existing commits.
 

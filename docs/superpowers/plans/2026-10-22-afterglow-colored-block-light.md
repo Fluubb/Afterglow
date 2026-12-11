@@ -31,7 +31,7 @@ library with JUnit 5 tests; GLSL 430 pack shaders compiled through shaderc in `B
   `settings.glsl`, `shaders.properties`, `uniforms.glsl`, `lib/reflect.glsl` and the lang file. Keep this plan's edits
   to those files small and in their own blocks; put new code in new files.
 - `shaders/` = `src/main/resources/assets/afterglow/builtin/afterglow-default/shaders/` throughout.
-- Build: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`; core tests `./gradlew :core:test --rerun`; one class
+- Build: `export JAVA_HOME="/path/to/jdk-26"`; core tests `./gradlew :core:test --rerun`; one class
   `./gradlew :core:test --tests '*NAME*' --rerun`; the mod `./gradlew build`.
 - Reference to read first: Complementary Reimagined r5.9.3 in `run/shaderpacks/ComplementaryReimagined_r5.9.3.zip`
   (`shaders/program/shadowcomp.glsl`, `shaders/lib/voxelization/*`, `shaders/lib/lighting/mainLighting.glsl` coloured

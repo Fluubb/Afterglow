@@ -35,7 +35,7 @@ and compile the pack through shaderc as the mod does on Vulkan.
   WORLD_REFLECTION_RANGE=96`; ULTRA `REFLECTIONS=3 WORLD_REFLECTION_RANGE=128`. Defaults in settings.glsl follow HIGH.
 - Never place blocks in the test world from screenshot commands (they reach the save; the cleanup does not).
   `run4.sh`/`shot.sh` overwrite `run/config/afterglow.json`: back it up and restore after launches.
-- Build with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`. Write files containing backslashes with the Write tool.
+- Build with `export JAVA_HOME="/path/to/jdk-26"`. Write files containing backslashes with the Write tool.
 - Commit messages: the repo's style (one plain sentence of what changed and why), ending with the Co-Authored-By and
   Claude-Session lines.
 

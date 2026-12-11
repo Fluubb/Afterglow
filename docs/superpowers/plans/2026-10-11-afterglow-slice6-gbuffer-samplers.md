@@ -20,7 +20,7 @@ This plan was written and executed in one sitting by the same session, with the 
 - A pack whose gbuffer programs sample nothing extra takes none of the new path.
 - A failing pack never crashes the game. A pack whose gbuffer programs cannot be used still runs its deferred, composite and final programs.
 - The slice 1 to 5 test packs behave as before; their 207 core tests stay green except the two tests this plan names.
-- Build with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`; `./gradlew :core:test build`. Close the dev client before building. Edits containing backslashes go through the Edit tool.
+- Build with `export JAVA_HOME="/path/to/jdk-26"`; `./gradlew :core:test build`. Close the dev client before building. Edits containing backslashes go through the Edit tool.
 - The user is away with the monitors off: in-game checks use `.superpowers/sdd/shot.sh` (game-saved screenshots). Checks that need a person are recorded as outstanding.
 - Work on branch `slice6-gbuffer-samplers`. Commit after every task with the repository's attribution lines.
 

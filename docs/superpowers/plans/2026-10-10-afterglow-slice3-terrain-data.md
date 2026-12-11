@@ -21,7 +21,7 @@
 - Every always-on mixin uses `require = 0` and records whether it applied.
 - Packs with no gbuffer programs, and the slice 1 and slice 2 test packs, behave exactly as before.
 - Budgets: vertex size unchanged; full-rebuild meshing time within 5% of the build before this slice; frame time within 5% of the slice 2 build with the slice 2 test pack. A miss is reported to the user, who decides.
-- Build with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
+- Build with `export JAVA_HOME="/path/to/jdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
 - Write Java and Python helper files with the Write tool, not shell heredocs: this machine's Git Bash mangles backslashes and apostrophes in long heredocs.
 - Commit after every task. End every commit message with the attribution lines used in this repository's existing commits.
 

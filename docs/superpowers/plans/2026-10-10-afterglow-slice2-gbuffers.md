@@ -20,7 +20,7 @@
 - Vanilla keeps submitting every draw itself, including the multi-draw-indirect terrain path. The mod never redraws geometry.
 - The mod's render path allocates nothing per frame in steady state.
 - Performance budget: a pass-through gbuffer pack stays within 5% of vanilla average frame time on Vulkan. A miss is reported to the user, who decides; it is never waved through.
-- Build with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
+- Build with `export JAVA_HOME="/path/to/jdk-26"`. Core tests: `./gradlew :core:test`. Everything: `./gradlew :core:test build`.
 - Write Java and Python helper files with the Write tool, not shell heredocs: this machine's Git Bash mangles backslashes and apostrophes in long heredocs.
 - Commit after every task. End every commit message with the attribution lines used in this repository's existing commits.
 

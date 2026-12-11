@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build and test with `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"` in every shell.
+- Build and test with `export JAVA_HOME="/path/to/jdk-26"` in every shell.
 - Work on branch `slice7-shadow-pass`, in this checkout (no worktree: `run/` and the helper scripts live here).
 - Never commit anything under `run/`. `run/shaderpacks/ComplementaryReimagined_r5.9.3.zip` is the user's download.
 - Write Java and GLSL files with the Write/Edit tools, not shell heredocs (Git Bash mangles backslashes).

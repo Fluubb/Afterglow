@@ -19,7 +19,7 @@ JUnit 5.
 
 ## Global Constraints
 
-- Build with JDK 26: `export JAVA_HOME="/c/Users/matis/.jdks/openjdk-26"`; bytecode targets 25.
+- Build with JDK 26: `export JAVA_HOME="/path/to/jdk-26"`; bytecode targets 25.
 - Branch `slice28-colored-lighting` (already created from `main` at `440fafc`; the spec is committed on it).
 - Nothing changes on OpenGL: `IRIS_FEATURE_CUSTOM_IMAGES` is defined only when the backend is Vulkan and the
   device enabled `vertexPipelineStoresAndAtomics`, `fragmentStoresAndAtomics` and
