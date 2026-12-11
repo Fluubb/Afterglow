@@ -28,6 +28,8 @@ final class PackPagesScreen extends Screen {
     private static final int FOOTER_HEIGHT = 33;
     private static final int GAP = 6;
     private static final int MAX_CELL = 160;
+    /** Options with this many values or fewer are buttons even where the pack asks for a slider. */
+    private static final int MAX_CYCLED_VALUES = 3;
     private static final int MIN_CELL = 70;
 
     private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
@@ -204,7 +206,9 @@ final class PackPagesScreen extends Screen {
 
     private AbstractWidget optionWidget(PackOptions.Option option) {
         AbstractWidget widget;
-        if (edits.screens.slider(option.name()) && !option.toggle() && option.allowed().size() > 1) {
+        // A slider jumps to where it is clicked and its right button resets it; an option with only a few values
+        // reads as a switch (Off / On / High), so it cycles as a button: round and round, the right button back one.
+        if (edits.screens.slider(option.name()) && !option.toggle() && option.allowed().size() > MAX_CYCLED_VALUES) {
             OptionSlider slider = new OptionSlider(option);
             refreshers.add(slider::refresh);
             sliders.add(slider);

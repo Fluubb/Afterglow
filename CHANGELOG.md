@@ -5,6 +5,12 @@ notice; a release moves those lines under its version (see `CONTRIBUTING.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- Pack settings with three values or fewer (such as Volumetric Light, Block Shadows, Screen Reflection Steps) are
+  now buttons, not sliders: a click steps to the next value and rolls over from the last to the first, and a
+  right-click steps back one.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
