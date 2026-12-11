@@ -68,7 +68,8 @@ always reloads.
 
 **Pack Settings...** opens the selected pack's options, laid out as the pack defines them: its screens, sliders,
 profiles and descriptions (hover for half a second). Options that differ from the default are yellow; right-click
-steps back or resets a slider. **All Options** lists everything with a search box, **Reset All** restores defaults,
+steps back or resets a slider. An option with three values or fewer is a button: click steps to the next value
+(rolling over to the first), right-click steps back. **All Options** lists everything with a search box, **Reset All** restores defaults,
 and **Apply** reloads the pack with your changes. Unapplied changes are kept until you pick another pack or close
 the game.
 
@@ -107,9 +108,10 @@ locks one kind of day. The game's own rain always wins.
 | Afterglow Default | ✅ Works | — | Vulkan only |
 | Complementary Reimagined r5.9.3 | ✅ Works | ⚠️ Shadows off only | Colored lighting (Very High) and world-space reflections (Ultra) work on Vulkan; they use a lot of video memory at high settings. On OpenGL: `"options": {"SHADOW_QUALITY": "-1"}` |
 | BSL v10.1.8 | ✅ Works | Not tried | Its rain and clouds are drawn by the game |
-| Bliss, MakeUp Ultra Fast, Miniature, Nostalgia, Vanilla Plus, Super Duper Vanilla | ❔ Compile | ❔ | Checked without the game only; not yet seen running |
-| Sildur's Vibrant, Insanity | ⚠️ Partly | ❔ | Their world programs are refused (checked without the game), so only their post-processing runs |
-| Photon, Mellow, Solas | ❌ Not yet | ❌ | Need raw 3D textures (Photon, Mellow) or image samplers where Afterglow refuses them (Solas) |
+| Astralex, Bliss, BSL Classic, Complementary Unbound, Spooklementary, Hysteria, I Like Vanilla, Insanity, Kappa, Lite, MakeUp Ultra Fast, Mellow, Miniature, Noble, Nostalgia, Pastel, Potato Shaders, RedHat, Sildur's Vibrant, Super Duper Vanilla, Vanilla Plus, Vanillaa | ❔ Compile | ❔ | Load whole at every profile, checked without the game only; not yet seen running |
+| Photon, Rethinking Voxels, Bloop | ⚠️ Partly | ❔ | Load with a few programs left out (checked without the game): Photon's and Rethinking Voxels' programs that write a colour buffer as an image, Bloop's broken `world0/shadow.vsh` |
+| Solas | ⚠️ / ❌ | ❔ | Loads with parts left out at LOW and MEDIUM; not at its defaults, HIGH or ULTRA (its images are declared in a way Afterglow doesn't follow yet) |
+| Shrimple, Visual Vibrance | ❌ Not yet | ❔ | Shrimple loads at one profile only (images it declares but doesn't make); Visual Vibrance needs Iris features Afterglow lacks |
 
 ✅ seen in the game · ⚠️ works with limits · ❔ not yet seen in the game · ❌ does not load. A pack that is not
 listed may well work: try it, and if it doesn't, open a **Shader pack problem** issue.
