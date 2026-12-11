@@ -3,6 +3,7 @@
 # Afterglow
 
 (Since October 2026)
+(Slowly becoming redundant due to Iris' new shader pipeline updates, as of December 2026 Afterglow is still valid and performs greater)
 
 [![Build](https://github.com/Fluubb/Afterglow/actions/workflows/build.yml/badge.svg)](https://github.com/Fluubb/Afterglow/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/Fluubb/Afterglow?include_prereleases&sort=semver)](https://github.com/Fluubb/Afterglow/releases)
