@@ -2,6 +2,8 @@
 
 # Afterglow
 
+(Since October 2026)
+
 [![Build](https://github.com/Fluubb/Afterglow/actions/workflows/build.yml/badge.svg)](https://github.com/Fluubb/Afterglow/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/Fluubb/Afterglow?include_prereleases&sort=semver)](https://github.com/Fluubb/Afterglow/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -10,8 +12,9 @@ Run OptiFine/Iris-format shader packs on Minecraft Java Edition's **Vulkan** ren
 runs on OpenGL, except for features that need Vulkan (a pack's own images and compute programs, used for
 example by Complementary's colored lighting).
 
-Afterglow comes with its own pack, **Afterglow Default**, and has been tested with **Complementary Reimagined** and
-**BSL**.
+Afterglow comes with its own pack, **Afterglow Default**, and has been tested with **Complementary Reimagined**,
+**BSL**,
+and many other packs.
 
 ## Requirements
 
